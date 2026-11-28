@@ -1019,6 +1019,7 @@ export interface ManagedPlugin {
   revision: string
   pending: 'install' | 'replace' | 'remove' | null
   enabled: boolean
+  enabled_at_start: boolean // the switch as this run started
   running: boolean
   running_version: string | null
   events: string[]

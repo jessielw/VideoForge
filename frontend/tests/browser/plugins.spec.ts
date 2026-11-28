@@ -54,6 +54,7 @@ async function fixture(
     revision: 'current-revision',
     pending: null,
     enabled: true,
+    enabled_at_start: true,
     running: true,
     running_version: '1.0',
     events: ['JobFinished', 'QueueFinished'],
@@ -275,10 +276,11 @@ test('event logger controls work when privacy filters block its name in request 
   })
   const manager = page.getByRole('region', { name: 'Plugin manager' })
   const enabled = manager.getByRole('checkbox', { name: 'Enabled', exact: true })
+  await expect(manager.getByText(/on next start/)).toHaveCount(0) // running and staying on: nothing pending
   await enabled.uncheck()
   await expect(manager.getByText(/Disabled on next start/)).toBeVisible()
   await enabled.check()
-  await expect(manager.getByText(/Enabled on next start/)).toBeVisible()
+  await expect(manager.getByText(/on next start/)).toHaveCount(0) // back as it started
   expect(calls.slice(0, 2)).toEqual([
     { path: '/api/plugins/enabled', body: { id: 'event_logger', enabled: false } },
     { path: '/api/plugins/enabled', body: { id: 'event_logger', enabled: true } },

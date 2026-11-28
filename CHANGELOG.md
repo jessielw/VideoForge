@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - New jobs added in a batch are indexed top to bottom in queue order. Before, they were indexed in whatever order their probes finished, and two probes run at once.
+- **Settings → Plugins** shows **Enabled on next start** or **Disabled on next start** only after you change a plugin's switch. Before, every running plugin showed **Enabled on next start**. A plugin switched off shows **Disabled**.
 ## [0.2.0] - 2026-11-27
 
 ### Added
