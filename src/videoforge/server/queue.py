@@ -685,10 +685,11 @@ class JobQueue:
                 if e.queued and e.plan is None:
                     e.queued = False
                     self._save(e)
+                # in its queue place: probes finish out of order (two at once), the lane still goes top to bottom
                 if self._claim_lane(e):
-                    self.index([e.id])  # under the lock: the job never shows ready in between
+                    self.index([e.id], in_order=True)  # under the lock: the job never shows ready in between
                 elif e.index_on_probe:
-                    self.index([e.id])
+                    self.index([e.id], in_order=True)
                 e.index_on_probe = False
         self._changed(e)
         self._index_wake.set()
@@ -1711,9 +1712,10 @@ class JobQueue:
 
     # --- the index lane ------------------------------------------------------------------
 
-    def index(self, ids: Iterable[str], *, first: bool = False) -> list[str]:
+    def index(self, ids: Iterable[str], *, first: bool = False, in_order: bool = False) -> list[str]:
         """Put jobs in the index lane, in queue order, after the ones there (`first`: before them, e.g. the
-        job open in the editor; one already waiting moves up, and neither waits for an encode on its disk).
+        job open in the editor; one already waiting moves up, and neither waits for an encode on its disk;
+        `in_order`: each at its queue place among them, behind any asked for first).
         Jobs that reuse an encode, are queued, running or being indexed are left out. Returns the ids it took."""
         wanted = set(ids)
         taken = []
@@ -1726,7 +1728,23 @@ class JobQueue:
                     e.index_now = e.index_now or first
                     taken.append(e.id)
             rest = [i for i in self._index_order if i not in taken]
-            self._index_order = taken + rest if first else rest + taken
+            if first:
+                self._index_order = taken + rest
+            elif in_order:
+                place = {i: n for n, i in enumerate(self._order)}
+                for i in taken:
+                    at = next(
+                        (
+                            n
+                            for n, o in enumerate(rest)
+                            if o in self._entries and not self._entries[o].index_now and place.get(o, -1) > place[i]
+                        ),
+                        len(rest),
+                    )
+                    rest.insert(at, i)
+                self._index_order = rest
+            else:
+                self._index_order = rest + taken
             self._save_lane()
             if taken and not self._index_active and not self._closing:
                 self._index_active = True
@@ -1841,6 +1859,9 @@ class JobQueue:
             ]
             self._index_order = [e.id for e in waiting]
             busy = self._encode_disks() if self.index_waits_for_disk else frozenset()
+            # a new job still probing that the lane takes once probed: the jobs below it wait for it (seconds)
+            place = {i: n for n, i in enumerate(self._order)}
+            ahead = min((place[e.id] for e in self._entries.values() if e.probing and e.index_on_probe), default=None)
             taken, changed = None, []
             for e in waiting:
                 reason = "" if e.probing else self._index_wait(e, busy)
@@ -1848,7 +1869,8 @@ class JobQueue:
                 if held != e.index_held or reason != e.index_wait_reason:
                     e.index_held, e.index_wait_reason = held, reason
                     changed.append(e)
-                if taken is None and not e.probing and not held:
+                behind = ahead is not None and not e.index_now and place.get(e.id, -1) > ahead
+                if taken is None and not e.probing and not held and not behind:
                     taken = e
             if taken is not None and not self._closing:
                 self._lane_paths = RunPaths.for_job(taken.spec, None)

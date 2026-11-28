@@ -68,7 +68,7 @@ Variants with separate job folders can run together. Matching encodes share a fi
 
 Use **Index** on the Queue toolbar to index selected jobs, or all jobs if none are selected. Indexing creates the source index and working script without starting an encode. A job's preview opens only after its source is indexed; opening an editor never starts a full-source read by itself.
 
-By default a new job is indexed as soon as it is probed (**Settings → Index new jobs**), and its crop is detected after the index (**Auto-crop new jobs**, which indexes the job even with the first option off). Turn them off to index only when you ask. A template with a fixed crop keeps its crop, and a crop you set by hand always wins.
+By default a new job is indexed as soon as it is probed (**Settings → Index new jobs**), and its crop is detected after the index (**Auto-crop new jobs**, which indexes the job even with the first option off). Turn them off to index only when you ask. New jobs are indexed top to bottom in queue order: a job waits for a job above it that is still being probed. A template with a fixed crop keeps its crop, and a crop you set by hand always wins.
 
 For a source MediaInfo reports as interlaced or with pulldown flags, the lane then runs a [field scan](fields.md#field-scan). The job shows **Scanning fields**: its preview opens and it can be edited, and it can be queued once the scan is done. A template with **Field: Scan per job** puts such a job in the lane even with **Index new jobs** off.
 
