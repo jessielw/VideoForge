@@ -220,3 +220,27 @@ def test_settings_page_has_a_form_for_it(tmp_path: Path) -> None:
         assert client.app.state.plugin_manager.effective_settings({}, client.app.state.saved.plugin_settings)[
             "frameforge"
         ] == {"index": "first"}
+
+
+@pytest.mark.parametrize(
+    ("code", "stdout", "stderr", "expected"),
+    [
+        (
+            0,
+            "lsmas index: 2177 frames\n",
+            "Warning: Plugin x.dll already loaded (com.vapoursynth.bestsource)\n",
+            (True, "2177 frames"),
+        ),
+        (0, "lsmas index: already there\n", "", (True, "already there")),
+        (
+            1,
+            "Creating lwi index file 50%\n",
+            "Failed to open file\nWarning: Plugin x.dll already loaded\n",
+            (False, "Failed to open file"),
+        ),
+    ],
+)
+def test_build_index_reports_the_helpers_line(monkeypatch: pytest.MonkeyPatch, code, stdout, stderr, expected) -> None:
+    done = subprocess.CompletedProcess([], code, stdout, stderr)
+    monkeypatch.setattr(frameforge.subprocess, "run", lambda *_a, **_k: done)
+    assert frameforge.build_index(Path("a.mkv"), Path("a.mkv.lwi")) == expected

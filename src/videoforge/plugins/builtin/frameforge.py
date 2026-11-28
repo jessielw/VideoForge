@@ -79,7 +79,7 @@ def index_targets(record: dict[str, Any], record_path: Path) -> list[tuple[str, 
 
 
 def build_index(media: Path, index: Path) -> tuple[bool, str]:
-    """(ok, the helper's last line)."""
+    """(ok, what the helper said: "N frames" / "already there", or the error)."""
     result = subprocess.run(
         [sys.executable, "-m", "videoforge.core.video.lwindex", str(media), str(index)],
         capture_output=True,
@@ -88,10 +88,16 @@ def build_index(media: Path, index: Path) -> tuple[bool, str]:
         creationflags=_NO_WINDOW,
         check=False,
     )
-    lines = [line for line in (result.stdout + "\n" + result.stderr).splitlines() if line.strip()]
-    # L-SMASH Works' own "Creating lwi index file N%" progress isn't worth keeping
-    lines = [line for line in lines if not line.startswith("Creating lwi index file")]
-    return result.returncode == 0, lines[-1] if lines else ""
+    if result.returncode == 0:  # its own line; VapourSynth's warnings (a plugin loaded twice) go to stderr
+        said = [line for line in result.stdout.splitlines() if line.startswith("lsmas index: ")]
+        return True, said[-1].removeprefix("lsmas index: ") if said else ""
+    # L-SMASH Works' "Creating lwi index file N%" progress and VapourSynth's warnings aren't the error
+    lines = [
+        line
+        for line in (result.stdout + "\n" + result.stderr).splitlines()
+        if line.strip() and not line.startswith("Creating lwi index file") and "already loaded" not in line
+    ]
+    return False, lines[-1] if lines else ""
 
 
 def finished(event: JobFinished, ctx: PluginContext) -> None:
@@ -116,7 +122,7 @@ def finished(event: JobFinished, ctx: PluginContext) -> None:
         ok, last = build_index(media, index)
         took = time.monotonic() - started
         if ok:
-            ctx.job_log(job, f"FrameForge {what} index: {index.name} ({last}, {took:.0f}s)")
+            ctx.job_log(job, f"FrameForge {what} index: {index.name} ({last or 'done'}, {took:.1f} s)")
         else:
             ctx.job_log(job, f"FrameForge {what} index failed: {last or 'no output'}")
             ctx.log.warning("FrameForge %s index of %s failed: %s", what, media, last)
