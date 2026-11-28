@@ -30,7 +30,7 @@ These ship with VideoForge and are listed under Settings → Plugins like any ot
 | `<source>_tmp/<source file name>.lwi` | The source |
 | `<source>_tmp/<label>/<output file name>.lwi` | The encode |
 
-It does nothing until it's switched on in `videoforge.toml`:
+It does nothing until it's switched on: **Settings → Plugins → Configure FrameForge indexes → Index jobs**, or in `videoforge.toml` (a value saved on the Settings page wins over the file's):
 
 ```toml
 [plugins.frameforge]

@@ -192,3 +192,31 @@ def test_lwindex_builds_and_then_keeps_an_index(tmp_path: Path) -> None:
 
     second = subprocess.run(command, capture_output=True, text=True, check=False)
     assert "already there" in second.stdout
+
+
+@pytest.mark.builtin_plugins
+def test_settings_page_has_a_form_for_it(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from test_server import APP, make_client
+
+    with make_client(tmp_path) as client:
+        item = next(i for i in client.get("/api/plugins").json()["items"] if i["id"] == "frameforge")
+        assert [(s["key"], s["type"], s["choices"]) for s in item["settings"]] == [
+            ("index", "choice", ["off", "first", "all"])
+        ]
+        assert item["values"] == {"index": "off"}
+
+        client.app.state.base_config = replace(APP, plugins={"frameforge": {"index": "all"}})  # videoforge.toml's
+        item = next(i for i in client.get("/api/plugins").json()["items"] if i["id"] == "frameforge")
+        assert item["values"] == {"index": "all"}
+
+        assert client.put("/api/plugins/frameforge/settings", json={"values": {"index": "most"}}).status_code == 422
+        saved = client.put("/api/plugins/frameforge/settings", json={"values": {"index": "first"}})
+        assert saved.status_code == 200, saved.text
+        assert client.app.state.saved.plugin_settings["frameforge"] == {"index": "first"}
+    with make_client(tmp_path) as client:  # the next start hands the plugin the saved value
+        client.app.state.plugins.wait()
+        assert client.app.state.plugin_manager.effective_settings({}, client.app.state.saved.plugin_settings)[
+            "frameforge"
+        ] == {"index": "first"}

@@ -10,7 +10,7 @@ L-SMASH Works ones (they load on any OS with the same L-SMASH Works release):
     <source>_tmp/<label>/<output file name>.lwi   the encode
 
 Each is built by `python -m videoforge.core.video.lwindex` in a process of its own. Off until it is
-switched on in videoforge.toml:
+switched on: Settings → Plugins → Configure FrameForge indexes, or in videoforge.toml:
 
     [plugins.frameforge]
     index = "first"  # "off" (the default); "first": only the lowest episode of each season in the
@@ -28,8 +28,9 @@ import time
 from typing import Any
 
 from videoforge.plugins import JobFinished, JobStatus, Plugin, PluginContext
+from videoforge.plugins.builtin import MANIFESTS
 
-MODES = ("off", "first", "all")
+MODES = MANIFESTS["frameforge"].settings[0].choices
 EPISODE = re.compile(r"(?i)(?<![a-z0-9])S(\d{1,3})E(\d{1,4})")
 VIDEO_EXTENSIONS = {".mkv", ".mp4", ".m4v", ".m2ts", ".mts", ".ts", ".avi", ".mov", ".webm", ".mpg", ".mpeg", ".vob"}
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -121,13 +122,10 @@ def finished(event: JobFinished, ctx: PluginContext) -> None:
             ctx.log.warning("FrameForge %s index of %s failed: %s", what, media, last)
 
 
+_manifest = MANIFESTS["frameforge"]
 plugin = Plugin(
-    name="FrameForge indexes",
-    version="1.0",
-    description=(
-        "After a job is done, writes L-SMASH Works indexes of its source and encode into the work folder, "
-        'so FrameForge can compare them without indexing. Set [plugins.frameforge] index = "first" or '
-        '"all" in videoforge.toml to switch it on.'
-    ),
+    name=_manifest.name,
+    version=_manifest.version,
+    description=_manifest.description,
     on_job_finished=finished,
 )
