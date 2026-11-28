@@ -6,7 +6,8 @@ Two places, in this order:
    `videoforge-plugin.toml`; its `module` is imported from that folder only (a module of that name
    already loaded from somewhere else is refused), and a `vendor/` folder in it, when there is one,
    goes on the import path after VideoForge's own (for the packages it brings along).
-2. Installed packages' `videoforge.plugins` entry points, sorted by name (the name is the id).
+2. The built-in plugins (BUILTIN_PLUGINS), shipped in VideoForge itself.
+3. Installed packages' `videoforge.plugins` entry points, sorted by name (the name is the id).
 
 An id taken by an earlier plugin fails the later one: the plugin the user put in the folder wins over
 an installed one. A plugin switched off on the Settings page isn't imported at all (that is the way to
@@ -21,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import partial
-from importlib import machinery, metadata, util
+from importlib import import_module, machinery, metadata, util
 import logging
 from pathlib import Path
 import sys
@@ -36,6 +37,9 @@ logger = logging.getLogger(__name__)
 
 ENTRY_POINT_GROUP = "videoforge.plugins"
 VENDOR = "vendor"
+BUILTIN_PLUGINS = {"frameforge": "videoforge.plugins.builtin.frameforge:plugin"}
+"""Shipped in VideoForge itself: id -> "module:object". Loaded after the plugins folder (a folder
+plugin with the same id wins) and before installed entry points."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +118,9 @@ def load_plugins(folder: Path | None, disabled: Collection[str] = ()) -> PluginR
             continue
         add(m.id, str(root), lambda m=m, root=root: _load_folder(root, m))
 
+    for pid, target in BUILTIN_PLUGINS.items():
+        add(pid, f"built-in {target}", partial(_load_target, target))
+
     for ep in sorted(metadata.entry_points(group=ENTRY_POINT_GROUP), key=lambda e: e.name):
         add(ep.name, f"entry point {ep.value}", ep.load)
 
@@ -158,6 +165,11 @@ def _load_folder(root: Path, m: Manifest) -> Any:
         return getattr(module, m.object)
     except AttributeError:
         raise PluginError(f"{m.module} has no {m.object!r}") from None
+
+
+def _load_target(target: str) -> Any:
+    module, _, name = target.partition(":")
+    return getattr(import_module(module), name)
 
 
 def _is_below(path: Path, root: Path) -> bool:

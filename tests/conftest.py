@@ -20,6 +20,15 @@ from videoforge.core.models import (
 from videoforge.rule_sets.manual import ManualRuleSet
 
 
+@pytest.fixture(autouse=True)
+def _no_builtin_plugins(request, monkeypatch):
+    """Plugin tests count what loads: the built-in plugins stay out unless a test is marked builtin_plugins."""
+    if request.node.get_closest_marker("builtin_plugins") is None:
+        from videoforge.plugins import loader
+
+        monkeypatch.setattr(loader, "BUILTIN_PLUGINS", {})
+
+
 @pytest.fixture(scope="session")
 def rule_set():
     return ManualRuleSet()
