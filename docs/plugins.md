@@ -17,6 +17,31 @@ ZIP previews and installation never import Python or install packages. Code exec
 
 Web management defaults to enabled for loopback bindings and disabled for non-loopback bindings, including Docker's `0.0.0.0`. Use `serve --plugin-management` to enable it explicitly, or `--no-plugin-management` to disable it. This startup permission is not included in configuration backups. Folder plugins can still be installed manually when web management is disabled.
 
+## Built-in plugins
+
+These ship with VideoForge and are listed under Settings → Plugins like any other. A plugin folder with the same id replaces one.
+
+### FrameForge indexes (`frameforge`)
+
+[FrameForge](https://github.com/jessielw/FrameForge) makes source vs encode comparison screenshots and reads a done job's work folder to replay its field filter. Without an index there it indexes the source and the encode itself first, a minute or two per episode over a network share. VideoForge's own indexes are FFMS2's, which only load in the exact FFMS2 and FFmpeg build that wrote them, so this plugin adds L-SMASH Works indexes after a job is done. An `.lwi` loads in the same L-SMASH Works release on any OS, since it checks only the file's size, not its path:
+
+| File | What |
+| --- | --- |
+| `<source>_tmp/<source file name>.lwi` | The source |
+| `<source>_tmp/<label>/<output file name>.lwi` | The encode |
+
+It does nothing until it's switched on in `videoforge.toml`:
+
+```toml
+[plugins.frameforge]
+index = "first"  # "off" (the default), "first" or "all"
+```
+
+- `first` indexes only the lowest episode of each season in the source's folder: E01, or the first episode a pack has. Specials (E00) don't count. A source without `SxxEyy`, such as a movie, is always indexed. One episode per season is usually all a comparison needs.
+- `all` indexes every done job.
+
+Each index is built by `python -m videoforge.core.video.lwindex` in a separate process, because opening L-SMASH Works sources from two threads of one process at once can crash it. Lines in the job's log show what was built and how long it took. With Settings → Work folders deleting done jobs' work folders, there is nowhere to keep the indexes, and the plugin skips them.
+
 ## A plugin
 
 A folder in the plugins folder (`%APPDATA%\VideoForge\plugins` on Windows; Settings → Plugins shows where), holding a manifest and a module:
