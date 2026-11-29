@@ -385,29 +385,33 @@ export interface SubTrack {
   auto?: TrackAuto
 }
 
-// A PGS track's captions for the subtitle preview (GET /api/jobs/{id}/subtitle-preview); each caption's image
-// is .../image?key=&n= (its index here).
-export interface SubtitleCaption {
+// A subtitle track's cues for the preview (GET /api/jobs/{id}/subtitle-preview): an image track's (PGS, VobSub)
+// each have a box and an image at .../image?key=&n= (their index here); a text track's (SRT, ASS) their text.
+export interface SubtitleCue {
   start_ms: number
-  end_ms: number | null // the next display set's start; null for the track's last
+  end_ms: number | null // null: shown until the next one (the track's last)
   forced: boolean
-  box: { x: number; y: number; width: number; height: number }
+  box?: { x: number; y: number; width: number; height: number } // on the canvas
+  text?: string
+  style?: string // an ASS line's style (and actor)
 }
 
 export interface SubtitlePreview {
   key: string
+  format: 'pgs' | 'vobsub' | 'srt' | 'ass'
+  kind: 'image' | 'text'
   path: string
-  number: number | null // the MKV track number; null for a .sup file
-  display_sets: number
+  number: number | null // the MKV track number; null for an added file
+  packets: number // display sets, SPU packets or events
   forced: number
-  video: { width: number; height: number }
+  canvas: { width: number; height: number } // the picture an image's box is on
   bytes_read: number
   file_bytes: number
   seconds: number
-  sup_bytes: number
-  save_path: string | null // where Save .sup writes (gMKVExtract's name next to the source)
+  save_bytes: number
+  save_paths: string[] // what Save writes (gMKVExtract's names next to the source); none for text
   saved: boolean
-  captions: SubtitleCaption[]
+  cues: SubtitleCue[]
 }
 
 // A track as the rule set has it with no hand edit (track editor rule sets): the editor starts from these

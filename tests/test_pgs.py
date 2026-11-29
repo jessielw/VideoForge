@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import io
 from pathlib import Path
 import shutil
@@ -16,7 +17,7 @@ from test_server import make_client
 
 from videoforge.core import matroska, pgs
 from videoforge.core.config import PROJECT_ROOT
-from videoforge.core.jobs import ProbedInputs
+from videoforge.core.jobs import ProbedInputs, external_tracks
 from videoforge.core.models import SubFormat as F, VideoInfo
 
 _BUNDLED = PROJECT_ROOT / "tools" / "MKVToolNix" / "mkvmerge.exe"
@@ -191,42 +192,57 @@ def test_not_matroska(tmp_path):
 # --- routes ---
 
 
-@needs_mkvmerge
-def test_preview_routes(tmp_path):
-    (tmp_path / "src").mkdir()
-    mks, sup = make_mks(tmp_path / "src", "--language", "0:eng", name="Show.S01E01.mkv")
+@contextmanager
+def preview_job(tmp_path: Path, mks: Path, subs: list, added: list[Path] = ()):
+    """A client with one job on mks whose probe gives these subtitle tracks (and the added files'), and the
+    job's preview URL."""
 
     def probe(spec, _app=None):
-        info = source([], [sub(F.PGS, "en", "English", index=0), sub(F.SRT, "en", index=1)], name=mks.name)
-        info.subs[0].id, info.subs[0].number = 0, 1
+        info = source([], subs, name=mks.name)
         info.path = spec.inputs.source
         info.video = VideoInfo(1920, 1080, default_duration_ns=41708333)
-        return ProbedInputs(spec.inputs, info, None)
+        ext, issues = external_tracks(info, spec.inputs.subtitles)
+        return ProbedInputs(spec.inputs, info, None, ext, issues)
 
     with make_client(tmp_path, probe=probe) as client:
-        r = client.post("/api/jobs", json={"sources": [str(mks)], "rule_set": "manual", "output_dir": str(tmp_path)})
+        body = {"sources": [str(mks)], "subtitles": [str(a) for a in added], "rule_set": "manual"}
+        r = client.post("/api/jobs", json=body | {"output_dir": str(tmp_path)})
         job = r.json()["added"][0]
         for _ in range(200):
             if client.get(f"/api/jobs/{job}").json().get("tracks"):
                 break
             time.sleep(0.02)
-        base = f"/api/jobs/{job}/subtitle-preview"
+        yield client, f"/api/jobs/{job}/subtitle-preview"
+
+
+def mkv_sub(fmt, number: int, title: str = ""):
+    t = sub(fmt, "en", title, index=number)
+    t.id, t.number = number - 1, number
+    return t
+
+
+@needs_mkvmerge
+def test_preview_routes(tmp_path):
+    (tmp_path / "src").mkdir()
+    mks, sup = make_mks(tmp_path / "src", "--language", "0:eng", name="Show.S01E01.mkv")
+    with preview_job(tmp_path, mks, [mkv_sub(F.PGS, 1, "English"), mkv_sub(F.SRT, 2)]) as (client, base):
         info = client.get(base, params={"key": "id:0"}).json()
-        assert [(c["start_ms"], c["end_ms"], c["forced"]) for c in info["captions"]] == [
+        assert [(c["start_ms"], c["end_ms"], c["forced"]) for c in info["cues"]] == [
             (1000, 2000, True),
             (3000, 4500, False),
         ]
-        assert info["forced"] == 1 and info["display_sets"] == 4 and info["sup_bytes"] == len(sup)
-        assert info["save_path"].endswith("Show.S01E01_track1_[eng].sup") and not info["saved"]
+        assert info["kind"] == "image" and info["format"] == "pgs"
+        assert info["forced"] == 1 and info["packets"] == 4 and info["save_bytes"] == len(sup)
+        assert info["save_paths"] == [str(mks.with_name("Show.S01E01_track1_[eng].sup"))] and not info["saved"]
 
         png = client.get(f"{base}/image", params={"key": "id:0", "n": 1})
         assert png.headers["content-type"] == "image/png"
         assert Image.open(io.BytesIO(png.content)).size == (70, 58)
         assert client.get(f"{base}/image", params={"key": "id:0", "n": 2}).status_code == 404
-        assert client.get(base, params={"key": "id:11"}).status_code == 422  # SRT
+        assert client.get(base, params={"key": "id:1"}).status_code == 422  # the MKV has no track 2
 
         saved = client.post(f"{base}/save", json={"key": "id:0"}).json()
-        assert saved["written"] and Path(saved["path"]).read_bytes() == sup
+        assert saved["written"] and Path(saved["paths"][0]).read_bytes() == sup
         assert client.post(f"{base}/save", json={"key": "id:0"}).json()["written"] is False  # same file there
-        Path(saved["path"]).write_bytes(b"other")
+        Path(saved["paths"][0]).write_bytes(b"other")
         assert client.post(f"{base}/save", json={"key": "id:0"}).status_code == 409

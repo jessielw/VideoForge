@@ -58,7 +58,7 @@
   import TagIcon from '@lucide/svelte/icons/tag'
   import XIcon from '@lucide/svelte/icons/x'
   import { Badge } from '$lib/components/ui/badge'
-  import { Button } from '$lib/components/ui/button'
+  import { Button, buttonVariants } from '$lib/components/ui/button'
   import { Checkbox } from '$lib/components/ui/checkbox'
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu'
   import { Input } from '$lib/components/ui/input'
@@ -549,10 +549,29 @@
 
   const title = $derived(kind === 'audio' ? 'Audio' : 'Subtitles')
 
-  // --- the subtitle preview: a PGS track of the source (an MKV) or an added .sup ---
+  // --- the subtitle preview: a source track (of an MKV), or an added file the preview reads ---
   let previewing = $state<SubTrack | null>(null)
-  const canPreview = (t: Track) =>
-    !isAudio(t) && t.format === 'pgs' && (!t.external_path || t.external_path.toLowerCase().endsWith('.sup'))
+  const PREVIEW_FILES: Record<string, string[]> = {
+    pgs: ['.sup'],
+    vobsub: ['.idx'],
+    srt: ['.srt'],
+    ass: ['.ass', '.ssa'],
+  }
+  function canPreview(t: Track): t is SubTrack {
+    if (isAudio(t) || !(t.format in PREVIEW_FILES)) return false
+    const path = t.external_path?.toLowerCase()
+    return !path || PREVIEW_FILES[t.format].some((ext) => path.endsWith(ext))
+  }
+  const previewTip = (t: SubTrack) =>
+    t.format === 'pgs' || t.format === 'vobsub'
+      ? `See this track's captions, and save it ${t.format === 'pgs' ? 'as a .sup' : 'as an .idx/.sub'} for an OCR tool`
+      : "See this track's lines"
+  function previewKey(e: KeyboardEvent, t: SubTrack) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      previewing = t
+    }
+  }
 </script>
 
 {#snippet trackRow(t: Track, i: number, count: number)}
@@ -611,12 +630,18 @@
       </div>
       <TrackDetails track={t} />
       {#if canPreview(t)}
-        <Tip text="See this track's captions, and save it as a .sup for an OCR tool">
-          <Button
-            variant="outline"
-            size="sm"
-            class="h-6 rounded-full px-2 text-xs font-normal text-muted-foreground"
-            onclick={() => (previewing = t as SubTrack)}><EyeIcon class="size-3" />Preview</Button
+        <Tip text={previewTip(t)}>
+          <!-- Not a <button>: the editor's fieldset disables those on a job that can't be edited, and a preview
+               is still worth seeing then (as TrackDetails). -->
+          <span
+            role="button"
+            tabindex="0"
+            class="{buttonVariants({
+              variant: 'outline',
+              size: 'sm',
+            })} h-6 cursor-pointer rounded-full px-2 text-xs font-normal text-muted-foreground"
+            onclick={() => (previewing = t)}
+            onkeydown={(e) => previewKey(e, t)}><EyeIcon class="size-3" />Preview</span
           >
         </Tip>
       {/if}

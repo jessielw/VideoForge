@@ -20,15 +20,20 @@ A rule set with its own rules can also offer the full editor. Its rules then pic
 
 **Name subtitles** on the Subtitles tab titles the kept tracks from their language and flags: `English`, `English (Forced)`, `English (SDH)`, `Spanish (Latin America) (Commentary)`. **Name untitled tracks** fills only the empty titles; **Rename all kept tracks** replaces every title. Each is an ordinary title edit, so it can be changed or reset afterwards. Template subtitle rules can do the same on their own ([Name untitled tracks](templates.md#subtitle-rules)).
 
-### Preview PGS subtitles
+### Preview subtitles
 
-**Preview** on a PGS track (a track of an MKV source, or an added `.sup` file) shows its captions as images, with each one's times and whether it's flagged forced. The header gives the count, the forced count and the time span. Use it to decide whether a track is worth extracting and running through OCR: a "forced" track can turn out to be only the opening credits.
+**Preview** on a subtitle track shows what it holds before you decide what to do with it. It works for PGS, VobSub, SRT and ASS/SSA tracks of an MKV source, and for added `.sup`, `.idx`, `.srt`, `.ass` and `.ssa` files, even while the job is locked.
 
-VideoForge reads the track through the MKV's index (Cues) instead of reading the whole file, so a forced track in an 80 GB UHD remux opens in under a second and a full-length track takes a few seconds. An MKV whose subtitle track has no cue points can't be previewed; remuxing it with mkvmerge adds them. MP4 and M2TS sources aren't supported.
+- **Image tracks** (PGS, VobSub) show each caption as drawn, with its times, whether it's flagged forced, and a small frame showing where it sits on the picture (signs at the top, dialogue at the bottom). Use it to decide whether a track is worth extracting and running through OCR: a "forced" track can turn out to be only the opening credits.
+- **Text tracks** (SRT, ASS/SSA) show their lines as plain text; an ASS line also shows its style, such as `Signs`. **Search lines** filters them.
+- The **timeline** under the header shows where the track's cues fall in the source, with forced ones highlighted. Click it to go to the cue nearest that time.
+- **Forced only** shows just the forced captions when a track mixes both.
+
+VideoForge reads a source track through the MKV's index (Cues) instead of reading the whole file, so a forced track in an 80 GB UHD remux opens in under a second and a full-length track takes a few seconds. An MKV whose subtitle track has no cue points can't be previewed; remuxing it with mkvmerge adds them. MP4 and M2TS sources aren't supported.
 
 Many discs put the forced flag on the track only, not on each caption, so a forced track can show **0 forced**.
 
-**Save .sup** writes the track next to the source under gMKVExtract's name (`<source>_track<N>_[<language>].sup`), byte for byte what mkvextract writes. Pairing reads that name back, so an SRT made from it with the same name takes the source track's title and flags. A file already there with the same contents is left as is; one with other contents isn't replaced.
+**Save .sup** (PGS) and **Save .idx/.sub** (VobSub) write a source track next to the source under gMKVExtract's names (`<source>_track<N>_[<language>].sup`, `.idx` and `.sub`), byte for byte what mkvextract writes, for an OCR tool. Pairing reads that name back, so an SRT made from it with the same name takes the source track's title and flags. Files already there with the same contents are left as they are; ones with other contents aren't replaced. Text tracks need no OCR, so they have no Save.
 
 ## Audio encoders
 

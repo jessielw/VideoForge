@@ -1,8 +1,8 @@
-"""Subtitle preview: a PGS track's captions as images, read through the MKV's Cues (core/pgs.py), and its .sup
-saved next to the source for an OCR tool.
+"""Subtitle preview (core/subpreview.py): a track's cues, as text or as images drawn on request, and an image
+track saved next to the source for an OCR tool (PGS as .sup, VobSub as .idx + .sub).
 
-The track is read once per request for its captions and kept (CACHE_TRACKS, keyed by the file's size and
-time), so each caption's image is drawn from memory as the page asks for it.
+A source track is read through the MKV's Cues; an added file as it is. The track is read once and kept
+(CACHE_TRACKS, keyed by the file's size and time), so each image is drawn from memory as the page asks for it.
 """
 
 from __future__ import annotations
@@ -16,20 +16,21 @@ from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Request, Response
 
-from videoforge.core import matroska, pgs
-from videoforge.core.models import SubFormat, SubTrack, track_key
+from videoforge.core import matroska, subpreview
+from videoforge.core.models import SubTrack, track_key
 from videoforge.core.probe import TS
 from videoforge.server.routes.jobs import _entry, queue_of
 
 router = APIRouter(prefix="/api")
 
 CACHE_TRACKS = 4
-_cache: OrderedDict[tuple, tuple[pgs.PgsTrack, float]] = OrderedDict()
+_cache: OrderedDict[tuple, tuple[subpreview.Preview, float]] = OrderedDict()
 _cache_lock = threading.Lock()
 
 
 def _track(request: Request, job_id: str, key: str) -> tuple[SubTrack, Path, int | None]:
-    """The job's subtitle track by its key: the file to read and the Matroska track number (None: a .sup)."""
+    """The job's subtitle track by its key: the file to read and the Matroska track number (None: the file
+    as it is)."""
     e = _entry(queue_of(request), job_id)
     if e.probed is None:
         raise HTTPException(409, "The job's files haven't been read yet")
@@ -37,11 +38,9 @@ def _track(request: Request, job_id: str, key: str) -> tuple[SubTrack, Path, int
     t = next((s for s in subs if track_key(s) == key), None)
     if t is None:
         raise HTTPException(404, f"No subtitle track {key}")
-    if t.format != SubFormat.PGS:
-        raise HTTPException(422, "Only PGS subtitles can be previewed")
+    if t.format not in subpreview.FORMATS:
+        raise HTTPException(422, f"{t.format.upper()} subtitles can't be previewed")
     if t.external_path is not None:
-        if t.external_path.suffix.lower() != ".sup":
-            raise HTTPException(422, "Only a .sup file or a track of an MKV source can be previewed")
         return t, t.external_path, None
     source = e.probed.source
     if source.path is None or source.container not in ("", "Matroska"):
@@ -50,30 +49,30 @@ def _track(request: Request, job_id: str, key: str) -> tuple[SubTrack, Path, int
     return t, source.path, t.number if t.number is not None else t.id + 1
 
 
-def _read(path: Path, number: int | None) -> tuple[pgs.PgsTrack, float]:
+def _read(t: SubTrack, path: Path, number: int | None) -> tuple[subpreview.Preview, float]:
     try:
         st = path.stat()
     except OSError as ex:
         raise HTTPException(404, f"Can't read {path}: {ex.strerror or ex}") from None
-    key = (str(path), number, st.st_size, st.st_mtime_ns)
+    key = (str(path), number, t.format, st.st_size, st.st_mtime_ns)
     with _cache_lock:
         if key in _cache:
             _cache.move_to_end(key)
             return _cache[key]
     started = time.perf_counter()
     try:
-        track = pgs.read_track(path, number)
+        preview = subpreview.read(path, t.format, number)
     except matroska.NoCues:
         raise HTTPException(
             422,
             "This MKV has no index (Cues) for the track, so it can't be read without reading the whole file. "
             "Remuxing it with mkvmerge adds one.",
         ) from None
-    except (matroska.MatroskaError, pgs.PgsError) as ex:
+    except (*subpreview.ERRORS, subpreview.PreviewError) as ex:
         raise HTTPException(422, f"Couldn't read the subtitles: {ex}") from None
     except OSError as ex:
         raise HTTPException(422, f"Couldn't read {path.name}: {ex.strerror or ex}") from None
-    entry = (track, time.perf_counter() - started)
+    entry = (preview, time.perf_counter() - started)
     with _cache_lock:
         _cache[key] = entry
         while len(_cache) > CACHE_TRACKS:
@@ -81,74 +80,98 @@ def _read(path: Path, number: int | None) -> tuple[pgs.PgsTrack, float]:
     return entry
 
 
-def sup_path(source: Path, number: int, language: str) -> Path:
-    """gMKVExtract's name, which pairing reads back as that source track ("_trackN_")."""
-    return source.with_name(f"{source.stem}_track{number}_[{language or 'und'}].sup")
+def save_paths(source: Path, number: int, language: str, suffixes: list[str]) -> list[Path]:
+    """gMKVExtract's names, which pairing reads back as that source track ("_trackN_")."""
+    stem = f"{source.stem}_track{number}_[{language or 'und'}]"
+    return [source.with_name(stem + suffix) for suffix in suffixes]
+
+
+def _save_suffixes(preview: subpreview.Preview) -> list[str]:
+    return {"pgs": [".sup"], "vobsub": [".idx", ".sub"]}.get(preview.format, []) if preview.save else []
 
 
 @router.get("/jobs/{job_id}/subtitle-preview")
 def subtitle_preview(request: Request, job_id: str, key: str) -> dict[str, Any]:
-    """A PGS track's captions: times, forced flags and places (each image from .../image)."""
+    """A track's cues: times, forced flags, and each one's text or place on the picture (its image from
+    .../image)."""
     t, path, number = _track(request, job_id, key)
-    track, seconds = _read(path, number)
-    caps = track.captions
-    video = (caps[0].video_width, caps[0].video_height) if caps else (0, 0)
-    save = None if number is None else sup_path(path, number, track.language)
+    preview, seconds = _read(t, path, number)
+    saves = [] if number is None else save_paths(path, number, preview.language, _save_suffixes(preview))
+
+    def cue(c: subpreview.Cue) -> dict[str, Any]:
+        row: dict[str, Any] = {
+            "start_ms": round(c.start_ms),
+            "end_ms": None if c.end_ms is None else round(c.end_ms),
+            "forced": c.forced,
+        }
+        if c.box is not None:
+            row["box"] = dict(zip(("x", "y", "width", "height"), c.box, strict=True))
+        if c.text is not None:
+            row["text"] = c.text
+            row["style"] = c.style
+        return row
+
     return {
         "key": key,
+        "format": preview.format,
+        "kind": preview.kind,
         "path": str(path),
         "number": number,
-        "display_sets": len(track.sets),
-        "forced": sum(c.forced for c in caps),
-        "video": {"width": video[0], "height": video[1]},
-        "bytes_read": track.bytes_read,
+        "packets": preview.packets,
+        "forced": sum(c.forced for c in preview.cues),
+        "canvas": {"width": preview.canvas[0], "height": preview.canvas[1]},
+        "bytes_read": preview.bytes_read,
         "file_bytes": path.stat().st_size,
         "seconds": round(seconds, 3),
-        "sup_bytes": track.sup_size,
-        "save_path": str(save) if save else None,
-        "saved": bool(save and save.is_file()),
-        "captions": [
-            {
-                "start_ms": round(c.start_ms),
-                "end_ms": None if c.end_ms is None else round(c.end_ms),
-                "forced": c.forced,
-                "box": dict(zip(("x", "y", "width", "height"), c.box, strict=True)),
-            }
-            for c in caps
-        ],
+        "save_bytes": preview.save_size,
+        "save_paths": [str(p) for p in saves],
+        "saved": bool(saves) and all(p.is_file() for p in saves),
+        "cues": [cue(c) for c in preview.cues],
     }
 
 
 @router.get("/jobs/{job_id}/subtitle-preview/image")
 def subtitle_image(request: Request, job_id: str, key: str, n: int) -> Response:
-    """Caption n of the track as a PNG, cropped to its objects, transparent around the text."""
-    _, path, number = _track(request, job_id, key)
-    track, _ = _read(path, number)
-    if not 0 <= n < len(track.captions):
-        raise HTTPException(404, f"No caption {n}")
-    return Response(
-        pgs.png(track.captions[n]), media_type="image/png", headers={"Cache-Control": "private, max-age=600"}
-    )
+    """Image cue n as a PNG, cropped to what it shows, transparent around it."""
+    t, path, number = _track(request, job_id, key)
+    preview, _ = _read(t, path, number)
+    if preview.image is None:
+        raise HTTPException(422, "A text subtitle has no images")
+    if not 0 <= n < len(preview.cues):
+        raise HTTPException(404, f"No cue {n}")
+    return Response(preview.image(n), media_type="image/png", headers={"Cache-Control": "private, max-age=600"})
 
 
 @router.post("/jobs/{job_id}/subtitle-preview/save")
-def save_sup(request: Request, job_id: str, key: str = Body(..., embed=True)) -> dict[str, Any]:
-    """The track as a .sup next to the source (gMKVExtract's name), for an OCR tool."""
-    _, path, number = _track(request, job_id, key)
+def save_track(request: Request, job_id: str, key: str = Body(..., embed=True)) -> dict[str, Any]:
+    """An image track next to the source with gMKVExtract's names (.sup, or .idx + .sub), for an OCR tool."""
+    t, path, number = _track(request, job_id, key)
     if number is None:
-        raise HTTPException(422, "This track is a .sup file already")
-    track, _ = _read(path, number)
-    out = sup_path(path, number, track.language)
-    data = track.sup()
-    if out.is_file():
-        if out.read_bytes() == data:
-            return {"path": str(out), "bytes": len(data), "written": False}
-        raise HTTPException(409, f"{out.name} is already there with other contents. Move or delete it first.")
-    partial = out.with_name(out.name + ".partial")
+        raise HTTPException(422, "This track is a file already")
+    preview, _ = _read(t, path, number)
+    if preview.save is None:
+        raise HTTPException(422, "Only image subtitles (PGS, VobSub) are saved for OCR")
+    files = preview.save()
+    outs = save_paths(path, number, preview.language, list(files))
+    there = [p for p in outs if p.is_file()]
+    if there:
+        if len(there) == len(outs) and all(p.read_bytes() == files[p.suffix] for p in outs):
+            return {"paths": [str(p) for p in outs], "bytes": sum(map(len, files.values())), "written": False}
+        names = ", ".join(p.name for p in there)
+        raise HTTPException(
+            409,
+            f"{names} {'is' if len(there) == 1 else 'are'} already there with other contents. "
+            f"Move or delete {'it' if len(there) == 1 else 'them'} first.",
+        )
+    written: list[Path] = []
     try:
-        partial.write_bytes(data)
-        os.replace(partial, out)
+        for out in outs:
+            partial = out.with_name(out.name + ".partial")
+            partial.write_bytes(files[out.suffix])
+            os.replace(partial, out)
+            written.append(out)
     except OSError as ex:
-        partial.unlink(missing_ok=True)
+        for p in [*written, *(o.with_name(o.name + ".partial") for o in outs)]:
+            p.unlink(missing_ok=True)
         raise HTTPException(422, f"Couldn't write {out}: {ex.strerror or ex}") from None
-    return {"path": str(out), "bytes": len(data), "written": True}
+    return {"paths": [str(p) for p in outs], "bytes": sum(map(len, files.values())), "written": True}

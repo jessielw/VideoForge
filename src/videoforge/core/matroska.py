@@ -21,12 +21,13 @@ EBML = 0x1A45DFA3
 SEGMENT = 0x18538067
 SEEKHEAD, SEEK, SEEK_ID, SEEK_POSITION = 0x114D9B74, 0x4DBB, 0x53AB, 0x53AC
 INFO, TIMESTAMP_SCALE = 0x1549A966, 0x2AD7B1
-TRACKS, TRACK_ENTRY, TRACK_NUMBER, CODEC_ID = 0x1654AE6B, 0xAE, 0xD7, 0x86
+TRACKS, TRACK_ENTRY, TRACK_NUMBER, CODEC_ID, CODEC_PRIVATE = 0x1654AE6B, 0xAE, 0xD7, 0x86, 0x63A2
 LANGUAGE, LANGUAGE_BCP47, NAME = 0x22B59C, 0x22B59D, 0x536E
 CONTENT_ENCODINGS, CONTENT_COMPRESSION, COMP_ALGO, COMP_SETTINGS = 0x6D80, 0x5034, 0x4254, 0x4255
 CUES, CUE_POINT, CUE_TIME, CUE_TRACK_POSITIONS = 0x1C53BB6B, 0xBB, 0xB3, 0xB7
 CUE_TRACK, CUE_CLUSTER, CUE_RELATIVE = 0xF7, 0xF1, 0xF0
 CLUSTER, CLUSTER_TIMESTAMP, SIMPLE_BLOCK, BLOCK_GROUP, BLOCK = 0x1F43B675, 0xE7, 0xA3, 0xA0, 0xA1
+BLOCK_DURATION = 0x9B
 
 ZLIB, HEADER_STRIPPING = 0, 3
 _BLOCK_READ = 16 * 1024  # one read takes most subtitle blocks whole
@@ -91,6 +92,7 @@ class MkvTrack:
     language_ietf: str  # LanguageIETF when written ("en-US"), else ""
     name: str
     compression: tuple[int, bytes] | None  # (ContentCompAlgo, ContentCompSettings)
+    codec_private: bytes = b""  # an ASS track's header, a VobSub track's .idx header
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +106,7 @@ class CueRef:
 class Block:
     timestamp_ns: int
     data: bytes  # decompressed
+    duration_ns: int | None = None  # a BlockGroup's BlockDuration (text subtitles have one)
 
 
 class MatroskaFile:
@@ -238,18 +241,22 @@ class MatroskaFile:
         jobs = [(ref.cluster, ref.relative) for ref in refs if ref.relative is not None]
         jobs += [(cluster, None) for cluster in dict.fromkeys(r.cluster for r in refs if r.relative is None)]
 
-        def fetch(job: tuple[int, int | None]) -> list[tuple[int, bytes]]:
+        def fetch(job: tuple[int, int | None]) -> list[tuple[int, bytes, int | None]]:
             cluster, relative = job
             if relative is None:
                 return self._scan_cluster(self._segment + cluster, number)
             return [self._block_at(self._segment + cluster, relative, number)]
 
-        out: dict[int, bytes] = {}
+        out: dict[int, tuple[bytes, int | None]] = {}
         with ThreadPoolExecutor(max_workers=min(READERS, len(jobs)), thread_name_prefix="mkv-read") as pool:
             for found in pool.map(fetch, jobs):
-                for ts, raw in found:
-                    out.setdefault(ts, raw)
-        return [Block(ts * self.timestamp_scale, _decode(track, raw)) for ts, raw in sorted(out.items())]
+                for ts, raw, duration in found:
+                    out.setdefault(ts, (raw, duration))
+        scale = self.timestamp_scale
+        return [
+            Block(ts * scale, _decode(track, raw), None if duration is None else duration * scale)
+            for ts, (raw, duration) in sorted(out.items())
+        ]
 
     def _cluster_data(self, pos: int) -> tuple[int, int | None]:
         eid, size, data = self._element(pos)
@@ -257,7 +264,7 @@ class MatroskaFile:
             raise MatroskaError(f"no Cluster at {pos}")
         return data, size
 
-    def _block_at(self, cluster: int, relative: int, number: int) -> tuple[int, bytes]:
+    def _block_at(self, cluster: int, relative: int, number: int) -> tuple[int, bytes, int | None]:
         data, _ = self._cluster_data(cluster)
         pos = data + relative
         buf = self._read(pos, _BLOCK_READ)
@@ -266,11 +273,9 @@ class MatroskaFile:
             raise MatroskaError("block of unknown size")
         if j + size > len(buf):
             buf += self._read(pos + len(buf), j + size - len(buf))
-        body = buf[j : j + size]
-        if eid == BLOCK_GROUP:
-            body = next((v for cid, v in _children(body) if cid == BLOCK), b"")
-        elif eid != SIMPLE_BLOCK:
+        if eid not in (SIMPLE_BLOCK, BLOCK_GROUP):
             raise MatroskaError(f"cue points at element {eid:#x}, not a block")
+        body, duration = _block_body(eid, buf[j : j + size])
         tn, rel_ts, raw = _block_parts(body)
         if tn != number:
             raise MatroskaError(f"cue for track {number} points at a block of track {tn}")
@@ -279,9 +284,9 @@ class MatroskaFile:
         eid, size, j = _header(head, 0)
         if eid != CLUSTER_TIMESTAMP or size is None:
             raise MatroskaError("cluster without a leading timestamp")
-        return _uint(head[j : j + size]) + rel_ts, raw
+        return _uint(head[j : j + size]) + rel_ts, raw, duration
 
-    def _scan_cluster(self, cluster: int, number: int) -> list[tuple[int, bytes]]:
+    def _scan_cluster(self, cluster: int, number: int) -> list[tuple[int, bytes, int | None]]:
         """A cluster's blocks of the track, read child by child (a cue point without a relative position)."""
         data, size = self._cluster_data(cluster)
         if size is None:
@@ -305,13 +310,20 @@ class MatroskaFile:
                 if inner:
                     tn, _, _ = _vint(inner, 0, False)
                     if tn == number:
-                        body = self._read(cdata, csize)
-                        if eid == BLOCK_GROUP:
-                            body = next((v for cid, v in _children(body) if cid == BLOCK), b"")
+                        body, duration = _block_body(eid, self._read(cdata, csize))
                         _, rel_ts, raw = _block_parts(body)
-                        found.append((cluster_ts + rel_ts, raw))
+                        found.append((cluster_ts + rel_ts, raw, duration))
             pos = cdata + csize
         return found
+
+
+def _block_body(eid: int, body: bytes) -> tuple[bytes, int | None]:
+    """A SimpleBlock's body, or a BlockGroup's Block and BlockDuration (in TimestampScale units)."""
+    if eid == SIMPLE_BLOCK:
+        return body, None
+    fields = dict(_children(body))
+    duration = fields.get(BLOCK_DURATION)
+    return fields.get(BLOCK, b""), None if duration is None else _uint(duration)
 
 
 def _block_parts(body: bytes) -> tuple[int, int, bytes]:
@@ -335,13 +347,15 @@ def _decode(track: MkvTrack, raw: bytes) -> bytes:
 
 
 def _track(entry: bytes) -> MkvTrack:
-    number, codec, language, bcp47, name = 0, "", "eng", "", ""
+    number, codec, language, bcp47, name, private = 0, "", "eng", "", "", b""
     compression = None
     for eid, value in _children(entry):
         if eid == TRACK_NUMBER:
             number = _uint(value)
         elif eid == CODEC_ID:
             codec = value.decode("ascii", "replace")
+        elif eid == CODEC_PRIVATE:
+            private = value
         elif eid == LANGUAGE:
             language = value.decode("ascii", "replace")
         elif eid == LANGUAGE_BCP47:
@@ -354,4 +368,4 @@ def _track(entry: bytes) -> MkvTrack:
                     if cid == CONTENT_COMPRESSION:
                         fields = dict(_children(part))
                         compression = (_uint(fields.get(COMP_ALGO, b"")), fields.get(COMP_SETTINGS, b""))
-    return MkvTrack(number, codec, language, bcp47, name, compression)
+    return MkvTrack(number, codec, language, bcp47, name, compression, private)

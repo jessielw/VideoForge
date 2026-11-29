@@ -1,20 +1,25 @@
 <script lang="ts">
-  // A PGS track's captions as images, to judge whether it's worth extracting and OCRing (a "forced" track
-  // that's only the opening credits, say). The server reads the track through the MKV's index (a couple of MB
-  // of an 80 GB remux) and keeps it, so each image is drawn as it scrolls into view.
+  // A subtitle track's cues, to judge whether it's worth extracting and OCRing (a "forced" track that's only
+  // the opening credits, say) or what a text track holds. Image tracks (PGS, VobSub) show each cue as drawn,
+  // with where it sits on the picture; text tracks (SRT, ASS) their lines, searchable. The timeline shows where
+  // in the movie the cues fall; a click scrolls to one. The server reads an MKV track through its index (a few
+  // MB of an 80 GB remux) and keeps it, so each image is drawn as it scrolls into view.
   import CheckIcon from '@lucide/svelte/icons/check'
   import FileDownIcon from '@lucide/svelte/icons/file-down'
   import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle'
   import RotateCwIcon from '@lucide/svelte/icons/rotate-cw'
+  import SearchIcon from '@lucide/svelte/icons/search'
+  import { tick } from 'svelte'
   import { toast } from 'svelte-sonner'
   import { Badge } from '$lib/components/ui/badge'
   import { Button } from '$lib/components/ui/button'
   import * as Dialog from '$lib/components/ui/dialog'
+  import { Input } from '$lib/components/ui/input'
   import { Toggle } from '$lib/components/ui/toggle'
   import { api } from '../lib/api'
   import { basename, bytes, duration, languageName, timecode } from '../lib/format'
   import { LatestRequest } from '../lib/latestRequest'
-  import type { JobDetail, SubTrack, SubtitlePreview } from '../lib/types'
+  import type { JobDetail, SubTrack, SubtitleCue, SubtitlePreview } from '../lib/types'
   import Tip from './Tip.svelte'
 
   let { track = $bindable(null), job }: { track?: SubTrack | null; job: JobDetail } = $props()
@@ -23,26 +28,43 @@
   let error = $state('')
   let slow = $state(false) // the spinner shows only past a moment: a kept track just appears
   let forcedOnly = $state(false)
+  let search = $state('')
   let saving = $state(false)
-  let savedPath = $state('')
+  let savedPaths = $state<string[]>([])
+  let lit = $state<number | null>(null) // the cue the timeline jumped to, highlighted for a moment
+  let list = $state<HTMLElement | null>(null)
   let timer: ReturnType<typeof setTimeout> | undefined
+  let litTimer: ReturnType<typeof setTimeout> | undefined
   const latest = new LatestRequest()
 
   const id = $derived(job.id)
   const key = $derived(track?.key ?? '')
   const label = $derived.by(() => {
     if (!track) return ''
-    const where = track.external_path ? basename(track.external_path) : `#${track.id} PGS`
+    const where = track.external_path ? basename(track.external_path) : `#${track.id} ${track.format.toUpperCase()}`
     return `${where} · ${languageName(track.language)}${track.title ? ` · ${track.title}` : ''}`
   })
 
-  const shown = $derived((preview?.captions ?? []).map((c, n) => ({ ...c, n })).filter((c) => !forcedOnly || c.forced))
+  type Row = SubtitleCue & { n: number }
+  const rows = $derived<Row[]>((preview?.cues ?? []).map((c, n) => ({ ...c, n })))
+  const needle = $derived(search.trim().toLowerCase())
+  const shown = $derived(
+    rows.filter(
+      (c) =>
+        (!forcedOnly || c.forced) &&
+        (!needle || (c.text ?? '').toLowerCase().includes(needle) || (c.style ?? '').toLowerCase().includes(needle)),
+    ),
+  )
+  const end = (c: SubtitleCue) => c.end_ms ?? c.start_ms
+  // The timeline runs the source's length (or to the last cue, past it)
+  const length = $derived(Math.max(job.source_facts?.duration_ms ?? 0, ...(preview?.cues ?? []).map((c) => end(c)), 1))
   const span = $derived.by(() => {
-    const caps = preview?.captions ?? []
-    if (!caps.length) return ''
-    const last = caps[caps.length - 1]
-    return `${duration(caps[0].start_ms / 1000)} – ${duration((last.end_ms ?? last.start_ms) / 1000)}`
+    const cues = preview?.cues ?? []
+    if (!cues.length) return ''
+    return `${duration(cues[0].start_ms / 1000)} – ${duration(end(cues[cues.length - 1]) / 1000)}`
   })
+  const noun = $derived(preview?.kind === 'text' ? 'lines' : 'captions')
+  const saveLabel = $derived(preview?.format === 'vobsub' ? '.idx/.sub' : '.sup')
 
   $effect(() => {
     if (key) load(id, key)
@@ -54,9 +76,11 @@
 
   async function load(id: string, key: string) {
     preview = null
-    error = savedPath = ''
+    error = search = ''
+    savedPaths = []
     forcedOnly = false
     slow = false
+    lit = null
     clearTimeout(timer)
     timer = setTimeout(() => (slow = true), 150)
     const result = await latest.run(() => api.subtitlePreview(id, key))
@@ -66,16 +90,17 @@
     if ('error' in result) error = result.error
     else {
       preview = result.value
-      if (preview.saved && preview.save_path) savedPath = preview.save_path
+      if (preview.saved) savedPaths = preview.save_paths
     }
   }
 
   async function save() {
     saving = true
     try {
-      const r = await api.saveSup(id, key)
-      savedPath = r.path
-      toast.success(r.written ? `Saved ${basename(r.path)}` : `${basename(r.path)} is already there`)
+      const r = await api.saveSubtitles(id, key)
+      savedPaths = r.paths
+      const names = r.paths.map(basename).join(' and ')
+      toast.success(r.written ? `Saved ${names}` : `${names} ${r.paths.length > 1 ? 'are' : 'is'} already there`)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e))
     } finally {
@@ -83,8 +108,27 @@
     }
   }
 
-  const times = (c: { start_ms: number; end_ms: number | null }) =>
+  // The timeline: a click scrolls to the cue nearest that time (clearing a filter that hides it)
+  async function jump(e: MouseEvent) {
+    const bar = e.currentTarget as HTMLElement
+    const at = ((e.clientX - bar.getBoundingClientRect().left) / bar.clientWidth) * length
+    if (!rows.length) return
+    let best = rows[0]
+    for (const c of rows) if (Math.abs(c.start_ms - at) < Math.abs(best.start_ms - at)) best = c
+    if (!shown.includes(best)) {
+      forcedOnly = false
+      search = ''
+    }
+    await tick()
+    list?.querySelector(`[data-cue="${best.n}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    lit = best.n
+    clearTimeout(litTimer)
+    litTimer = setTimeout(() => (lit = null), 1500)
+  }
+
+  const times = (c: SubtitleCue) =>
     c.end_ms === null ? timecode(c.start_ms / 1000) : `${timecode(c.start_ms / 1000)} → ${timecode(c.end_ms / 1000)}`
+  const pct = (ms: number) => `${Math.min(100, (ms / length) * 100)}%`
 </script>
 
 <Dialog.Root open={!!track} onOpenChange={(o) => !o && (track = null)}>
@@ -98,26 +142,60 @@
       {@const p = preview}
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div class="readout flex flex-1 flex-wrap gap-x-3 text-sm text-muted-foreground">
-          <span class="text-foreground">{p.captions.length.toLocaleString()} captions</span>
-          <span>{p.forced.toLocaleString()} forced</span>
+          <span class="text-foreground">{p.cues.length.toLocaleString()} {noun}</span>
+          {#if p.kind === 'image' || p.forced}<span>{p.forced.toLocaleString()} forced</span>{/if}
           {#if span}<span>{span}</span>{/if}
-          <Tip text="Read through the MKV's index instead of the whole file">
-            <span>read {bytes(p.bytes_read)} of {bytes(p.file_bytes)} in {p.seconds.toFixed(1)} s</span>
-          </Tip>
+          {#if p.number !== null}
+            <Tip text="Read through the MKV's index instead of the whole file">
+              <span>read {bytes(p.bytes_read)} of {bytes(p.file_bytes)} in {p.seconds.toFixed(1)} s</span>
+            </Tip>
+          {/if}
         </div>
-        {#if p.forced && p.forced < p.captions.length}
+        {#if p.kind === 'text'}
+          <div class="relative w-56">
+            <SearchIcon
+              class="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input class="h-8 pl-7" placeholder="Search lines" aria-label="Search lines" bind:value={search} />
+          </div>
+        {/if}
+        {#if p.forced && p.forced < p.cues.length}
           <Toggle variant="outline" size="sm" bind:pressed={forcedOnly}>Forced only</Toggle>
         {/if}
-        {#if p.save_path}
-          <Tip text={savedPath || `Writes ${basename(p.save_path)} next to the source (${bytes(p.sup_bytes)})`}>
+        {#if p.save_paths.length}
+          <Tip
+            text={savedPaths.length
+              ? savedPaths.join('\n')
+              : `Writes ${p.save_paths.map(basename).join(' and ')} next to the source (${bytes(p.save_bytes)}), for an OCR tool`}
+          >
             <Button variant="outline" size="sm" disabled={saving} onclick={save}>
-              {#if savedPath}<CheckIcon />Saved .sup{:else}<FileDownIcon />Save .sup{/if}
+              {#if savedPaths.length}<CheckIcon />Saved {saveLabel}{:else}<FileDownIcon />Save {saveLabel}{/if}
             </Button>
           </Tip>
         {/if}
       </div>
-      {#if savedPath}
-        <p class="truncate text-xs text-muted-foreground" title={savedPath}>{savedPath}</p>
+
+      {#if p.cues.length}
+        <!-- Where the cues fall in the movie: a forced track that's only the opening credits shows at once -->
+        <Tip text="Where the {noun} fall in the source. Click to go to one.">
+          <button
+            type="button"
+            class="relative h-5 w-full cursor-pointer overflow-hidden rounded-md border bg-muted/50"
+            aria-label="Timeline: go to the {noun.slice(0, -1)} nearest a time"
+            onclick={jump}
+          >
+            {#each rows as c (c.n)}
+              <span
+                class="absolute inset-y-0.5 min-w-px rounded-[1px] {c.forced ? 'bg-warning' : 'bg-primary/70'}"
+                style:left={pct(c.start_ms)}
+                style:width={pct(end(c) - c.start_ms)}
+              ></span>
+            {/each}
+          </button>
+        </Tip>
+      {/if}
+      {#if savedPaths.length}
+        <p class="truncate text-xs text-muted-foreground" title={savedPaths.join('\n')}>{savedPaths.join(' · ')}</p>
       {/if}
     {/if}
 
@@ -128,31 +206,57 @@
           <Button variant="outline" size="sm" onclick={() => load(id, key)}><RotateCwIcon />Try again</Button>
         </div>
       {:else if preview}
+        {@const p = preview}
         {#if shown.length}
-          <ol class="h-[62vh] space-y-2 overflow-auto p-2">
+          <ol bind:this={list} class="h-[58vh] space-y-2 overflow-auto p-2">
             {#each shown as c (c.n)}
-              <li class="flex items-start gap-3">
+              <li
+                data-cue={c.n}
+                class="flex items-start gap-3 rounded-md p-1 transition-colors {lit === c.n ? 'bg-primary/15' : ''}"
+              >
                 <div class="readout w-44 shrink-0 pt-1 text-xs text-muted-foreground">
                   <div class="text-foreground">{c.n + 1}</div>
                   <div>{times(c)}</div>
                   {#if c.forced}<Badge variant="secondary" class="mt-1">forced</Badge>{/if}
+                  {#if c.box && p.canvas.width && p.canvas.height}
+                    <!-- Where it sits on the picture: top for signs, bottom for dialogue -->
+                    <Tip text="Where it sits on the picture">
+                      <svg
+                        class="mt-1.5 h-[27px] w-12 rounded-[2px] border border-border bg-neutral-900"
+                        viewBox="0 0 {p.canvas.width} {p.canvas.height}"
+                        preserveAspectRatio="none"
+                        aria-hidden="true"
+                      >
+                        <rect x={c.box.x} y={c.box.y} width={c.box.width} height={c.box.height} class="fill-primary" />
+                      </svg>
+                    </Tip>
+                  {/if}
                 </div>
-                <!-- Subtitles are drawn for a dark picture: always a dark backdrop, in either theme. -->
-                <div class="min-w-0 flex-1 rounded-md bg-neutral-900 p-2">
-                  <img
-                    src={api.subtitleImage(id, key, c.n)}
-                    alt="Caption {c.n + 1}"
-                    width={c.box.width}
-                    height={c.box.height}
-                    loading="lazy"
-                    class="h-auto max-h-40 w-auto max-w-full object-contain"
-                  />
-                </div>
+                {#if p.kind === 'image'}
+                  <!-- Subtitles are drawn for a dark picture: always a dark backdrop, in either theme. -->
+                  <div class="min-w-0 flex-1 rounded-md bg-neutral-900 p-2">
+                    <img
+                      src={api.subtitleImage(id, key, c.n)}
+                      alt="Caption {c.n + 1}"
+                      width={c.box?.width}
+                      height={c.box?.height}
+                      loading="lazy"
+                      class="h-auto max-h-40 w-auto max-w-full object-contain"
+                    />
+                  </div>
+                {:else}
+                  <div class="min-w-0 flex-1 pt-1 text-sm">
+                    {#if c.style}<div class="text-xs text-muted-foreground">{c.style}</div>{/if}
+                    <div class="whitespace-pre-line wrap-anywhere">{c.text || '—'}</div>
+                  </div>
+                {/if}
               </li>
             {/each}
           </ol>
         {:else}
-          <p class="flex h-64 items-center justify-center text-sm text-muted-foreground">No captions in this track.</p>
+          <p class="flex h-64 items-center justify-center text-sm text-muted-foreground">
+            {p.cues.length ? `No ${noun} match.` : `No ${noun} in this track.`}
+          </p>
         {/if}
       {:else if slow}
         <div class="flex h-64 items-center justify-center gap-2 text-muted-foreground" aria-live="polite">
