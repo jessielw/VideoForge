@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Preview** on a PGS subtitle track (Subtitles tab) shows its captions as images with their times and forced flags, to judge whether a track is worth extracting and OCRing. It reads the track through the MKV's index instead of the whole file: a forced track of an 80 GB UHD remux opens in under a second, a full track in a few seconds. **Save .sup** writes the track next to the source with gMKVExtract's name, byte for byte what mkvextract writes. Works for MKV sources and added `.sup` files.
+
 ## [0.2.1] - 2026-11-28
 
 ### Added

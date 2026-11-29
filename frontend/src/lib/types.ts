@@ -385,6 +385,31 @@ export interface SubTrack {
   auto?: TrackAuto
 }
 
+// A PGS track's captions for the subtitle preview (GET /api/jobs/{id}/subtitle-preview); each caption's image
+// is .../image?key=&n= (its index here).
+export interface SubtitleCaption {
+  start_ms: number
+  end_ms: number | null // the next display set's start; null for the track's last
+  forced: boolean
+  box: { x: number; y: number; width: number; height: number }
+}
+
+export interface SubtitlePreview {
+  key: string
+  path: string
+  number: number | null // the MKV track number; null for a .sup file
+  display_sets: number
+  forced: number
+  video: { width: number; height: number }
+  bytes_read: number
+  file_bytes: number
+  seconds: number
+  sup_bytes: number
+  save_path: string | null // where Save .sup writes (gMKVExtract's name next to the source)
+  saved: boolean
+  captions: SubtitleCaption[]
+}
+
 // A track as the rule set has it with no hand edit (track editor rule sets): the editor starts from these
 // values and saves only what differs. Not kept: the rule set's own choice leaves it out.
 export interface TrackAuto {

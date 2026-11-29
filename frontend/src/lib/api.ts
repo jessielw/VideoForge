@@ -25,6 +25,7 @@ import type {
   JobSummary,
   MatchResult,
   SubtitleTiming,
+  SubtitlePreview,
   NotificationDestination,
   PathKind,
   PresetKind,
@@ -329,6 +330,13 @@ export const api = {
   // MediaInfo's text report of one of the job's files (no path: the source); parsed on request
   mediainfo: (id: string, path?: string) =>
     get<{ path: string; text: string }>(`/api/jobs/${id}/mediainfo${path ? `?${new URLSearchParams({ path })}` : ''}`),
+  // A PGS track's captions (read through the MKV's index, kept by the server), each image on request
+  subtitlePreview: (id: string, key: string) =>
+    get<SubtitlePreview>(`/api/jobs/${id}/subtitle-preview?${new URLSearchParams({ key })}`),
+  subtitleImage: (id: string, key: string, n: number) =>
+    `/api/jobs/${id}/subtitle-preview/image?${new URLSearchParams({ key, n: String(n) })}`,
+  saveSup: (id: string, key: string) =>
+    post<{ path: string; bytes: number; written: boolean }>(`/api/jobs/${id}/subtitle-preview/save`, { key }),
   steps: (id: string) => get<StepOutput[]>(`/api/jobs/${id}/steps`),
   logSnapshot: (id: string) =>
     get<{ seq: number; steps: StepOutput[]; lines: string[] }>(`/api/jobs/${id}/log-snapshot`),

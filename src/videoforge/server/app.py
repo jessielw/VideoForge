@@ -42,6 +42,7 @@ from videoforge.server.routes import (
     presets,
     profiles,
     queue,
+    subs,
     system,
     video,
 )
@@ -176,7 +177,19 @@ def create_app(
     app.state.preview = preview
     app.state.rule_set_ids = ids
     app.state.default_rule_set = default
-    for module in (jobs, queue, video, system, config, presets, configuration, preset_packs, plugin_routes, profiles):
+    for module in (
+        jobs,
+        queue,
+        video,
+        subs,
+        system,
+        config,
+        presets,
+        configuration,
+        preset_packs,
+        plugin_routes,
+        profiles,
+    ):
         app.include_router(module.router)
     _mount_frontend(app, settings)
     return app

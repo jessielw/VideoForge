@@ -48,6 +48,7 @@
   import CheckIcon from '@lucide/svelte/icons/check'
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
   import CopyPlusIcon from '@lucide/svelte/icons/copy-plus'
+  import EyeIcon from '@lucide/svelte/icons/eye'
   import FilePlusIcon from '@lucide/svelte/icons/file-plus'
   import FlameIcon from '@lucide/svelte/icons/flame'
   import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical'
@@ -64,6 +65,7 @@
   import { NativeSelect } from '$lib/components/ui/native-select'
   import { Toggle } from '$lib/components/ui/toggle'
   import LanguagePicker from './LanguagePicker.svelte'
+  import SubtitlePreviewDialog from './SubtitlePreviewDialog.svelte'
   import Tip from './Tip.svelte'
   import TrackDetails from './TrackDetails.svelte'
 
@@ -546,6 +548,11 @@
   }
 
   const title = $derived(kind === 'audio' ? 'Audio' : 'Subtitles')
+
+  // --- the subtitle preview: a PGS track of the source (an MKV) or an added .sup ---
+  let previewing = $state<SubTrack | null>(null)
+  const canPreview = (t: Track) =>
+    !isAudio(t) && t.format === 'pgs' && (!t.external_path || t.external_path.toLowerCase().endsWith('.sup'))
 </script>
 
 {#snippet trackRow(t: Track, i: number, count: number)}
@@ -603,6 +610,16 @@
         {/if}
       </div>
       <TrackDetails track={t} />
+      {#if canPreview(t)}
+        <Tip text="See this track's captions, and save it as a .sup for an OCR tool">
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-6 rounded-full px-2 text-xs font-normal text-muted-foreground"
+            onclick={() => (previewing = t as SubTrack)}><EyeIcon class="size-3" />Preview</Button
+          >
+        </Tip>
+      {/if}
       {#if !isAudio(t) && (canBurn(t) || ov?.burn)}
         <Tip
           text={burned
@@ -981,6 +998,8 @@
     </section>
   </fieldset>
 {/if}
+
+{#if job}<SubtitlePreviewDialog bind:track={previewing} {job} />{/if}
 
 {#if browsing}
   <FileBrowser
