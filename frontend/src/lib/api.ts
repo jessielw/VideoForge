@@ -25,6 +25,7 @@ import type {
   JobSummary,
   MatchResult,
   SubtitleTiming,
+  SubtitlePreview,
   NotificationDestination,
   PathKind,
   PresetKind,
@@ -329,6 +330,19 @@ export const api = {
   // MediaInfo's text report of one of the job's files (no path: the source); parsed on request
   mediainfo: (id: string, path?: string) =>
     get<{ path: string; text: string }>(`/api/jobs/${id}/mediainfo${path ? `?${new URLSearchParams({ path })}` : ''}`),
+  // A subtitle track's cues (an MKV track read through its index, kept by the server), each image on request
+  subtitlePreview: (id: string, key: string) =>
+    get<SubtitlePreview>(`/api/jobs/${id}/subtitle-preview?${new URLSearchParams({ key })}`),
+  subtitleImage: (id: string, key: string, n: number) =>
+    `/api/jobs/${id}/subtitle-preview/image?${new URLSearchParams({ key, n: String(n) })}`,
+  // An MKV track next to the source as mkvextract writes it (.sup, .idx + .sub, .srt, .ass, .ssa); forced: an
+  // image track's forced captions alone ("..._forced.sup"); folder: another folder to write them in
+  saveSubtitles: (id: string, key: string, forced = false, folder: string | null = null) =>
+    post<{ paths: string[]; bytes: number; written: boolean }>(`/api/jobs/${id}/subtitle-preview/save`, {
+      key,
+      forced,
+      folder,
+    }),
   steps: (id: string) => get<StepOutput[]>(`/api/jobs/${id}/steps`),
   logSnapshot: (id: string) =>
     get<{ seq: number; steps: StepOutput[]; lines: string[] }>(`/api/jobs/${id}/log-snapshot`),

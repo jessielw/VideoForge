@@ -385,6 +385,39 @@ export interface SubTrack {
   auto?: TrackAuto
 }
 
+// A subtitle track's cues for the preview (GET /api/jobs/{id}/subtitle-preview): an image track's (PGS, VobSub)
+// each have a box and an image at .../image?key=&n= (their index here); a text track's (SRT, ASS) their text.
+export interface SubtitleCue {
+  start_ms: number
+  end_ms: number | null // null: shown until the next one (the track's last)
+  forced: boolean
+  box?: { x: number; y: number; width: number; height: number } // on the canvas
+  text?: string
+  style?: string // an ASS line's style (and actor)
+}
+
+export interface SubtitlePreview {
+  key: string
+  format: 'pgs' | 'vobsub' | 'srt' | 'ass'
+  kind: 'image' | 'text'
+  path: string
+  number: number | null // the MKV track number; null for an added file
+  packets: number // display sets, SPU packets or events
+  forced: number
+  canvas: { width: number; height: number } // the picture an image's box is on
+  bytes_read: number
+  file_bytes: number
+  seconds: number
+  save_bytes: number
+  save_paths: string[] // what Save writes (gMKVExtract's names next to the source); none for an added file
+  saved: boolean
+  // An image track with both forced and other captions: Save forced writes the forced ones alone ("_forced")
+  forced_save_bytes: number
+  forced_save_paths: string[]
+  forced_saved: boolean
+  cues: SubtitleCue[]
+}
+
 // A track as the rule set has it with no hand edit (track editor rule sets): the editor starts from these
 // values and saves only what differs. Not kept: the rule set's own choice leaves it out.
 export interface TrackAuto {

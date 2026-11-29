@@ -21,6 +21,17 @@ src/videoforge/
     job.py               JobSpec (what to build, persisted) + JobState (runtime, persisted)
     job_file.py          A JobSpec as videoforge-job.json in the job's work folder (written when a run starts, or on
                          request); import adds jobs back exactly as saved (JobQueue.import_jobs)
+    matroska.py          One track's blocks of an MKV through its Cues (SeekHead, Tracks, Cues; zlib / header
+                         stripping), read on 8 handles at once, without reading the file through (NoCues without)
+    pgs.py               PGS display sets -> captions (objects and palette carried over within an epoch) -> PNG
+                         (Pillow's palette mode: no numpy in the server); .sup in and out; forced captions
+                         re-encoded as display sets of their own (Save forced)
+    vobsub.py            VobSub SPU packets -> images (2-bit RLE in two fields, the .idx header's palette); an
+                         .idx / .sub read (MPEG-PS packs) and written as mkvextract writes them
+    subtext.py           SRT and ASS / SSA cues from a file or MKV blocks, as plain text (ASS keeps its style);
+                         an MKV text track written as mkvextract writes it
+    subpreview.py        One shape for the subtitle preview: a track's cues (text, or an image per cue drawn on
+                         request) and what Save writes; server/routes/subs.py serves it (a track kept per file)
     template.py          Template: a job's whole run (video, crop mode, encoder, audio by position or rules,
                          subtitle rules, container, AutoQPF); apply() to a spec, apply_audio() / apply_subs() once the
                          source's tracks are known

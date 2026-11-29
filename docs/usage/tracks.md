@@ -20,6 +20,25 @@ A rule set with its own rules can also offer the full editor. Its rules then pic
 
 **Name subtitles** on the Subtitles tab titles the kept tracks from their language and flags: `English`, `English (Forced)`, `English (SDH)`, `Spanish (Latin America) (Commentary)`. **Name untitled tracks** fills only the empty titles; **Rename all kept tracks** replaces every title. Each is an ordinary title edit, so it can be changed or reset afterwards. Template subtitle rules can do the same on their own ([Name untitled tracks](templates.md#subtitle-rules)).
 
+### Preview subtitles
+
+**Preview** on a subtitle track shows what it holds before you decide what to do with it. It works for PGS, VobSub, SRT and ASS/SSA tracks of an MKV source, and for added `.sup`, `.idx`, `.srt`, `.ass` and `.ssa` files, even while the job is locked.
+
+- **Image tracks** (PGS, VobSub) show each caption as drawn, with its times, whether it's flagged forced, and a small frame showing where it sits on the picture (signs at the top, dialogue at the bottom). Use it to decide whether a track is worth extracting and running through OCR: a "forced" track can turn out to be only the opening credits.
+- **Text tracks** (SRT, ASS/SSA) show their lines as plain text; an ASS line also shows its style, such as `Signs`. **Search lines** filters them. An ASS track lists its styles with how many lines each has (`Signs 45`, `OP 20`); click one to show its lines alone.
+- The **timeline** under the header shows where the track's cues fall in the source, with forced ones highlighted. Click it to go to the cue nearest that time.
+- **Forced only** shows just the forced captions when a track mixes both.
+
+VideoForge reads a source track through the MKV's index (Cues) instead of reading the whole file, so a forced track in an 80 GB UHD remux opens in under a second and a full-length track takes a few seconds. An MKV whose subtitle track has no cue points can't be previewed; remuxing it with mkvmerge adds them. MP4 and M2TS sources aren't supported.
+
+Many discs put the forced flag on the track only, not on each caption, so a forced track can show **0 forced**.
+
+**Save** writes a source track next to the source under gMKVExtract's names (`<source>_track<N>_[<language>]` with `.sup` for PGS, `.idx` and `.sub` for VobSub, `.srt`, `.ass` or `.ssa` for text), byte for byte what mkvextract writes. It reads only the track through the index, so it takes the same second or few as the preview, where mkvextract reads the whole file. Save an image track for an OCR tool; pairing reads the name back, so an SRT made from it with the same name takes the source track's title and flags. Files already there with the same contents are left as they are; ones with other contents aren't replaced.
+
+A PGS or VobSub track with both forced and other captions also has **Save forced**: it writes the forced captions alone as `<source>_track<N>_[<language>]_forced.sup` (or `.idx` and `.sub`), which pairing reads as forced, for an OCR tool's forced subtitle. Each PGS caption is written as a display set of its own, so it doesn't depend on captions left out.
+
+**Save tracks…** above the subtitle list saves several source tracks at once, the same way, with each track's progress. Image tracks are ticked to start with; **Forced captions alone too** adds the forced-only file for a track that mixes them. It works on a running or queued job too, and closing the dialog doesn't stop a run. **Choose folder…** saves to another folder instead, such as a local disk to OCR from, and is remembered for next time; pairing only finds subtitle files next to the source, so add ones saved elsewhere to a job yourself.
+
 ## Audio encoders
 
 | Output | Tools |
@@ -34,7 +53,7 @@ The editor exposes each encoder's supported layouts and bitrates. An Atmos encod
 
 For **DDP (DEE)**, open the track's **Settings** and select **DDP mode → Standard / Blu-ray**. Standard is the default. Blu-ray uses DeeZy's `ddp-bluray` encoder (7.1 with an AC-3 core), requires a source with at least eight channels and 7.1 output, and defaults to 1280 kb/s when bitrate is automatic. Standard 7.1 needs [dee_shim](../configuration/tools.md#dee-and-deezy); without it the plan is blocked until you set dee_shim or choose Blu-ray. Bitrate never switches the mode automatically. The mode is saved with audio presets and template outputs under **Advanced settings**. When a template is fitted to a source with fewer than eight channels, it uses Standard DDP and the source's default layout and bitrate.
 
-DDP codes the speakers the source has: a 5.0 source is 5.0 by default, and a 7.0 source is 5.0. Choose 5.1 for a 5.0 source to have DeeZy add the LFE. The bitrate must be one of DEE's rates for the layout (for 5.1, 192 to 1024 kb/s in DEE's steps, such as 640 or 704); another is blocked with the nearest rates it takes. Once the layout is known, **Bitrate** lists only those rates. Changing the mode or the layout clears a bitrate the new one doesn't take, and a saved bitrate that isn't taken shows as *(not taken)*. The built-in presets include each mode, such as **7.1 1280 kb/s · Blu-ray** and **7.1 1152 kb/s · Standard** for Atmos. **Surround 3 dB attenuation** is off by default, as in DEE; DeeZy 1 had it on. **DRC** offers **None** besides the Dolby profiles.
+DDP codes the speakers the source has: a 5.0 source is 5.0 by default, and a 7.0 source is 5.0. Choose 5.1 for a 5.0 source to have DeeZy add the LFE. The bitrate must be one of DEE's rates for the layout (for 5.1, 192 to 1024 kb/s in DEE's steps, such as 640 or 704); another is blocked with the nearest rates it takes. Once the layout is known, **Bitrate** lists only those rates. Changing the mode or the layout clears a bitrate the new one doesn't take, and a saved bitrate that isn't taken shows as _(not taken)_. The built-in presets include each mode, such as **7.1 1280 kb/s · Blu-ray** and **7.1 1152 kb/s · Standard** for Atmos. **Surround 3 dB attenuation** is off by default, as in DEE; DeeZy 1 had it on. **DRC** offers **None** besides the Dolby profiles.
 
 For **DDP Atmos (DEE)**, **Atmos mode** picks the bed Atmos is coded over: **Streaming** is 5.1 (384 to 1024 kb/s, 768 by default), **Standard** is 7.1 (448 to 2048 kb/s, 1152 by default) and **Blu-ray** is 7.1 with an AC-3 core (1152 to 1664 kb/s, 1280 by default). Standard and Blu-ray need dee_shim. **Warp mode** only applies to a TrueHD Atmos track that doesn't carry one, from older disc authoring: DEE's default is Warping, where DeeZy 1 used Normal. Saved presets with the old **Bed conformance** option load without it, since DeeZy 2 has no such option.
 
