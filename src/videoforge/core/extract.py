@@ -31,7 +31,7 @@ from videoforge.core.execute.process import CancelToken, LogFn
 from videoforge.core.probe import mkvmerge_identify
 
 # What mkvextract reads: Matroska only (an MP4 or a TS needs a remux first)
-EXTENSIONS = (".mkv", ".mka", ".mks", ".mk3d", ".webm")
+EXTENSIONS = matroska.EXTENSIONS
 
 
 class Kind(StrEnum):

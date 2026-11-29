@@ -29,6 +29,9 @@ CUE_TRACK, CUE_CLUSTER, CUE_RELATIVE = 0xF7, 0xF1, 0xF0
 CLUSTER, CLUSTER_TIMESTAMP, SIMPLE_BLOCK, BLOCK_GROUP, BLOCK = 0x1F43B675, 0xE7, 0xA3, 0xA0, 0xA1
 BLOCK_DURATION = 0x9B
 
+# A Matroska file's extensions (what mkvextract and mkvpropedit take)
+EXTENSIONS = (".mkv", ".mka", ".mks", ".mk3d", ".webm")
+
 ZLIB, HEADER_STRIPPING = 0, 3
 _BLOCK_READ = 16 * 1024  # one read takes most subtitle blocks whole
 # Blocks read at once, each on its own handle: a cue point costs a seek or two, and on a network share the

@@ -33,3 +33,20 @@ If a fast read fails, or finds fewer blocks than mkvmerge's statistics say the t
 A file that is already there is kept as it is, and the result counts it as **kept**. Tick **Replace files already there** to write over it. Each file's outputs are written to a hidden staging folder and moved into place only when all of them are done, so a cancel or a failure leaves no partial files.
 
 mkvextract reads Matroska only. An MP4 or a TS needs a remux to MKV first.
+
+## Header edit
+
+**Header edit** does what MKVToolNix's header editor does, for a whole season: track names, languages and flags, and each file's title. mkvpropedit rewrites only the file's header, with no remux: the video and audio are never copied, so a large remux is as quick as a small one.
+
+1. Click **Add files…**, or paste paths into the list. A folder adds the MKVs in it.
+2. Tick tracks by hand, per file, or with the filter row (the same one as Batch extract).
+3. In **Ticked tracks**, set what to change and click **Apply to N tracks**:
+    - **Name**: **Set to** a text, **From language and flags** (`English`, `English (Forced)`, `English (SDH)`, `Japanese (Commentary)`, as **Name subtitles** on the Subtitles tab names them), or **Remove**.
+    - **Language**: any language tag, such as `es-419`. mkvpropedit writes the old three-letter code (`spa`) from it too.
+    - Each flag: **On**, **Off**, or **Keep**. **Default** and **Forced** also offer **Only these**, which turns the flag on for the ticked tracks and off for each file's other tracks of the same type. For example, tick every Japanese subtitle track, set **Default** to **Only these**, and Japanese becomes each episode's only default subtitle.
+4. **Every file's title**: **From the file name**, **Set to** a text, or **Remove**, then **Apply to N files**. A file's own **Title** box edits just that one.
+5. Click **Write N files**.
+
+Nothing touches a file until **Write**. Until then, changes are staged and shown on each track: a new value is highlighted (hover it to see the old one), and a flag being turned off is struck through. **Undo** on a file, or **Undo all**, drops staged changes. After writing, each file is read again, so the list shows what the file now holds. A file that couldn't be written keeps its changes and shows **Not written**, with the reason in its tooltip.
+
+A file that a job is reading right now (indexing, scanning, a test encode or a run) isn't written. Write it once that's done. A file remuxed since it was added, so that a track is no longer the type it was, isn't written either. Remove it and add it again.

@@ -4,51 +4,17 @@
 import { toast } from 'svelte-sonner'
 import { SvelteSet } from 'svelte/reactivity'
 import { api } from './api'
-import { basename, languageName, plural } from './format'
-import type { ExtractItem, ExtractKind, ExtractSource, ExtractState } from './types'
+import { basename, plural } from './format'
+import { byName, emptyFilter, filterChoices, matchesFilter, TRACK_KINDS, type TrackFilter } from './trackFilter'
+import type { ExtractItem, ExtractSource, ExtractState } from './types'
 
 const OPTIONS_KEY = 'videoforge.extract'
-
-export const KIND_LABEL: Record<ExtractKind, string> = {
-  video: 'Video',
-  audio: 'Audio',
-  subtitles: 'Subtitles',
-  attachment: 'Attachments',
-  chapters: 'Chapters',
-  tags: 'Tags',
-}
-const TRACK_KINDS: ExtractKind[] = ['video', 'audio', 'subtitles']
 
 /** Whether an item can be written at all (a track of a codec mkvextract has no file for can't). */
 export const extractable = (item: ExtractItem): boolean => !TRACK_KINDS.includes(item.kind) || !!item.suffix
 
-/** What the filter row narrows to: every set part has to match. */
-export interface ExtractFilter {
-  kind: ExtractKind | ''
-  language: string
-  format: string
-  name: string // words the track or attachment name has, ignoring case
-}
-
-const pick = (path: string, key: string) => `${path}\n${key}`
-const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-
-function matches(item: ExtractItem, f: ExtractFilter): boolean {
-  if (!extractable(item)) return false
-  if (f.kind && item.kind !== f.kind) return false
-  if (f.language && (!TRACK_KINDS.includes(item.kind) || item.language !== f.language)) return false
-  if (f.format && item.format !== f.format) return false
-  const words = f.name.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
-  const name = item.name.toLocaleLowerCase()
-  return words.every((w) => name.includes(w))
-}
-
-/** Each value's count over the files, most common first: the filter's choices. */
-function tally(values: string[]): { value: string; count: number }[] {
-  const counts = new Map<string, number>()
-  for (const v of values) if (v) counts.set(v, (counts.get(v) ?? 0) + 1)
-  return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count)
-}
+const pick = (path: string, key: string) => `${path}
+${key}`
 
 function loadOptions(): { where: 'source' | 'folder'; folder: string; chapters: 'xml' | 'ogm'; overwrite: boolean } {
   const fallback = { where: 'source' as const, folder: '', chapters: 'xml' as const, overwrite: false }
@@ -70,7 +36,7 @@ class ExtractStore {
   picked = new SvelteSet<string>()
   identifying = $state(0) // identify calls in flight
   run = $state<ExtractState>({ running: false, folder: null, files: [] })
-  filter = $state<ExtractFilter>({ kind: '', language: '', format: '', name: '' })
+  filter = $state<TrackFilter>(emptyFilter())
 
   #options = loadOptions()
   where = $state(this.#options.where)
@@ -80,20 +46,13 @@ class ExtractStore {
   #loaded = false
 
   /** The filter's choices from what the files hold. */
-  choices = $derived.by(() => {
-    const items = this.files.flatMap((f) => f.items).filter(extractable)
-    const tracks = items.filter((i) => TRACK_KINDS.includes(i.kind))
-    return {
-      kinds: tally(items.map((i) => i.kind)) as { value: ExtractKind; count: number }[],
-      languages: tally(tracks.map((i) => i.language)).map((l) => ({ ...l, label: languageName(l.value) })),
-      formats: tally(tracks.map((i) => i.format)),
-      names: tally(tracks.map((i) => i.name)),
-    }
-  })
+  choices = $derived(filterChoices(this.files.flatMap((f) => f.items).filter(extractable)))
 
   /** The [path, key] pairs the filter matches. */
   matching = $derived.by(() =>
-    this.files.flatMap((f) => f.items.filter((i) => matches(i, this.filter)).map((i) => pick(f.path, i.key))),
+    this.files.flatMap((f) =>
+      f.items.filter((i) => extractable(i) && matchesFilter(i, this.filter)).map((i) => pick(f.path, i.key)),
+    ),
   )
 
   /** What Extract sends: each file's ticked keys, in the file's order. */

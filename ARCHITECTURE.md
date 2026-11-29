@@ -34,6 +34,9 @@ src/videoforge/
                          block for block (mkvmerge's statistics) written natively, the rest in one mkvextract call per
                          file (every mode in one pass), a failed fast read falling back to it; gMKVExtract's names,
                          written to a staging folder and moved into place per file
+    mkvheader.py         Header edit (Tools page): an MKV's title and tracks' names, languages and flags by mkvmerge -J;
+                         an edit checked against the file as it is now (by TrackNumber and type), then one mkvpropedit
+                         call with only what changes (in place, no remux)
     subpreview.py        One shape for the subtitle preview: a track's cues (text, or an image per cue drawn on
                          request) and what Save writes; server/routes/subs.py serves it (a track kept per file)
     template.py          Template: a job's whole run (video, crop mode, encoder, audio by position or rules,
@@ -130,7 +133,8 @@ src/videoforge/
                          the index lane (its own thread: work folder, script, source index; nothing else)
     events.py            Progress, log lines and job changes -> WebSocket /api/events
     extract_runner.py    Batch extract's runs: one batch at a time on its own thread, beside the queue; its state as
-                         "extract" events (routes/tools.py serves identify, run, cancel)
+                         "extract" events (routes/tools.py serves identify, run, cancel, and Header edit's read and
+                         write: one file per request, refused while a job reads that file)
     routes/              fs (folder browser), jobs, media (probe), video (frames, crop, script),
                          rule sets, presets, profiles
   applog.py              The app log (stdlib logging under "videoforge"): <data dir>/logs, a file per session
@@ -213,7 +217,7 @@ index ─► script info ─► qpf/chapters ─┬► video (vspipe | x264/x265
 
 ## Frontend
 
-Pages: New jobs | Queue (job list + job editor tabs: Video, Encoder, Audio, Subtitles, Output, Log) | Templates | Tools (a tab per tool: Batch extract, its list kept in `src/lib/extract.svelte.ts` while the app is open) | Log | Settings. The frame preview (zoom, pan, crop overlay, auto-crop), the folder browser and the encoder option panels are ported from the user's video-forge React app. Live updates come over one WebSocket. The video editor's view (preview/output/script, frame, zoom, scroll, boost, unsaved script text) is kept per job in memory (`src/lib/videoView.svelte.ts`) until the job leaves the queue.
+Pages: New jobs | Queue (job list + job editor tabs: Video, Encoder, Audio, Subtitles, Output, Log) | Templates | Tools (a tab per tool, each list kept while the app is open: Batch extract in `src/lib/extract.svelte.ts`, Header edit in `src/lib/headerEdit.svelte.ts`, which stages changes and writes each changed file with one request; both share `src/lib/trackFilter.ts` and `TrackFilterBar`) | Log | Settings. The frame preview (zoom, pan, crop overlay, auto-crop), the folder browser and the encoder option panels are ported from the user's video-forge React app. Live updates come over one WebSocket. The video editor's view (preview/output/script, frame, zoom, scroll, boost, unsaved script text) is kept per job in memory (`src/lib/videoView.svelte.ts`) until the job leaves the queue.
 
 File paths: a page in a browser never learns a dropped file's path, so paths come from the clipboard. Every path field uses `pathDrop` (`src/lib/dropPaths.svelte.ts`): pasted paths (one per line, quotes and file:// URIs undone; Explorer: Ctrl+Shift+C, then Ctrl+V), checked by `POST /api/fs/kinds` (file, folder, missing, outside the roots) against the field's rule. A drop shows a hint on how to paste instead. Fields: New jobs slots, the track editor's list (Audio/Subtitles), Output folder and Chapters on the Output tab.
 

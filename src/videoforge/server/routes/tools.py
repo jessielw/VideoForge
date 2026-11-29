@@ -1,5 +1,5 @@
 """Tools page: Batch extract (core/extract.py), gMKVExtract's job over many MKVs, run beside the queue
-(server/extract_runner.py)."""
+(server/extract_runner.py); Header edit (core/mkvheader.py), mkvpropedit over many MKVs."""
 
 from __future__ import annotations
 
@@ -13,7 +13,8 @@ from typing import Any, Literal
 from fastapi import APIRouter, Body, HTTPException, Request
 from pydantic import BaseModel
 
-from videoforge.core import extract
+from videoforge.core import extract, matroska, mkvheader
+from videoforge.core.execute import process
 from videoforge.server.routes.system import _under
 
 router = APIRouter(prefix="/api/tools")
@@ -36,9 +37,9 @@ def _item(item: extract.Item) -> dict[str, Any]:
     return asdict(item) | {"full_read": item.full_read}
 
 
-@router.post("/extract/identify")
-def identify(request: Request, paths: list[str] = Body(..., embed=True)) -> dict[str, Any]:  # noqa: B008
-    """What each MKV holds; a folder stands for the Matroska files in it (not its subfolders)."""
+def _matroska_files(request: Request, paths: list[str]) -> tuple[list[Path], list[dict[str, str]]]:
+    """The Matroska files the paths name, a folder standing for the ones in it (not its subfolders), each
+    once; and the paths left out, each with why."""
     files: list[Path] = []
     left: list[dict[str, str]] = []
     for raw in paths:
@@ -47,7 +48,7 @@ def identify(request: Request, paths: list[str] = Body(..., embed=True)) -> dict
             left.append({"path": raw, "reason": "outside the folders the folder browser can open"})
         elif p.is_dir():
             try:
-                found = [c for c in p.iterdir() if c.is_file() and c.suffix.lower() in extract.EXTENSIONS]
+                found = [c for c in p.iterdir() if c.is_file() and c.suffix.lower() in matroska.EXTENSIONS]
             except OSError as ex:
                 left.append({"path": raw, "reason": ex.strerror or str(ex)})
                 continue
@@ -56,11 +57,17 @@ def identify(request: Request, paths: list[str] = Body(..., embed=True)) -> dict
             files += sorted(found, key=_natural)
         elif not p.is_file():
             left.append({"path": raw, "reason": "not found"})
-        elif p.suffix.lower() not in extract.EXTENSIONS:
-            left.append({"path": raw, "reason": "not a Matroska file (mkvextract reads MKV, MKA, MKS, WebM)"})
+        elif p.suffix.lower() not in matroska.EXTENSIONS:
+            left.append({"path": raw, "reason": "not a Matroska file (MKV, MKA, MKS, WebM)"})
         else:
             files.append(p)
-    files = list({os.path.normcase(str(p)): p for p in files}.values())
+    return list({os.path.normcase(str(p)): p for p in files}.values()), left
+
+
+@router.post("/extract/identify")
+def identify(request: Request, paths: list[str] = Body(..., embed=True)) -> dict[str, Any]:  # noqa: B008
+    """What each MKV holds."""
+    files, left = _matroska_files(request, paths)
     mkvmerge = request.app.state.config.tools.mkvmerge
 
     def one(p: Path) -> dict[str, Any]:
@@ -117,3 +124,73 @@ def run(request: Request, body: RunRequest) -> dict[str, Any]:
 def cancel(request: Request) -> dict[str, Any]:
     request.app.state.extract.cancel()
     return request.app.state.extract.snapshot()
+
+
+# --- Header edit ---
+
+
+def _header(h: mkvheader.Header) -> dict[str, Any]:
+    return {"path": str(h.path), "title": h.title, "tracks": [asdict(t) for t in h.tracks], "error": ""}
+
+
+@router.post("/header/read")
+def read_headers(request: Request, paths: list[str] = Body(..., embed=True)) -> dict[str, Any]:  # noqa: B008
+    """Each MKV's title and tracks."""
+    files, left = _matroska_files(request, paths)
+    mkvmerge = request.app.state.config.tools.mkvmerge
+
+    def one(p: Path) -> dict[str, Any]:
+        try:
+            return _header(mkvheader.read(p, mkvmerge))
+        except mkvheader.HeaderError as ex:
+            return {"path": str(p), "title": "", "tracks": [], "error": str(ex)}
+
+    with ThreadPoolExecutor(max_workers=IDENTIFY_AT_ONCE, thread_name_prefix="header-read") as pool:
+        return {"files": list(pool.map(one, files)), "left": left}
+
+
+class TrackChange(BaseModel):
+    number: int
+    kind: str
+    name: str | None = None
+    language: str | None = None
+    flags: dict[str, bool] = {}
+
+
+class HeaderChange(BaseModel):
+    path: str
+    title: str | None = None
+    tracks: list[TrackChange] = []
+
+
+def _reading(request: Request, path: Path) -> str:
+    """The name of a job that is reading the file now (its index, scan, test encode or run), else ""."""
+    target = os.path.normcase(os.path.abspath(path))
+    for e in request.app.state.queue.entries():
+        source = e.spec.inputs.source
+        if source is not None and os.path.normcase(os.path.abspath(source)) == target:
+            if e.running or e.indexing or e.scanning or e.sampling or e.cropping or e.probing:
+                return e.spec.name or source.name
+    return ""
+
+
+@router.post("/header/write")
+def write_header(request: Request, body: HeaderChange) -> dict[str, Any]:
+    """One file's changes, written in place by mkvpropedit; the file's header as it is afterwards."""
+    path = Path(body.path)
+    if not _allowed(request, path):
+        raise HTTPException(403, f"{path} is outside the folders the folder browser can open")
+    job = _reading(request, path)
+    if job:
+        raise HTTPException(409, f"{job} is reading this file now. Edit it once that's done.")
+    edit = mkvheader.FileEdit(
+        title=body.title,
+        tracks=[mkvheader.TrackEdit(t.number, t.kind, t.name, t.language, t.flags) for t in body.tracks],
+    )
+    try:
+        header = mkvheader.write(path, edit, request.app.state.config.tools, log=lambda _: None)
+    except mkvheader.HeaderError as ex:
+        raise HTTPException(422, str(ex)) from None
+    except (process.ToolError, OSError) as ex:
+        raise HTTPException(422, f"mkvpropedit couldn't write {path.name}: {ex}") from None
+    return _header(header)

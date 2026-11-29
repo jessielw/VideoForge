@@ -19,6 +19,8 @@ import type {
   EncoderBundle,
   ExtractSource,
   ExtractState,
+  HeaderChange,
+  HeaderFile,
   FilterPreset,
   NamePolicy,
   NameTokens,
@@ -397,4 +399,9 @@ export const api = {
     overwrite: boolean
   }) => post<ExtractState>('/api/tools/extract/run', body),
   extractCancel: () => post<ExtractState>('/api/tools/extract/cancel'),
+
+  // Tools › Header edit: each MKV's title and tracks; one file's changes written in place (mkvpropedit)
+  headerRead: (paths: string[]) =>
+    post<{ files: HeaderFile[]; left: { path: string; reason: string }[] }>('/api/tools/header/read', { paths }),
+  headerWrite: (change: HeaderChange) => post<HeaderFile>('/api/tools/header/write', change),
 }

@@ -24,11 +24,13 @@
   import { Input } from '$lib/components/ui/input'
   import { NativeSelect } from '$lib/components/ui/native-select'
   import { pathDrop } from '../lib/dropPaths.svelte'
-  import { extractTool as x, extractable, KIND_LABEL } from '../lib/extract.svelte'
+  import { extractTool as x, extractable } from '../lib/extract.svelte'
+  import { KIND_LABEL } from '../lib/trackFilter'
   import { basename, bytes, languageName, percent, plural } from '../lib/format'
   import type { ExtractItem, ExtractKind, ExtractSource } from '../lib/types'
   import FileBrowser from './FileBrowser.svelte'
   import Tip from './Tip.svelte'
+  import TrackFilterBar from './TrackFilterBar.svelte'
 
   const EXTENSIONS = ['.mkv', '.mka', '.mks', '.mk3d', '.webm']
   const ICONS: Record<ExtractKind, typeof FilmIcon> = {
@@ -97,41 +99,14 @@
   </div>
 
   {#if x.files.length}
-    <div class="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2" role="group" aria-label="Select by">
-      <NativeSelect size="sm" bind:value={x.filter.kind} aria-label="Type">
-        <option value="">Any type</option>
-        {#each x.choices.kinds as k (k.value)}<option value={k.value}>{KIND_LABEL[k.value]} ({k.count})</option>{/each}
-      </NativeSelect>
-      <NativeSelect size="sm" bind:value={x.filter.language} aria-label="Language">
-        <option value="">Any language</option>
-        {#each x.choices.languages as l (l.value)}<option value={l.value}>{l.label} ({l.count})</option>{/each}
-      </NativeSelect>
-      <NativeSelect size="sm" bind:value={x.filter.format} aria-label="Format">
-        <option value="">Any format</option>
-        {#each x.choices.formats as f (f.value)}<option value={f.value}>{f.value} ({f.count})</option>{/each}
-      </NativeSelect>
-      <Input
-        class="h-7 w-44 text-[0.8rem]"
-        placeholder="Name has…"
-        aria-label="Name has"
-        list="extract-names"
-        bind:value={x.filter.name}
-      />
-      <datalist id="extract-names">
-        {#each x.choices.names as n (n.value)}<option value={n.value}></option>{/each}
-      </datalist>
-      <Tip text="Tick every item the filter matches, in every file">
-        <Button size="sm" disabled={!x.matching.length} onclick={() => x.applyFilter(true)}
-          >Tick {x.matching.length}</Button
-        >
-      </Tip>
-      <Button size="sm" variant="outline" disabled={!x.matching.length} onclick={() => x.applyFilter(false)}
-        >Untick {x.matching.length}</Button
-      >
-      <Button size="sm" variant="ghost" class="ml-auto" disabled={!picks} onclick={() => x.clearPicks()}
-        >Untick all</Button
-      >
-    </div>
+    <TrackFilterBar
+      bind:filter={x.filter}
+      choices={x.choices}
+      matching={x.matching.length}
+      picked={picks}
+      ontick={(on) => x.applyFilter(on)}
+      onclear={() => x.clearPicks()}
+    />
   {/if}
 
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (focusable to take pasted paths) -->

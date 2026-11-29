@@ -1217,3 +1217,45 @@ export interface ExtractState {
   folder: string | null
   files: ExtractFileRun[]
 }
+
+// --- Tools › Header edit (core/mkvheader.py) ---
+
+export type HeaderFlag =
+  | 'default'
+  | 'forced'
+  | 'enabled'
+  | 'hearing_impaired'
+  | 'visual_impaired'
+  | 'text_descriptions'
+  | 'original'
+  | 'commentary'
+
+export interface HeaderTrack {
+  id: number
+  number: number // TrackNumber: what mkvpropedit edits
+  kind: 'video' | 'audio' | 'subtitles'
+  codec: string
+  format: string
+  language: string // IETF tag when the file has one, else ISO 639-2
+  name: string
+  flags: Record<HeaderFlag, boolean>
+}
+
+export interface HeaderFile {
+  path: string
+  title: string
+  tracks: HeaderTrack[]
+  error: string
+}
+
+export interface HeaderChange {
+  path: string
+  title?: string // '' takes the title away
+  tracks: {
+    number: number
+    kind: string
+    name?: string
+    language?: string
+    flags?: Partial<Record<HeaderFlag, boolean>>
+  }[]
+}
