@@ -126,6 +126,56 @@ def write_sup(sets: list[DisplaySet]) -> bytes:
     return bytes(out)
 
 
+def _seg(kind: int, payload: bytes) -> bytes:
+    return bytes((kind,)) + len(payload).to_bytes(2, "big") + payload
+
+
+def _ods(oid: int, o: Placed) -> bytes:
+    """An object's ODS segments: the RLE split to fit, the first with its length and size."""
+    rle = o.rle
+    first, rest = rle[:65524], rle[65524:]
+    parts = [first, *(rest[i : i + 65531] for i in range(0, len(rest), 65531))]
+    out = []
+    for i, part in enumerate(parts):
+        flags = (0x80 if i == 0 else 0) | (0x40 if i == len(parts) - 1 else 0)
+        head = struct.pack(">HBB", oid, 0, flags)
+        if i == 0:
+            head += (len(rle) + 4).to_bytes(3, "big") + struct.pack(">HH", o.width, o.height)
+        out.append(_seg(ODS, head + part))
+    return b"".join(out)
+
+
+def forced_sets(caps: list[Caption]) -> list[DisplaySet]:
+    """The forced captions as display sets of their own, for an OCR tool: each an epoch start with its forced
+    objects, its palette and one window around them, then one that clears it at its end. A caption can't be
+    cut out of the track as it is: it may use objects and a palette an earlier display set defined."""
+    sets = []
+    number = 0
+    for c in caps:
+        objects = tuple(o for o in c.objects if o.forced)
+        if not objects:
+            continue
+        x, y, w, h = Caption(c.start_ms, c.end_ms, objects, c.palette, c.video_width, c.video_height).box
+        window = _seg(WDS, struct.pack(">BBHHHH", 1, 0, x, y, w, h))
+        placed = bytearray()
+        for oid, o in enumerate(objects):
+            placed += struct.pack(">HBBHH", oid, 0, _FORCED | (_CROPPED if o.crop else 0), o.x, o.y)
+            if o.crop:
+                placed += struct.pack(">HHHH", *o.crop)
+        head = struct.pack(">HHB", c.video_width, c.video_height, 0x10)
+        pcs = head + struct.pack(">HBBBB", number, EPOCH_START, 0, 0, len(objects)) + placed
+        palette = struct.pack(">BB", 0, 0) + b"".join(bytes(entry) for entry in c.palette)
+        ods = b"".join(_ods(oid, o) for oid, o in enumerate(objects))
+        data = _seg(PCS, pcs) + window + _seg(PDS, palette) + ods + _seg(END, b"")
+        sets.append(DisplaySet(round(c.start_ms * 90), data))
+        number = (number + 1) & 0xFFFF
+        if c.end_ms is not None:
+            clear = _seg(PCS, head + struct.pack(">HBBBB", number, 0, 0, 0, 0)) + window + _seg(END, b"")
+            sets.append(DisplaySet(round(c.end_ms * 90), clear))
+            number = (number + 1) & 0xFFFF
+    return sets
+
+
 def captions(sets: list[DisplaySet]) -> list[Caption]:
     """The display sets that show something, each with what it needs to be drawn."""
     palettes: dict[int, dict[int, tuple[int, int, int, int, int]]] = {}

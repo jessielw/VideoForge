@@ -35,6 +35,10 @@ Many discs put the forced flag on the track only, not on each caption, so a forc
 
 **Save** writes a source track next to the source under gMKVExtract's names (`<source>_track<N>_[<language>]` with `.sup` for PGS, `.idx` and `.sub` for VobSub, `.srt`, `.ass` or `.ssa` for text), byte for byte what mkvextract writes. It reads only the track through the index, so it takes the same second or few as the preview, where mkvextract reads the whole file. Save an image track for an OCR tool; pairing reads the name back, so an SRT made from it with the same name takes the source track's title and flags. Files already there with the same contents are left as they are; ones with other contents aren't replaced.
 
+A PGS or VobSub track with both forced and other captions also has **Save forced**: it writes the forced captions alone as `<source>_track<N>_[<language>]_forced.sup` (or `.idx` and `.sub`), which pairing reads as forced, for an OCR tool's forced subtitle. Each PGS caption is written as a display set of its own, so it doesn't depend on captions left out.
+
+**Save tracks…** above the subtitle list saves several source tracks at once, the same way, with each track's progress. Image tracks are ticked to start with; **Forced captions alone too** adds the forced-only file for a track that mixes them. It works on a running or queued job too, and closing the dialog doesn't stop a run.
+
 ## Audio encoders
 
 | Output | Tools |

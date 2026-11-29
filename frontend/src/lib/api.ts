@@ -335,9 +335,13 @@ export const api = {
     get<SubtitlePreview>(`/api/jobs/${id}/subtitle-preview?${new URLSearchParams({ key })}`),
   subtitleImage: (id: string, key: string, n: number) =>
     `/api/jobs/${id}/subtitle-preview/image?${new URLSearchParams({ key, n: String(n) })}`,
-  // An image track next to the source for OCR: .sup, or .idx + .sub
-  saveSubtitles: (id: string, key: string) =>
-    post<{ paths: string[]; bytes: number; written: boolean }>(`/api/jobs/${id}/subtitle-preview/save`, { key }),
+  // An MKV track next to the source as mkvextract writes it (.sup, .idx + .sub, .srt, .ass, .ssa); forced: an
+  // image track's forced captions alone ("..._forced.sup")
+  saveSubtitles: (id: string, key: string, forced = false) =>
+    post<{ paths: string[]; bytes: number; written: boolean }>(`/api/jobs/${id}/subtitle-preview/save`, {
+      key,
+      forced,
+    }),
   steps: (id: string) => get<StepOutput[]>(`/api/jobs/${id}/steps`),
   logSnapshot: (id: string) =>
     get<{ seq: number; steps: StepOutput[]; lines: string[] }>(`/api/jobs/${id}/log-snapshot`),

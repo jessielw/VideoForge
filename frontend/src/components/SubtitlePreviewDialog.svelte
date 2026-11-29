@@ -31,6 +31,7 @@
   let search = $state('')
   let saving = $state(false)
   let savedPaths = $state<string[]>([])
+  let forcedPaths = $state<string[]>([]) // the forced captions alone, once saved
   let lit = $state<number | null>(null) // the cue the timeline jumped to, highlighted for a moment
   let list = $state<HTMLElement | null>(null)
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -78,7 +79,7 @@
   async function load(id: string, key: string) {
     preview = null
     error = search = ''
-    savedPaths = []
+    savedPaths = forcedPaths = []
     forcedOnly = false
     slow = false
     lit = null
@@ -92,14 +93,16 @@
     else {
       preview = result.value
       if (preview.saved) savedPaths = preview.save_paths
+      if (preview.forced_saved) forcedPaths = preview.forced_save_paths
     }
   }
 
-  async function save() {
+  async function save(forced = false) {
     saving = true
     try {
-      const r = await api.saveSubtitles(id, key)
-      savedPaths = r.paths
+      const r = await api.saveSubtitles(id, key, forced)
+      if (forced) forcedPaths = r.paths
+      else savedPaths = r.paths
       const names = r.paths.map(basename).join(' and ')
       toast.success(r.written ? `Saved ${names}` : `${names} ${r.paths.length > 1 ? 'are' : 'is'} already there`)
     } catch (e) {
@@ -169,8 +172,20 @@
               ? savedPaths.join('\n')
               : `Writes ${p.save_paths.map(basename).join(' and ')} next to the source (${bytes(p.save_bytes)})${p.kind === 'image' ? ', for an OCR tool' : ''}`}
           >
-            <Button variant="outline" size="sm" disabled={saving} onclick={save}>
+            <Button variant="outline" size="sm" disabled={saving} onclick={() => save()}>
               {#if savedPaths.length}<CheckIcon />Saved {saveLabel}{:else}<FileDownIcon />Save {saveLabel}{/if}
+            </Button>
+          </Tip>
+        {/if}
+        {#if p.forced_save_paths.length}
+          <!-- A full track with forced captions in it: those alone, for an OCR tool's forced subtitle -->
+          <Tip
+            text={forcedPaths.length
+              ? forcedPaths.join('\n')
+              : `Writes the ${p.forced.toLocaleString()} forced captions alone to ${p.forced_save_paths.map(basename).join(' and ')} (${bytes(p.forced_save_bytes)}), for an OCR tool`}
+          >
+            <Button variant="outline" size="sm" disabled={saving} onclick={() => save(true)}>
+              {#if forcedPaths.length}<CheckIcon />Saved forced{:else}<FileDownIcon />Save forced{/if}
             </Button>
           </Tip>
         {/if}
@@ -195,8 +210,9 @@
           </button>
         </Tip>
       {/if}
-      {#if savedPaths.length}
-        <p class="truncate text-xs text-muted-foreground" title={savedPaths.join('\n')}>{savedPaths.join(' · ')}</p>
+      {#if savedPaths.length || forcedPaths.length}
+        {@const all = [...savedPaths, ...forcedPaths]}
+        <p class="truncate text-xs text-muted-foreground" title={all.join('\n')}>{all.join(' · ')}</p>
       {/if}
     {/if}
 

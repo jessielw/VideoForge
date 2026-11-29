@@ -19,6 +19,7 @@ from videoforge.core import matroska, pgs
 from videoforge.core.config import PROJECT_ROOT
 from videoforge.core.jobs import ProbedInputs, external_tracks
 from videoforge.core.models import SubFormat as F, VideoInfo
+from videoforge.core.pairing import subtitle_label
 
 _BUNDLED = PROJECT_ROOT / "tools" / "MKVToolNix" / "mkvmerge.exe"
 MKVMERGE = str(_BUNDLED) if _BUNDLED.exists() else shutil.which("mkvmerge")
@@ -75,8 +76,11 @@ def display_set(
         out += seg(pgs.PDS, b"\x00\x00" + b"".join(bytes(e) for e in palette))
     for oid, _x, _y, _forced, rows in objects:
         rle = rle_encode(rows)
-        head = struct.pack(">HBB", oid, 0, 0xC0) + (len(rle) + 4).to_bytes(3, "big")
-        out += seg(pgs.ODS, head + struct.pack(">HH", len(rows[0]), len(rows)) + rle)
+        size = (len(rle) + 4).to_bytes(3, "big") + struct.pack(">HH", len(rows[0]), len(rows))
+        chunks = [rle[i : i + 60000] for i in range(0, len(rle), 60000)]  # a big object takes more than one
+        for i, chunk in enumerate(chunks):
+            flags = (0x80 if i == 0 else 0) | (0x40 if i == len(chunks) - 1 else 0)
+            out += seg(pgs.ODS, struct.pack(">HBB", oid, 0, flags) + (size if i == 0 else b"") + chunk)
     return out + seg(pgs.END, b"")
 
 
@@ -135,6 +139,40 @@ def test_a_cropped_object_shows_its_crop():
     sets = [pgs.DisplaySet(0, display_set([(0, 0, 0, False, box(20, 10))], crop=(5, 2, 10, 4)))]
     cap = pgs.captions(sets)[0]
     assert cap.box == (0, 0, 10, 4) and pgs.render(cap).size == (10, 4)
+
+
+def test_forced_captions_are_written_as_display_sets_of_their_own():
+    noisy = [bytes((1 + (i + r) % 2,)) * 1 for i in range(1500) for r in range(1)]
+    big = [b"".join(noisy[r % 2 :] + noisy[: r % 2]) for r in range(50)]  # RLE past one ODS segment (64 KB)
+    sets = [
+        # object 0 defined in a caption that isn't forced, then placed forced later in the epoch (not defined
+        # again): cutting that display set out alone would lose it
+        pgs.DisplaySet(0, display_set([(0, 10, 10, False, box(4, 2))])),
+        pgs.DisplaySet(9000, display_set(epoch=False, placed=[(0, 10, 10, True)], number=1)),
+        pgs.DisplaySet(18000, display_set(number=2)),
+        # forced and not in one caption: only the forced object goes
+        pgs.DisplaySet(
+            27000, display_set([(0, 0, 0, True, box(8, 4)), (1, 0, 50, False, box(9, 3, 2))], (WHITE, RED), number=3)
+        ),
+        pgs.DisplaySet(36000, display_set([(0, 5, 5, True, box(20, 10))], crop=(5, 2, 10, 4), number=4)),
+        pgs.DisplaySet(45000, display_set([(0, 0, 0, True, big)], number=5)),  # the track's last: no end
+    ]
+    caps = pgs.captions(sets)
+    assert [c.forced for c in caps] == [False, True, True, True, True]
+    data = pgs.write_sup(pgs.forced_sets(caps))
+    back = pgs.captions(pgs.read_sup(data))
+    assert [(c.start_ms, c.end_ms, c.box, c.forced) for c in back] == [
+        (100, 200, (10, 10, 4, 2), True),
+        (300, 400, (0, 0, 8, 4), True),
+        (400, 500, (5, 5, 10, 4), True),
+        (500, None, (0, 0, 1500, 50), True),
+    ]
+    for got, want in zip(back, caps[1:], strict=True):
+        only = pgs.Caption(
+            want.start_ms, want.end_ms, tuple(o for o in want.objects if o.forced), want.palette, 1920, 1080
+        )
+        assert pgs.render(got).tobytes() == pgs.render(only).tobytes()
+    assert len(next(d for k, d in pgs.segments(pgs.read_sup(data)[-1].data) if k == pgs.ODS)) <= 65535
 
 
 def test_sup_round_trip():
@@ -246,3 +284,14 @@ def test_preview_routes(tmp_path):
         assert client.post(f"{base}/save", json={"key": "id:0"}).json()["written"] is False  # same file there
         Path(saved["paths"][0]).write_bytes(b"other")
         assert client.post(f"{base}/save", json={"key": "id:0"}).status_code == 409
+
+        # the forced caption alone, named so pairing reads it as forced and from track 1
+        forced = mks.with_name("Show.S01E01_track1_[eng]_forced.sup")
+        assert info["forced_save_paths"] == [str(forced)] and info["forced_save_bytes"] > 0
+        saved = client.post(f"{base}/save", json={"key": "id:0", "forced": True}).json()
+        assert saved["paths"] == [str(forced)] and saved["bytes"] == info["forced_save_bytes"]
+        back = pgs.captions(pgs.read_sup(forced.read_bytes()))
+        assert [(c.start_ms, c.end_ms, c.forced) for c in back] == [(1000, 2000, True)]
+        assert client.get(base, params={"key": "id:0"}).json()["forced_saved"]
+        label = subtitle_label(forced)
+        assert label["tags"] == ["forced"] and label["track"] == 1 and label["language"] == "en"

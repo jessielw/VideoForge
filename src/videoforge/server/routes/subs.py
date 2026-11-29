@@ -81,9 +81,10 @@ def _read(t: SubTrack, path: Path, number: int | None) -> tuple[subpreview.Previ
     return entry
 
 
-def save_paths(source: Path, number: int, language: str, suffixes: list[str]) -> list[Path]:
-    """gMKVExtract's names, which pairing reads back as that source track ("_trackN_")."""
-    stem = f"{source.stem}_track{number}_[{language or 'und'}]"
+def save_paths(source: Path, number: int, language: str, suffixes: list[str], *, forced: bool = False) -> list[Path]:
+    """gMKVExtract's names, which pairing reads back as that source track ("_trackN_"); "_forced" after them
+    for the forced captions alone, which pairing reads as forced."""
+    stem = f"{source.stem}_track{number}_[{language or 'und'}]{'_forced' if forced else ''}"
     return [source.with_name(stem + suffix) for suffix in suffixes]
 
 
@@ -93,7 +94,13 @@ def subtitle_preview(request: Request, job_id: str, key: str) -> dict[str, Any]:
     .../image)."""
     t, path, number = _track(request, job_id, key)
     preview, seconds = _read(t, path, number)
-    saves = [] if number is None else save_paths(path, number, preview.language, list(preview.save_suffixes))
+    suffixes = list(preview.save_suffixes)
+    saves = [] if number is None else save_paths(path, number, preview.language, suffixes)
+    forced_saves = (
+        save_paths(path, number, preview.language, suffixes, forced=True)
+        if number is not None and preview.forced_save_size
+        else []
+    )
 
     def cue(c: subpreview.Cue) -> dict[str, Any]:
         row: dict[str, Any] = {
@@ -123,6 +130,9 @@ def subtitle_preview(request: Request, job_id: str, key: str) -> dict[str, Any]:
         "save_bytes": preview.save_size,
         "save_paths": [str(p) for p in saves],
         "saved": bool(saves) and all(p.is_file() for p in saves),
+        "forced_save_bytes": preview.forced_save_size,
+        "forced_save_paths": [str(p) for p in forced_saves],
+        "forced_saved": bool(forced_saves) and all(p.is_file() for p in forced_saves),
         "cues": [cue(c) for c in preview.cues],
     }
 
@@ -140,16 +150,21 @@ def subtitle_image(request: Request, job_id: str, key: str, n: int) -> Response:
 
 
 @router.post("/jobs/{job_id}/subtitle-preview/save")
-def save_track(request: Request, job_id: str, key: str = Body(..., embed=True)) -> dict[str, Any]:
-    """An MKV track next to the source with gMKVExtract's names (.sup, .idx + .sub, .srt, .ass, .ssa)."""
+def save_track(
+    request: Request, job_id: str, key: str = Body(..., embed=True), forced: bool = Body(False, embed=True)
+) -> dict[str, Any]:
+    """An MKV track next to the source with gMKVExtract's names (.sup, .idx + .sub, .srt, .ass, .ssa); forced:
+    an image track's forced captions alone ("..._forced.sup")."""
     t, path, number = _track(request, job_id, key)
     if number is None:
         raise HTTPException(422, "This track is a file already")
     preview, _ = _read(t, path, number)
     if preview.save is None:
         raise HTTPException(422, "This track can't be saved")
-    files = preview.save()
-    outs = save_paths(path, number, preview.language, list(files))
+    if forced and not preview.forced_save_size:
+        raise HTTPException(422, "Only a track with both forced and other captions saves its forced ones alone")
+    files = preview.save(forced)
+    outs = save_paths(path, number, preview.language, list(files), forced=forced)
     there = [p for p in outs if p.is_file()]
     if there:
         if len(there) == len(outs) and all(p.read_bytes() == files[p.suffix] for p in outs):

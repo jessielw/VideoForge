@@ -49,6 +49,7 @@
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
   import CopyPlusIcon from '@lucide/svelte/icons/copy-plus'
   import EyeIcon from '@lucide/svelte/icons/eye'
+  import FileDownIcon from '@lucide/svelte/icons/file-down'
   import FilePlusIcon from '@lucide/svelte/icons/file-plus'
   import FlameIcon from '@lucide/svelte/icons/flame'
   import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical'
@@ -66,6 +67,7 @@
   import { Toggle } from '$lib/components/ui/toggle'
   import LanguagePicker from './LanguagePicker.svelte'
   import SubtitlePreviewDialog from './SubtitlePreviewDialog.svelte'
+  import SubtitleSaveDialog from './SubtitleSaveDialog.svelte'
   import Tip from './Tip.svelte'
   import TrackDetails from './TrackDetails.svelte'
 
@@ -564,12 +566,21 @@
   }
   const previewTip = (t: SubTrack) =>
     t.format === 'pgs' || t.format === 'vobsub'
-      ? `See this track's captions, and save it ${t.format === 'pgs' ? 'as a .sup' : 'as an .idx/.sub'} for an OCR tool`
-      : "See this track's lines"
+      ? `See this track's captions${t.external_path ? '' : `, and save it ${t.format === 'pgs' ? 'as a .sup' : 'as an .idx/.sub'} for an OCR tool`}`
+      : `See this track's lines${t.external_path ? '' : ', and save it as a file'}`
   function previewKey(e: KeyboardEvent, t: SubTrack) {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
       previewing = t
+    }
+  }
+  // Save tracks: the source's own tracks the preview reads, saved next to it at once
+  let savingTracks = $state(false)
+  const saveable = $derived(subRows.filter((t): t is SubTrack => !t.external_path && canPreview(t)))
+  function saveTracksKey(e: KeyboardEvent) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      savingTracks = true
     }
   }
 </script>
@@ -1009,6 +1020,18 @@
               <DropdownMenu.Item onSelect={() => nameSubs(true)}>Rename all kept tracks</DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Root>
+          {#if job && saveable.length}
+            <Tip text="Save source tracks next to the source for an OCR tool or editing, in seconds each">
+              <!-- Not a <button>, like Preview: it works on a job that can't be edited too -->
+              <span
+                role="button"
+                tabindex="0"
+                class={buttonVariants({ variant: 'outline', size: 'sm' })}
+                onclick={() => (savingTracks = true)}
+                onkeydown={saveTracksKey}><FileDownIcon />Save tracks…</span
+              >
+            </Tip>
+          {/if}
         </div>
       {/if}
       {#if rows.length}
@@ -1024,7 +1047,10 @@
   </fieldset>
 {/if}
 
-{#if job}<SubtitlePreviewDialog bind:track={previewing} {job} />{/if}
+{#if job}
+  <SubtitlePreviewDialog bind:track={previewing} {job} />
+  <SubtitleSaveDialog bind:open={savingTracks} {job} tracks={saveable} />
+{/if}
 
 {#if browsing}
   <FileBrowser

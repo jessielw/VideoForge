@@ -163,6 +163,12 @@ def test_mkv_vobsub_reads_through_the_cues_and_saves_what_mkvextract_writes(tmp_
         assert files[".sub"] == (tmp_path / "x.sub").read_bytes()
         assert files[".idx"] == (tmp_path / "x.idx").read_bytes()
     assert p.save_size == len(files[".sub"])
+    # the forced SPU alone
+    forced = p.save(True)
+    assert p.forced_save_size == len(forced[".sub"]) and len(forced[".sub"]) < len(files[".sub"])
+    (tmp_path / "f.idx").write_bytes(forced[".idx"])
+    (tmp_path / "f.sub").write_bytes(forced[".sub"])
+    assert [(s.start_ms, s.forced) for s in vobsub.read_idx(tmp_path / "f.idx").spus] == [(1000, True)]
 
 
 @needs_mkvmerge
@@ -268,6 +274,12 @@ def test_routes_for_text_vobsub_and_added_files(tmp_path):
         assert saved["written"] and Path(saved["paths"][0]).read_bytes().startswith(subtext.BOM + b"1")
         assert client.get(base, params={"key": "id:1"}).json()["saved"]
         assert not client.post(f"{base}/save", json={"key": "id:1"}).json()["written"]  # the same file: left as is
+        assert text["forced_save_paths"] == []
+        assert client.post(f"{base}/save", json={"key": "id:1", "forced": True}).status_code == 422
+        assert [Path(p).name for p in vob["forced_save_paths"]] == [
+            "Show.S01E01_track1_[eng]_forced.idx",
+            "Show.S01E01_track1_[eng]_forced.sub",
+        ]
 
         added = client.get(base, params={"key": f"ext:{srt.name}"}).json()
         assert [c["text"] for c in added["cues"]] == ["Hello there", "Second\nline"] and added["number"] is None

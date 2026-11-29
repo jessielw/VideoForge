@@ -411,6 +411,10 @@ export interface SubtitlePreview {
   save_bytes: number
   save_paths: string[] // what Save writes (gMKVExtract's names next to the source); none for an added file
   saved: boolean
+  // An image track with both forced and other captions: Save forced writes the forced ones alone ("_forced")
+  forced_save_bytes: number
+  forced_save_paths: string[]
+  forced_saved: boolean
   cues: SubtitleCue[]
 }
 

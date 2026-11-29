@@ -219,6 +219,19 @@ def _spus(packets: list[tuple[float, bytes]], durations: list[float | None] | No
     return out
 
 
+def forced_only(track: VobSubTrack) -> VobSubTrack:
+    """The track with its forced packets only, for an OCR tool (each SPU packet stands alone); a packet that
+    shows nothing right after a forced one stays, as what clears it."""
+    keep = []
+    after_forced = False
+    for ms, data in track.packets:
+        spu = parse_spu(data, ms)
+        if spu.forced if spu is not None else after_forced:
+            keep.append((ms, data))
+        after_forced = spu is not None and spu.forced
+    return replace(track, packets=keep, spus=[s for s in track.spus if s.forced])
+
+
 def from_matroska(mkv: matroska.MatroskaFile, number: int) -> VobSubTrack:
     track = mkv.track(number)
     blocks = mkv.blocks(number)

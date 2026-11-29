@@ -4,6 +4,7 @@ One shape for every format the preview reads:
 
 - PGS: a .sup, or an MKV track (core/pgs.py); Save writes a .sup.
 - VobSub: an .idx / .sub pair, or an MKV track (core/vobsub.py); Save writes an .idx and a .sub.
+  A track that mixes forced and other captions can save its forced ones alone (save(forced=True)).
 - SRT, ASS / SSA: a file, or an MKV track (core/subtext.py); Save writes an .srt, .ass or .ssa.
 
 An MKV track is read through its Cues (core/matroska.py), never the whole file.
@@ -60,9 +61,11 @@ class Preview:
     canvas: tuple[int, int] = (0, 0)  # what an image's box is placed on (the video's frame)
     language: str = ""  # an MKV track's Language element ("eng"), for Save's names
     image: Callable[[int], bytes] | None = field(default=None, repr=False)  # cue n as a PNG
-    save: Callable[[], dict[str, bytes]] | None = field(default=None, repr=False)  # suffix -> contents
+    # save(forced) -> suffix: contents; forced: the forced captions alone (when forced_save_size)
+    save: Callable[[bool], dict[str, bytes]] | None = field(default=None, repr=False)
     save_size: int = 0
     save_suffixes: tuple[str, ...] = ()  # what save() writes, without writing it
+    forced_save_size: int = 0  # 0: no forced-only save (no forced captions, or nothing else)
 
     @property
     def kind(self) -> str:
@@ -101,44 +104,58 @@ def _file(path: Path, fmt: SubFormat) -> Preview:
     return _text(cues, fmt, len(cues), path.stat().st_size)
 
 
+def _mixed(cues: list[Cue]) -> bool:
+    forced = sum(c.forced for c in cues)
+    return 0 < forced < len(cues)
+
+
 def _pgs(track: pgs.PgsTrack, *, save: bool) -> Preview:
     caps = track.captions
+    cues = [Cue(c.start_ms, c.end_ms, c.forced, box=c.box) for c in caps]
+    forced_sup = pgs.write_sup(pgs.forced_sets(caps)) if save and _mixed(cues) else b""
     return Preview(
         SubFormat.PGS,
-        [Cue(c.start_ms, c.end_ms, c.forced, box=c.box) for c in caps],
+        cues,
         len(track.sets),
         track.bytes_read,
         (caps[0].video_width, caps[0].video_height) if caps else (0, 0),
         track.language,
         image=lambda n: pgs.png(caps[n]),
-        save=(lambda: {".sup": track.sup()}) if save else None,
+        save=(lambda forced=False: {".sup": forced_sup if forced else track.sup()}) if save else None,
         save_size=track.sup_size if save else 0,
         save_suffixes=(".sup",) if save else (),
+        forced_save_size=len(forced_sup),
     )
 
 
 def _vobsub(track: vobsub.VobSubTrack, *, save: bool) -> Preview:
     spus = track.spus
-    files: dict[str, bytes] = {}
+    cues = [Cue(s.start_ms, s.stop_ms, s.forced, box=(s.x, s.y, s.width, s.height)) for s in spus]
+    forced = vobsub.forced_only(track) if save and _mixed(cues) else None
+    files: dict[bool, dict[str, bytes]] = {}
 
-    def written() -> dict[str, bytes]:
-        if not files:
-            idx, sub = vobsub.write(track)
-            files.update({".idx": idx, ".sub": sub})
-        return files
+    def written(only_forced: bool = False) -> dict[str, bytes]:
+        if only_forced not in files:
+            idx, sub = vobsub.write(forced if only_forced and forced else track)
+            files[only_forced] = {".idx": idx, ".sub": sub}
+        return files[only_forced]
+
+    def size(t: vobsub.VobSubTrack) -> int:
+        # each SPU takes whole 2048-byte packs (about 2,019 bytes of it in each), plus the .idx
+        return sum(-(-len(d) // 2019) * vobsub.PACK for _, d in t.packets)
 
     return Preview(
         SubFormat.VOBSUB,
-        [Cue(s.start_ms, s.stop_ms, s.forced, box=(s.x, s.y, s.width, s.height)) for s in spus],
+        cues,
         len(track.packets),
         track.bytes_read,
         (track.header.width, track.header.height),
         track.language,
         image=lambda n: vobsub.png(spus[n], track.header),
         save=written if save else None,
-        # each SPU takes whole 2048-byte packs (about 2,019 bytes of it in each), plus the .idx
-        save_size=sum(-(-len(d) // 2019) * vobsub.PACK for _, d in track.packets) if save else 0,
+        save_size=size(track) if save else 0,
         save_suffixes=(".idx", ".sub") if save else (),
+        forced_save_size=size(forced) if forced else 0,
     )
 
 
@@ -156,7 +173,7 @@ def _text(
         packets,
         read,
         language=language,
-        save=(lambda: files) if files else None,
+        save=(lambda forced=False: files) if files else None,
         save_size=sum(map(len, files.values())) if files else 0,
         save_suffixes=tuple(files or ()),
     )
