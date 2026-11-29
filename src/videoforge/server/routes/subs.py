@@ -151,10 +151,20 @@ def subtitle_image(request: Request, job_id: str, key: str, n: int) -> Response:
 
 @router.post("/jobs/{job_id}/subtitle-preview/save")
 def save_track(
-    request: Request, job_id: str, key: str = Body(..., embed=True), forced: bool = Body(False, embed=True)
+    request: Request,
+    job_id: str,
+    key: str = Body(..., embed=True),
+    forced: bool = Body(False, embed=True),
+    folder: str | None = Body(None, embed=True),
 ) -> dict[str, Any]:
     """An MKV track next to the source with gMKVExtract's names (.sup, .idx + .sub, .srt, .ass, .ssa); forced:
-    an image track's forced captions alone ("..._forced.sup")."""
+    an image track's forced captions alone ("..._forced.sup"); folder: an existing folder to write them in
+    instead (a local disk to OCR from; pairing only finds them next to the source)."""
+    into = None
+    if folder:
+        into = Path(folder)
+        if not into.is_absolute() or not into.is_dir():
+            raise HTTPException(422, f"{folder} isn't a folder")
     t, path, number = _track(request, job_id, key)
     if number is None:
         raise HTTPException(422, "This track is a file already")
@@ -165,6 +175,8 @@ def save_track(
         raise HTTPException(422, "Only a track with both forced and other captions saves its forced ones alone")
     files = preview.save(forced)
     outs = save_paths(path, number, preview.language, list(files), forced=forced)
+    if into is not None:
+        outs = [into / p.name for p in outs]
     there = [p for p in outs if p.is_file()]
     if there:
         if len(there) == len(outs) and all(p.read_bytes() == files[p.suffix] for p in outs):

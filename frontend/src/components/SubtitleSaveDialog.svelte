@@ -3,9 +3,11 @@
   // through the MKV's index (seconds, where mkvextract reads the whole file), written with gMKVExtract's names
   // and byte for byte what mkvextract writes. Image tracks are ticked to start with: they're what an OCR tool
   // wants. "Forced captions alone too" adds a "_forced" file for a track that mixes them (the server keeps the
-  // track it just read, so that costs no second read). Closing the dialog doesn't stop a run.
+  // track it just read, so that costs no second read). Closing the dialog doesn't stop a run. "Save to" can be
+  // another folder (a local disk to OCR from), kept for next time; pairing only finds files next to the source.
   import CheckIcon from '@lucide/svelte/icons/check'
   import FileDownIcon from '@lucide/svelte/icons/file-down'
+  import FolderOpenIcon from '@lucide/svelte/icons/folder-open'
   import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle'
   import { toast } from 'svelte-sonner'
   import { Badge } from '$lib/components/ui/badge'
@@ -15,6 +17,7 @@
   import { api } from '../lib/api'
   import { basename, languageName } from '../lib/format'
   import type { JobDetail, SubTrack } from '../lib/types'
+  import FileBrowser from './FileBrowser.svelte'
   import Tip from './Tip.svelte'
 
   let { open = $bindable(false), job, tracks }: { open?: boolean; job: JobDetail; tracks: SubTrack[] } = $props()
@@ -27,6 +30,16 @@
   let forcedToo = $state(true)
   let status = $state<Record<string, Status>>({})
   let running = $state(false)
+  const FOLDER_KEY = 'videoforge.subtitleSaveFolder'
+  let folder = $state<string | null>(localStorage.getItem(FOLDER_KEY)) // null: next to the source
+  let browsing = $state(false)
+  const sourceDir = $derived(job.spec.inputs.source.replace(/[\\/][^\\/]*$/, ''))
+
+  function setFolder(path: string | null) {
+    folder = path
+    if (path) localStorage.setItem(FOLDER_KEY, path)
+    else localStorage.removeItem(FOLDER_KEY)
+  }
 
   const chosen = $derived(tracks.filter((t) => picked[t.key]))
   const finished = $derived(Object.values(status).filter((s) => s.state === 'done' || s.state === 'error').length)
@@ -46,13 +59,13 @@
   }
 
   async function saveOne(t: SubTrack): Promise<Status> {
-    const r = await api.saveSubtitles(job.id, t.key)
+    const r = await api.saveSubtitles(job.id, t.key, false, folder)
     const paths = [...r.paths]
     let written = r.written
     if (forcedToo && isImage(t)) {
       const p = await api.subtitlePreview(job.id, t.key) // kept by the server: no second read
       if (p.forced_save_paths.length) {
-        const f = await api.saveSubtitles(job.id, t.key, true)
+        const f = await api.saveSubtitles(job.id, t.key, true, folder)
         paths.push(...f.paths)
         written ||= f.written
       }
@@ -77,7 +90,7 @@
       }
     }
     running = false
-    const saved = `${queue.length - failed} of ${queue.length} ${queue.length === 1 ? 'track' : 'tracks'} (${files} ${files === 1 ? 'file' : 'files'}) next to the source`
+    const saved = `${queue.length - failed} of ${queue.length} ${queue.length === 1 ? 'track' : 'tracks'} (${files} ${files === 1 ? 'file' : 'files'}) ${folder ? `to ${folder}` : 'next to the source'}`
     if (failed) toast.error(`Saved ${saved}. ${failed} couldn't be saved: see Save tracks.`)
     else toast.success(`Saved ${saved}`)
   }
@@ -109,6 +122,24 @@
         </label>
       </Tip>
     </div>
+
+    <div class="flex min-w-0 items-center gap-2 text-sm">
+      <span class="shrink-0 text-muted-foreground">Save to:</span>
+      <span class="readout min-w-0 truncate" title={folder ?? sourceDir}>{folder ?? 'next to the source'}</span>
+      <Button variant="outline" size="sm" class="shrink-0" disabled={running} onclick={() => (browsing = true)}
+        ><FolderOpenIcon />Choose folder…</Button
+      >
+      {#if folder}
+        <Button variant="ghost" size="sm" class="shrink-0" disabled={running} onclick={() => setFolder(null)}
+          >Next to the source</Button
+        >
+      {/if}
+    </div>
+    {#if folder}
+      <p class="-mt-2 text-xs text-muted-foreground">
+        Pairing only finds subtitle files next to the source: add ones from here to a job yourself.
+      </p>
+    {/if}
 
     <ul class="min-h-0 flex-1 space-y-1 overflow-auto rounded-lg border p-2">
       {#each tracks as t (t.key)}
@@ -156,5 +187,17 @@
         {chosen.length === 1 ? 'track' : 'tracks'}
       </Button>
     </Dialog.Footer>
+    {#if browsing}
+      <FileBrowser
+        title="Save subtitle tracks to"
+        mode="folder"
+        start={folder ?? sourceDir}
+        onpick={(paths) => {
+          browsing = false
+          if (paths[0]) setFolder(paths[0])
+        }}
+        onclose={() => (browsing = false)}
+      />
+    {/if}
   </Dialog.Content>
 </Dialog.Root>

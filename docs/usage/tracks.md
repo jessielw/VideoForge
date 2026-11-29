@@ -25,7 +25,7 @@ A rule set with its own rules can also offer the full editor. Its rules then pic
 **Preview** on a subtitle track shows what it holds before you decide what to do with it. It works for PGS, VobSub, SRT and ASS/SSA tracks of an MKV source, and for added `.sup`, `.idx`, `.srt`, `.ass` and `.ssa` files, even while the job is locked.
 
 - **Image tracks** (PGS, VobSub) show each caption as drawn, with its times, whether it's flagged forced, and a small frame showing where it sits on the picture (signs at the top, dialogue at the bottom). Use it to decide whether a track is worth extracting and running through OCR: a "forced" track can turn out to be only the opening credits.
-- **Text tracks** (SRT, ASS/SSA) show their lines as plain text; an ASS line also shows its style, such as `Signs`. **Search lines** filters them.
+- **Text tracks** (SRT, ASS/SSA) show their lines as plain text; an ASS line also shows its style, such as `Signs`. **Search lines** filters them. An ASS track lists its styles with how many lines each has (`Signs 45`, `OP 20`); click one to show its lines alone.
 - The **timeline** under the header shows where the track's cues fall in the source, with forced ones highlighted. Click it to go to the cue nearest that time.
 - **Forced only** shows just the forced captions when a track mixes both.
 
@@ -37,7 +37,7 @@ Many discs put the forced flag on the track only, not on each caption, so a forc
 
 A PGS or VobSub track with both forced and other captions also has **Save forced**: it writes the forced captions alone as `<source>_track<N>_[<language>]_forced.sup` (or `.idx` and `.sub`), which pairing reads as forced, for an OCR tool's forced subtitle. Each PGS caption is written as a display set of its own, so it doesn't depend on captions left out.
 
-**Save tracks…** above the subtitle list saves several source tracks at once, the same way, with each track's progress. Image tracks are ticked to start with; **Forced captions alone too** adds the forced-only file for a track that mixes them. It works on a running or queued job too, and closing the dialog doesn't stop a run.
+**Save tracks…** above the subtitle list saves several source tracks at once, the same way, with each track's progress. Image tracks are ticked to start with; **Forced captions alone too** adds the forced-only file for a track that mixes them. It works on a running or queued job too, and closing the dialog doesn't stop a run. **Choose folder…** saves to another folder instead, such as a local disk to OCR from, and is remembered for next time; pairing only finds subtitle files next to the source, so add ones saved elsewhere to a job yourself.
 
 ## Audio encoders
 

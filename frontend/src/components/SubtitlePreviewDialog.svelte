@@ -29,6 +29,7 @@
   let slow = $state(false) // the spinner shows only past a moment: a kept track just appears
   let forcedOnly = $state(false)
   let search = $state('')
+  let style = $state<string | null>(null) // an ASS style's lines alone
   let saving = $state(false)
   let savedPaths = $state<string[]>([])
   let forcedPaths = $state<string[]>([]) // the forced captions alone, once saved
@@ -49,13 +50,23 @@
   type Row = SubtitleCue & { n: number }
   const rows = $derived<Row[]>((preview?.cues ?? []).map((c, n) => ({ ...c, n })))
   const needle = $derived(search.trim().toLowerCase())
+  // An ASS cue's style is "Signs", or "Default · Kiki" with its actor: the chips go by the style alone
+  const styleOf = (c: SubtitleCue) => (c.style ?? '').split(' · ')[0]
+  const styles = $derived.by(() => {
+    const counts = new Map<string, number>()
+    for (const c of preview?.cues ?? []) if (c.style) counts.set(styleOf(c), (counts.get(styleOf(c)) ?? 0) + 1)
+    return [...counts].sort((a, b) => b[1] - a[1])
+  })
   const shown = $derived(
     rows.filter(
       (c) =>
         (!forcedOnly || c.forced) &&
+        (style === null || styleOf(c) === style) &&
         (!needle || (c.text ?? '').toLowerCase().includes(needle) || (c.style ?? '').toLowerCase().includes(needle)),
     ),
   )
+  const filtered = $derived(shown.length < rows.length)
+  const shownSet = $derived(new Set(shown.map((c) => c.n)))
   const end = (c: SubtitleCue) => c.end_ms ?? c.start_ms
   // The timeline runs the source's length (or to the last cue, past it)
   const length = $derived(Math.max(job.source_facts?.duration_ms ?? 0, ...(preview?.cues ?? []).map((c) => end(c)), 1))
@@ -81,6 +92,7 @@
     error = search = ''
     savedPaths = forcedPaths = []
     forcedOnly = false
+    style = null
     slow = false
     lit = null
     clearTimeout(timer)
@@ -122,6 +134,7 @@
     if (!shown.includes(best)) {
       forcedOnly = false
       search = ''
+      style = null
     }
     await tick()
     list?.querySelector(`[data-cue="${best.n}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -202,13 +215,30 @@
           >
             {#each rows as c (c.n)}
               <span
-                class="absolute inset-y-0.5 min-w-px rounded-[1px] {c.forced ? 'bg-warning' : 'bg-primary/70'}"
+                class="absolute inset-y-0.5 min-w-px rounded-[1px] {c.forced
+                  ? 'bg-warning'
+                  : 'bg-primary/70'} {filtered && !shownSet.has(c.n) ? 'opacity-20' : ''}"
                 style:left={pct(c.start_ms)}
                 style:width={pct(end(c) - c.start_ms)}
               ></span>
             {/each}
           </button>
         </Tip>
+      {/if}
+      {#if styles.length > 1}
+        <!-- An ASS track's styles by how many lines each has: "Signs 45" says what a Signs & Songs track holds -->
+        <div class="flex max-h-20 flex-wrap gap-1.5 overflow-auto" role="group" aria-label="Show one style's lines">
+          {#each styles as [name, count] (name)}
+            <Toggle
+              variant="outline"
+              size="sm"
+              class="h-7 px-2 text-xs"
+              pressed={style === name}
+              onPressedChange={(on) => (style = on ? name : null)}
+              >{name || '(no style)'}<span class="readout text-muted-foreground">{count.toLocaleString()}</span></Toggle
+            >
+          {/each}
+        </div>
       {/if}
       {#if savedPaths.length || forcedPaths.length}
         {@const all = [...savedPaths, ...forcedPaths]}

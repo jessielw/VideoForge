@@ -274,6 +274,13 @@ def test_routes_for_text_vobsub_and_added_files(tmp_path):
         assert saved["written"] and Path(saved["paths"][0]).read_bytes().startswith(subtext.BOM + b"1")
         assert client.get(base, params={"key": "id:1"}).json()["saved"]
         assert not client.post(f"{base}/save", json={"key": "id:1"}).json()["written"]  # the same file: left as is
+        ocr = tmp_path / "ocr"
+        ocr.mkdir()
+        elsewhere = client.post(f"{base}/save", json={"key": "id:1", "folder": str(ocr)}).json()
+        assert elsewhere["paths"] == [str(ocr / "Show.S01E01_track2_[eng].srt")] and elsewhere["written"]
+        assert Path(elsewhere["paths"][0]).read_bytes() == Path(saved["paths"][0]).read_bytes()
+        for bad in (str(ocr / "missing"), "relative"):
+            assert client.post(f"{base}/save", json={"key": "id:1", "folder": bad}).status_code == 422
         assert text["forced_save_paths"] == []
         assert client.post(f"{base}/save", json={"key": "id:1", "forced": True}).status_code == 422
         assert [Path(p).name for p in vob["forced_save_paths"]] == [
