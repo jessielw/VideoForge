@@ -188,14 +188,14 @@ def save_track(
             f"Move or delete {'it' if len(there) == 1 else 'them'} first.",
         )
     written: list[Path] = []
-    try:
-        for out in outs:
-            partial = out.with_name(out.name + ".partial")
+    for out in outs:
+        partial = out.with_name(out.name + ".partial")
+        try:
             partial.write_bytes(files[out.suffix])
             os.replace(partial, out)
-            written.append(out)
-    except OSError as ex:
-        for p in [*written, *(o.with_name(o.name + ".partial") for o in outs)]:
-            p.unlink(missing_ok=True)
-        raise HTTPException(422, f"Couldn't write {out}: {ex.strerror or ex}") from None
+        except OSError as ex:
+            for p in [*written, *(o.with_name(o.name + ".partial") for o in outs)]:
+                p.unlink(missing_ok=True)
+            raise HTTPException(422, f"Couldn't write {out}: {ex.strerror or ex}") from None
+        written.append(out)
     return {"paths": [str(p) for p in outs], "bytes": sum(map(len, files.values())), "written": True}

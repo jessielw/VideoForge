@@ -210,8 +210,9 @@ def _spus(packets: list[tuple[float, bytes]], durations: list[float | None] | No
             continue
         if spu.stop_ms is None:
             end = None
-            if durations and durations[i] is not None:
-                end = pts + durations[i]
+            duration = durations[i] if durations else None
+            if duration is not None:
+                end = pts + duration
             elif i + 1 < len(packets):
                 end = packets[i + 1][0]
             spu = replace(spu, stop_ms=end)
