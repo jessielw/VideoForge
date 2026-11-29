@@ -1,5 +1,6 @@
-"""Subtitle preview (core/subpreview.py): a track's cues, as text or as images drawn on request, and an image
-track saved next to the source for an OCR tool (PGS as .sup, VobSub as .idx + .sub).
+"""Subtitle preview (core/subpreview.py): a track's cues, as text or as images drawn on request, and an MKV
+track saved next to the source as mkvextract would write it (PGS as .sup for an OCR tool, VobSub as .idx + .sub,
+text as .srt / .ass / .ssa).
 
 A source track is read through the MKV's Cues; an added file as it is. The track is read once and kept
 (CACHE_TRACKS, keyed by the file's size and time), so each image is drawn from memory as the page asks for it.
@@ -86,17 +87,13 @@ def save_paths(source: Path, number: int, language: str, suffixes: list[str]) ->
     return [source.with_name(stem + suffix) for suffix in suffixes]
 
 
-def _save_suffixes(preview: subpreview.Preview) -> list[str]:
-    return {"pgs": [".sup"], "vobsub": [".idx", ".sub"]}.get(preview.format, []) if preview.save else []
-
-
 @router.get("/jobs/{job_id}/subtitle-preview")
 def subtitle_preview(request: Request, job_id: str, key: str) -> dict[str, Any]:
     """A track's cues: times, forced flags, and each one's text or place on the picture (its image from
     .../image)."""
     t, path, number = _track(request, job_id, key)
     preview, seconds = _read(t, path, number)
-    saves = [] if number is None else save_paths(path, number, preview.language, _save_suffixes(preview))
+    saves = [] if number is None else save_paths(path, number, preview.language, list(preview.save_suffixes))
 
     def cue(c: subpreview.Cue) -> dict[str, Any]:
         row: dict[str, Any] = {
@@ -144,13 +141,13 @@ def subtitle_image(request: Request, job_id: str, key: str, n: int) -> Response:
 
 @router.post("/jobs/{job_id}/subtitle-preview/save")
 def save_track(request: Request, job_id: str, key: str = Body(..., embed=True)) -> dict[str, Any]:
-    """An image track next to the source with gMKVExtract's names (.sup, or .idx + .sub), for an OCR tool."""
+    """An MKV track next to the source with gMKVExtract's names (.sup, .idx + .sub, .srt, .ass, .ssa)."""
     t, path, number = _track(request, job_id, key)
     if number is None:
         raise HTTPException(422, "This track is a file already")
     preview, _ = _read(t, path, number)
     if preview.save is None:
-        raise HTTPException(422, "Only image subtitles (PGS, VobSub) are saved for OCR")
+        raise HTTPException(422, "This track can't be saved")
     files = preview.save()
     outs = save_paths(path, number, preview.language, list(files))
     there = [p for p in outs if p.is_file()]

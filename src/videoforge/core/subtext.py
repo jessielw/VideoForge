@@ -1,4 +1,5 @@
-"""Text subtitles for the preview: SRT and ASS/SSA cues, from a file or an MKV track's blocks, as plain text.
+"""Text subtitles for the preview: SRT and ASS/SSA cues, from a file or an MKV track's blocks, as plain text;
+and an MKV text track written out as a file (write), as mkvextract writes it.
 
 ASS override tags ({\\i1}, {\\pos(...)}), SRT's HTML-like tags and ASS line breaks are reduced to plain lines;
 a vector drawing ({\\p1}) shows as "[drawing]". An ASS cue keeps its style (and actor) name: "Signs" or "OP"
@@ -8,6 +9,7 @@ says what a line is.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import re
 
@@ -15,6 +17,7 @@ from videoforge.core import matroska
 
 UTF8, ASS, SSA = "S_TEXT/UTF8", "S_TEXT/ASS", "S_TEXT/SSA"
 CODECS = (UTF8, ASS, SSA)
+BOM = b"\xef\xbb\xbf"
 
 _SRT_TIME = re.compile(r"(\d+):(\d{1,2}):(\d{1,2})[,.](\d{1,3})\s*-->\s*(\d+):(\d{1,2}):(\d{1,2})[,.](\d{1,3})")
 _ASS_TIME = re.compile(r"(\d+):(\d{1,2}):(\d{1,2})[.,](\d{1,3})")
@@ -115,6 +118,74 @@ def parse_ass(text: str) -> list[TextCue]:
 def read_file(path: Path) -> list[TextCue]:
     text = decode(path.read_bytes())
     return parse_srt(text) if path.suffix.lower() == ".srt" else parse_ass(text)
+
+
+def suffix(codec: str) -> str:
+    return {UTF8: ".srt", ASS: ".ass", SSA: ".ssa"}[codec]
+
+
+# --- Save: an MKV text track as mkvextract writes it, byte for byte ---
+
+
+def _eol(raw: bytes) -> bytes:
+    """Line breaks as mkvextract writes them: the platform's (CRLF on Windows)."""
+    return raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n").replace(b"\n", os.linesep.encode())
+
+
+def _span(b: matroska.Block) -> tuple[int, int]:
+    return b.timestamp_ns, b.timestamp_ns + (b.duration_ns or 0)
+
+
+def _srt_time(ns: int) -> str:
+    ms = ns // 1_000_000  # cut, not rounded, as mkvextract does
+    return f"{ms // 3_600_000:02}:{ms // 60_000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
+
+
+def _ass_time(ns: int) -> str:
+    cs = ns // 10_000_000
+    return f"{cs // 360_000}:{cs // 6000 % 60:02}:{cs // 100 % 60:02}.{cs % 100:02}"
+
+
+def write(codec: str, codec_private: bytes, blocks: list[matroska.Block]) -> bytes:
+    """The track as a file: SRT entries numbered in time order; ASS / SSA as the header (CodecPrivate)
+    and its events back in their ReadOrder, Start and End put back after Layer (or SSA's Marked)."""
+    eol = os.linesep.encode()
+    if codec == UTF8:
+        out = [BOM]
+        for n, b in enumerate(blocks, 1):
+            start, end = _span(b)
+            times = f"{n}\n{_srt_time(start)} --> {_srt_time(end)}\n".encode()
+            out.append(_eol(times + b.data.rstrip(b"\r\n") + b"\n\n"))
+        return b"".join(out)
+    fmt = _events_format(codec_private)
+    events = []
+    for i, b in enumerate(blocks):
+        values = dict(zip(_BLOCK_FIELDS, b.data.rstrip(b"\r\n").split(b",", len(_BLOCK_FIELDS) - 1), strict=False))
+        start, end = _span(b)
+        values |= {"start": _ass_time(start).encode(), "end": _ass_time(end).encode(), "marked": b"Marked=0"}
+        line = b"Dialogue: " + b",".join(values.get(_ALIASES.get(f, f), b"") for f in fmt)
+        order = values.get("readorder", b"").strip()
+        events.append((int(order) if order.isdigit() else i, i, _eol(line) + eol))
+    header = _eol(codec_private.removeprefix(BOM).rstrip(b"\r\n")) + eol
+    return BOM + header + b"".join(line for *_, line in sorted(events))
+
+
+# A Matroska ASS / SSA block's fields; the file's line is built in its Format line's order. mkvmerge keeps no
+# SSA "Marked" value (mkvextract writes Marked=0).
+_BLOCK_FIELDS = ("readorder", "layer", "style", "name", "marginl", "marginr", "marginv", "effect", "text")
+_ALIASES = {"actor": "name"}
+_DEFAULT_FORMAT = ["layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"]
+
+
+def _events_format(codec_private: bytes) -> list[str]:
+    events = False
+    for line in decode(codec_private).splitlines():
+        s = line.strip()
+        if s.startswith("["):
+            events = s.lower() == "[events]"
+        elif events and s.lower().startswith("format:"):
+            return [f.strip().lower() for f in s.split(":", 1)[1].split(",")]
+    return _DEFAULT_FORMAT
 
 
 def from_matroska(codec: str, blocks: list[matroska.Block]) -> list[TextCue]:

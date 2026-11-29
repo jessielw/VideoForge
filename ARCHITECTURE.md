@@ -27,7 +27,8 @@ src/videoforge/
                          (Pillow's palette mode: no numpy in the server); .sup in and out
     vobsub.py            VobSub SPU packets -> images (2-bit RLE in two fields, the .idx header's palette); an
                          .idx / .sub read (MPEG-PS packs) and written as mkvextract writes them
-    subtext.py           SRT and ASS / SSA cues from a file or MKV blocks, as plain text (ASS keeps its style)
+    subtext.py           SRT and ASS / SSA cues from a file or MKV blocks, as plain text (ASS keeps its style);
+                         an MKV text track written as mkvextract writes it
     subpreview.py        One shape for the subtitle preview: a track's cues (text, or an image per cue drawn on
                          request) and what Save writes; server/routes/subs.py serves it (a track kept per file)
     template.py          Template: a job's whole run (video, crop mode, encoder, audio by position or rules,

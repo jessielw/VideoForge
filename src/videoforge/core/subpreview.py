@@ -4,7 +4,7 @@ One shape for every format the preview reads:
 
 - PGS: a .sup, or an MKV track (core/pgs.py); Save writes a .sup.
 - VobSub: an .idx / .sub pair, or an MKV track (core/vobsub.py); Save writes an .idx and a .sub.
-- SRT, ASS / SSA: a file, or an MKV track (core/subtext.py); text needs no OCR, so no Save.
+- SRT, ASS / SSA: a file, or an MKV track (core/subtext.py); Save writes an .srt, .ass or .ssa.
 
 An MKV track is read through its Cues (core/matroska.py), never the whole file.
 """
@@ -62,6 +62,7 @@ class Preview:
     image: Callable[[int], bytes] | None = field(default=None, repr=False)  # cue n as a PNG
     save: Callable[[], dict[str, bytes]] | None = field(default=None, repr=False)  # suffix -> contents
     save_size: int = 0
+    save_suffixes: tuple[str, ...] = ()  # what save() writes, without writing it
 
     @property
     def kind(self) -> str:
@@ -84,7 +85,9 @@ def read(path: Path, fmt: SubFormat, number: int | None = None) -> Preview:
         if fmt == SubFormat.VOBSUB:
             return _vobsub(vobsub.from_matroska(mkv, number), save=True)
         blocks = mkv.blocks(number)
-        return _text(subtext.from_matroska(track.codec, blocks), fmt, len(blocks), mkv.bytes_read, track.language)
+        cues = subtext.from_matroska(track.codec, blocks)
+        files = {subtext.suffix(track.codec): subtext.write(track.codec, track.codec_private, blocks)}
+        return _text(cues, fmt, len(blocks), mkv.bytes_read, track.language, files)
 
 
 def _file(path: Path, fmt: SubFormat) -> Preview:
@@ -110,6 +113,7 @@ def _pgs(track: pgs.PgsTrack, *, save: bool) -> Preview:
         image=lambda n: pgs.png(caps[n]),
         save=(lambda: {".sup": track.sup()}) if save else None,
         save_size=track.sup_size if save else 0,
+        save_suffixes=(".sup",) if save else (),
     )
 
 
@@ -134,10 +138,25 @@ def _vobsub(track: vobsub.VobSubTrack, *, save: bool) -> Preview:
         save=written if save else None,
         # each SPU takes whole 2048-byte packs (about 2,019 bytes of it in each), plus the .idx
         save_size=sum(-(-len(d) // 2019) * vobsub.PACK for _, d in track.packets) if save else 0,
+        save_suffixes=(".idx", ".sub") if save else (),
     )
 
 
-def _text(cues: list[subtext.TextCue], fmt: SubFormat, packets: int, read: int, language: str = "") -> Preview:
+def _text(
+    cues: list[subtext.TextCue],
+    fmt: SubFormat,
+    packets: int,
+    read: int,
+    language: str = "",
+    files: dict[str, bytes] | None = None,  # an MKV track's, as Save writes it (small: built at once)
+) -> Preview:
     return Preview(
-        fmt, [Cue(c.start_ms, c.end_ms, text=c.text, style=c.style) for c in cues], packets, read, language=language
+        fmt,
+        [Cue(c.start_ms, c.end_ms, text=c.text, style=c.style) for c in cues],
+        packets,
+        read,
+        language=language,
+        save=(lambda: files) if files else None,
+        save_size=sum(map(len, files.values())) if files else 0,
+        save_suffixes=tuple(files or ()),
     )

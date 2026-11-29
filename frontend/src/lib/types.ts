@@ -409,7 +409,7 @@ export interface SubtitlePreview {
   file_bytes: number
   seconds: number
   save_bytes: number
-  save_paths: string[] // what Save writes (gMKVExtract's names next to the source); none for text
+  save_paths: string[] // what Save writes (gMKVExtract's names next to the source); none for an added file
   saved: boolean
   cues: SubtitleCue[]
 }

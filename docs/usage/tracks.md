@@ -33,7 +33,7 @@ VideoForge reads a source track through the MKV's index (Cues) instead of readin
 
 Many discs put the forced flag on the track only, not on each caption, so a forced track can show **0 forced**.
 
-**Save .sup** (PGS) and **Save .idx/.sub** (VobSub) write a source track next to the source under gMKVExtract's names (`<source>_track<N>_[<language>].sup`, `.idx` and `.sub`), byte for byte what mkvextract writes, for an OCR tool. Pairing reads that name back, so an SRT made from it with the same name takes the source track's title and flags. Files already there with the same contents are left as they are; ones with other contents aren't replaced. Text tracks need no OCR, so they have no Save.
+**Save** writes a source track next to the source under gMKVExtract's names (`<source>_track<N>_[<language>]` with `.sup` for PGS, `.idx` and `.sub` for VobSub, `.srt`, `.ass` or `.ssa` for text), byte for byte what mkvextract writes. It reads only the track through the index, so it takes the same second or few as the preview, where mkvextract reads the whole file. Save an image track for an OCR tool; pairing reads the name back, so an SRT made from it with the same name takes the source track's title and flags. Files already there with the same contents are left as they are; ones with other contents aren't replaced.
 
 ## Audio encoders
 

@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **Preview** on a subtitle track (Subtitles tab) shows what it holds, to judge whether it's worth extracting and OCRing. PGS and VobSub tracks show each caption as an image with its times, forced flag and place on the picture; SRT and ASS/SSA tracks show their lines (ASS with each line's style), with a search box. A timeline shows where the cues fall in the source and jumps to one on a click, and **Forced only** filters a mixed track. It reads an MKV source's track through its index instead of the whole file: a forced track of an 80 GB UHD remux opens in under a second, a full track in a few seconds. Added `.sup`, `.idx`, `.srt`, `.ass` and `.ssa` files can be previewed too, and a locked job's tracks as well.
-- **Save .sup** (PGS) and **Save .idx/.sub** (VobSub) in the preview write a source track next to the source with gMKVExtract's names, byte for byte what mkvextract writes, for an OCR tool.
+- **Save** in the preview writes a source track next to the source with gMKVExtract's names, byte for byte what mkvextract writes, in the seconds the preview takes instead of a read of the whole file: **Save .sup** (PGS) and **Save .idx/.sub** (VobSub) for an OCR tool, **Save .srt** and **Save .ass** / **.ssa** for text tracks.
 
 ## [0.2.1] - 2026-11-28
 

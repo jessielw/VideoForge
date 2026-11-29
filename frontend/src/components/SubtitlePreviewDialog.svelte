@@ -64,7 +64,8 @@
     return `${duration(cues[0].start_ms / 1000)} – ${duration(end(cues[cues.length - 1]) / 1000)}`
   })
   const noun = $derived(preview?.kind === 'text' ? 'lines' : 'captions')
-  const saveLabel = $derived(preview?.format === 'vobsub' ? '.idx/.sub' : '.sup')
+  // .sup, .idx/.sub, .srt, .ass, .ssa: what Save writes
+  const saveLabel = $derived((preview?.save_paths ?? []).map((p) => p.slice(p.lastIndexOf('.'))).join('/'))
 
   $effect(() => {
     if (key) load(id, key)
@@ -166,7 +167,7 @@
           <Tip
             text={savedPaths.length
               ? savedPaths.join('\n')
-              : `Writes ${p.save_paths.map(basename).join(' and ')} next to the source (${bytes(p.save_bytes)}), for an OCR tool`}
+              : `Writes ${p.save_paths.map(basename).join(' and ')} next to the source (${bytes(p.save_bytes)})${p.kind === 'image' ? ', for an OCR tool' : ''}`}
           >
             <Button variant="outline" size="sm" disabled={saving} onclick={save}>
               {#if savedPaths.length}<CheckIcon />Saved {saveLabel}{:else}<FileDownIcon />Save {saveLabel}{/if}

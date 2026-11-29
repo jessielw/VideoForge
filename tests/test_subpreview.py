@@ -173,10 +173,57 @@ def test_mkv_text_tracks(tmp_path, suffix):
     mks = tmp_path / "t.mks"
     subprocess.run([MKVMERGE, "-q", "-o", str(mks), str(f)], check=True)
     p = subpreview.read(mks, F.SRT if suffix == ".srt" else F.ASS, 1)
-    assert p.kind == "text" and p.save is None and p.image is None
+    assert p.kind == "text" and p.image is None and p.save_suffixes == (suffix,)
     assert [(c.start_ms, c.end_ms, c.text, c.style) for c in p.cues] == [
         (c.start_ms, c.end_ms, c.text, c.style) for c in subtext.read_file(f)
     ]
+
+
+# A comment (kept in the header), events out of time order (written back in file order), an SSA "Marked=" field
+SAVE_ASS = (
+    ASS.replace(
+        "Dialogue: 0,0:00:03.00", "Comment: 0,0:00:01.50,0:00:02.00,Default,,0,0,0,,a note\nDialogue: 0,0:00:03.00"
+    )
+    + "Dialogue: 0,1:00:03.07,1:00:04.99,Default,,0,0,0,,Café ♪\n"
+)
+SAVE_SSA = (
+    "[Script Info]\nScriptType: v4.00\n\n[V4 Styles]\nFormat: Name, Fontname\nStyle: Default,Arial\n\n[Events]\n"
+    "Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    "Dialogue: Marked=1,0:00:01.00,0:00:02.00,Default,Bob,0000,0000,0000,,Hi\r\n"
+)
+# Events in a Format line's own order
+SAVE_ASS_ORDER = (
+    "[Script Info]\nScriptType: v4.00+\n\n[Events]\n"
+    "Format: Start, End, Layer, Style, Actor, MarginL, MarginR, MarginV, Effect, Text\n"
+    "Dialogue: 0:00:01.00,0:00:02.00,3,Default,Bob,0,0,0,,Hi, there\n"
+)
+SAVE_SRT = SRT + "\n3\n01:02:03,456 --> 01:02:04,999\nCafé ♪\n"
+
+
+@needs_mkvmerge
+@pytest.mark.parametrize(
+    ("suffix", "text", "fmt"),
+    [
+        (".srt", SAVE_SRT, F.SRT),
+        (".ass", SAVE_ASS, F.ASS),
+        (".ssa", SAVE_SSA, F.ASS),
+        (".ass", SAVE_ASS_ORDER, F.ASS),
+    ],
+)
+@pytest.mark.parametrize("sync", [0, 7])  # 7 ms: mkvextract cuts times to its precision, doesn't round
+def test_mkv_text_tracks_save_what_mkvextract_writes(tmp_path, suffix, text, fmt, sync):
+    extract = Path(MKVMERGE).with_name("mkvextract" + Path(MKVMERGE).suffix)
+    if not (shutil.which(str(extract)) or extract.exists()):
+        pytest.skip("needs mkvextract")
+    f = tmp_path / f"t{suffix}"
+    f.write_bytes(text.encode())
+    mks = tmp_path / "t.mks"
+    subprocess.run([MKVMERGE, "-q", "-o", str(mks), "--sync", f"0:{sync}", str(f)], check=True)
+    subprocess.run([str(extract), "tracks", str(mks), f"0:{tmp_path / ('x' + suffix)}", "-q"], check=True)
+    p = subpreview.read(mks, fmt, 1)
+    files = p.save()
+    assert list(files) == [suffix] and p.save_size == len(files[suffix])
+    assert files[suffix] == (tmp_path / ("x" + suffix)).read_bytes()
 
 
 def test_a_file_of_the_wrong_kind_is_refused(tmp_path):
@@ -213,10 +260,14 @@ def test_routes_for_text_vobsub_and_added_files(tmp_path):
         assert saved["written"] and all(Path(p).is_file() for p in saved["paths"])
 
         text = client.get(base, params={"key": "id:1"}).json()
-        assert text["kind"] == "text" and text["save_paths"] == []
+        assert text["kind"] == "text" and not text["saved"]
+        assert [Path(p).name for p in text["save_paths"]] == ["Show.S01E01_track2_[eng].srt"]
         assert [c["text"] for c in text["cues"]] == ["Hello there", "Second\nline"]
         assert client.get(f"{base}/image", params={"key": "id:1", "n": 0}).status_code == 422
-        assert client.post(f"{base}/save", json={"key": "id:1"}).status_code == 422
+        saved = client.post(f"{base}/save", json={"key": "id:1"}).json()
+        assert saved["written"] and Path(saved["paths"][0]).read_bytes().startswith(subtext.BOM + b"1")
+        assert client.get(base, params={"key": "id:1"}).json()["saved"]
+        assert not client.post(f"{base}/save", json={"key": "id:1"}).json()["written"]  # the same file: left as is
 
         added = client.get(base, params={"key": f"ext:{srt.name}"}).json()
         assert [c["text"] for c in added["cues"]] == ["Hello there", "Second\nline"] and added["number"] is None
