@@ -61,6 +61,8 @@ def _inventory(request: Request) -> dict:
         )
     except (PluginError, OSError) as ex:
         result = {"folder": str(s.settings.plugins_dir), "items": [], "failures": [str(ex)]}
+    for item in result["items"]:  # the switch as this run started: the page says "on next start" only for a change
+        item["enabled_at_start"] = item["id"] not in s.plugins_off_at_start
     return result | {"management_enabled": s.settings.can_manage_plugins, "restart": _state(request)["restart"]}
 
 

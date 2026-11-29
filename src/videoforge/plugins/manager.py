@@ -17,6 +17,8 @@ from uuid import uuid4
 import zipfile
 import zlib
 
+from videoforge.plugins import loader
+from videoforge.plugins.builtin import MANIFESTS as BUILTIN_MANIFESTS
 from videoforge.plugins.loader import ENTRY_POINT_GROUP, PluginHost
 from videoforge.plugins.manifest import (
     MANIFEST,
@@ -360,7 +362,18 @@ class PluginManager:
             installed = {}
         for _, manifest in installed.values():
             result[manifest.id] = manifest.effective(base.get(manifest.id, {}), overrides.get(manifest.id, {}))
+        for manifest in self.builtins(installed).values():
+            result[manifest.id] = manifest.effective(base.get(manifest.id, {}), overrides.get(manifest.id, {}))
         return result
+
+    @staticmethod
+    def builtins(installed: dict[str, tuple[Path, Manifest]]) -> dict[str, Manifest]:
+        """The built-in plugins' manifests (their settings), less those a plugin folder takes the id of."""
+        return {
+            pid: manifest
+            for pid, manifest in BUILTIN_MANIFESTS.items()
+            if pid in loader.BUILTIN_PLUGINS and pid.casefold() not in installed
+        }
 
     def inventory(self, host: PluginHost, disabled: list[str], base: dict, overrides: dict) -> dict:
         with self.lock:
@@ -405,6 +418,16 @@ class PluginManager:
                         )
                 if pid in entries:
                     entries[pid]["pending"] = entries[pid].get("pending") or "remove"
+            builtins = self.builtins(installed)
+            for p in (*host.report.loaded, *host.report.disabled):
+                builtin = builtins.get(p.id)
+                if builtin is not None and p.id not in entries and p.source.startswith("built-in "):
+                    entries[p.id] = self._entry(builtin, base, overrides) | {
+                        "source": p.source,
+                        "removable": False,
+                        "revision": "",
+                        "pending": None,
+                    }
             for p in host.report.loaded:
                 entries.setdefault(
                     p.id,
@@ -490,7 +513,11 @@ class PluginManager:
         for root, operation in self.pending():
             if operation["id"] == pid and operation["kind"] == "install" and (root / "new" / MANIFEST).exists():
                 return read_manifest(root / "new" / MANIFEST)
-        found = self.installed().get(pid.casefold())
+        installed = self.installed()
+        found = installed.get(pid.casefold())
         if found and found[1].id == pid:
             return found[1]
-        raise PluginError("No folder plugin with this id")
+        builtin = self.builtins(installed).get(pid)
+        if builtin is not None:
+            return builtin
+        raise PluginError("No folder or built-in plugin with this id")

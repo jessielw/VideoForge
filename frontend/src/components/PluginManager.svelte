@@ -157,7 +157,11 @@
                 {plugin.running
                   ? `Running${plugin.running_version ? ` ${plugin.running_version}` : ''}`
                   : 'Not running'}
-                · {plugin.enabled ? 'Enabled on next start' : 'Disabled on next start'}
+                {#if plugin.enabled !== plugin.enabled_at_start}
+                  · {plugin.enabled ? 'Enabled on next start' : 'Disabled on next start'}
+                {:else if !plugin.enabled}
+                  · Disabled
+                {/if}
                 {#if plugin.pending}
                   · {`${plugin.pending === 'install' ? 'Installed' : plugin.pending === 'replace' ? 'Replaced' : 'Removed'} on next start`}{/if}
               </p>

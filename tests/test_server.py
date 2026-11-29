@@ -1901,6 +1901,30 @@ def test_index_now_goes_first(tmp_path):
         assert order == ["Show.S01E01", "Show.S01E03", "Show.S01E04", "Show.S01E02"]
 
 
+def test_auto_index_goes_top_to_bottom_when_probes_finish_out_of_order(tmp_path):
+    """New jobs indexed once probed: a slow probe at the top doesn't let the jobs below it go first, and they
+    enter the lane at their queue places, not in the order their probes finished."""
+    make_files(tmp_path, "S01E01", "S01E02", "S01E03", "S01E04")
+    gate = threading.Event()
+
+    def probe(spec, app=None):
+        if spec.inputs.source.name == "Show.S01E01.mkv":
+            assert gate.wait(5)
+        return fake_probe(spec, app)
+
+    indexer = FakeIndexer()
+    with make_client(tmp_path, runner=indexer, probe=probe) as client:
+        ids = add(client, tmp_path, auto_index=True, auto_crop=False)
+        for i in ids[1:]:
+            wait_for(client, i, "index-queued")
+        time.sleep(0.3)
+        assert indexer.calls == []  # waiting for S01E01's probe
+        gate.set()
+        indexer.wait(4)
+        order = [Path(c[-1]).name.removesuffix(".mkv.ffindex") for c in indexer.calls]
+        assert order == ["Show.S01E01", "Show.S01E02", "Show.S01E03", "Show.S01E04"]
+
+
 def test_index_lane_waits_for_the_preview(tmp_path):
     """A job opened in the editor while it waits in the lane: the preview loading its clip holds the job's source
     lock, so the lane waits (it can still be stopped) and then finds the index there."""
