@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [0.2.1] - 2026-11-28
 
+### Added
+
+- Built in plugin to pre-index FrameForge indexes for faster runs after -> this must be enabled.
+
 ### Fixed
 
 - New jobs added in a batch are indexed top to bottom in queue order. Before, they were indexed in whatever order their probes finished, and two probes run at once.
