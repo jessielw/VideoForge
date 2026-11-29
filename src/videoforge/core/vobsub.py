@@ -234,12 +234,16 @@ def forced_only(track: VobSubTrack) -> VobSubTrack:
 
 
 def from_matroska(mkv: matroska.MatroskaFile, number: int) -> VobSubTrack:
-    track = mkv.track(number)
     blocks = mkv.blocks(number)
+    return from_blocks(mkv.track(number), blocks, mkv.bytes_read)
+
+
+def from_blocks(track: matroska.MkvTrack, blocks: list[matroska.Block], bytes_read: int = 0) -> VobSubTrack:
+    """An MKV VobSub track from blocks already read (its .idx header is the track's CodecPrivate)."""
     text = track.codec_private.decode("utf-8", "replace")
     packets = [(b.timestamp_ns / 1e6, b.data) for b in blocks]
     durations = [None if b.duration_ns is None else b.duration_ns / 1e6 for b in blocks]
-    return VobSubTrack(IdxHeader.parse(text), text, packets, _spus(packets, durations), mkv.bytes_read, track.language)
+    return VobSubTrack(IdxHeader.parse(text), text, packets, _spus(packets, durations), bytes_read, track.language)
 
 
 _IDX_TIME = re.compile(r"timestamp:\s*(-?)(\d+):(\d+):(\d+):(\d+),\s*filepos:\s*([0-9a-fA-F]+)")

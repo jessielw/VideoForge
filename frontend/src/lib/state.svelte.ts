@@ -2,11 +2,13 @@
 import { toast } from 'svelte-sonner'
 import { api } from './api'
 import { browserNotify, type QueueFinished } from './browserNotify.svelte'
+import { extractTool } from './extract.svelte'
 import { STATUS_LABEL } from './format'
 import type {
   AudioEncodeInfo,
   AudioPresetSettings,
   EncoderSettings,
+  ExtractState,
   FilterPreset,
   JobSummary,
   Preset,
@@ -341,6 +343,9 @@ class AppState {
         }
         break
       }
+      case 'extract':
+        extractTool.apply(event.state as ExtractState)
+        break
       case 'queue.finished':
         browserNotify.queueFinished(event as unknown as QueueFinished)
         break

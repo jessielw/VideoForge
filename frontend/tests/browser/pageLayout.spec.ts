@@ -324,8 +324,9 @@ test('settings keeps one readable column on large windows', async ({ page }, tes
   await page.setViewportSize({ width: 1920, height: 1000 })
   const errors = await layoutFixture(page)
   await page.goto('/#/settings')
+  const sections = page.getByRole('navigation', { name: 'Settings sections' })
   for (const tab of ['Tools', 'Queue & indexing']) {
-    await page.getByRole('button', { name: tab, exact: true }).click()
+    await sections.getByRole('button', { name: tab, exact: true }).click()
     const content = await page.getByRole('group', { name: tab, exact: true }).boundingBox()
     expect(content!.width, tab).toBeLessThanOrEqual(896) // 56rem
   }
@@ -727,7 +728,10 @@ test('New jobs: After adding stays level with its checkboxes, ticked or not', as
 test('Settings › Tools: each tool name lines up with its path box', async ({ page }) => {
   const errors = await layoutFixture(page)
   await page.goto('/#/settings')
-  await page.getByRole('button', { name: 'Tools', exact: true }).click()
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('button', { name: 'Tools', exact: true })
+    .click()
   const path = page.getByRole('textbox', { name: 'ffmpeg path', exact: true })
   // A 14 px name beside a 12 px path: their baselines meet, so their centers differ by a pixel or so.
   expect(await labelGap(page.getByText('ffmpeg', { exact: true }), path)).toBeLessThanOrEqual(3)

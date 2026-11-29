@@ -1168,3 +1168,52 @@ export interface FieldScanView {
   mismatch?: boolean // the stream's field order isn't the content's
   fix?: FieldScanFix | null // null without a verdict
 }
+
+// --- Tools › Batch extract (core/extract.py) ---
+
+export type ExtractKind = 'video' | 'audio' | 'subtitles' | 'attachment' | 'chapters' | 'tags'
+
+export interface ExtractItem {
+  key: string // "track:<id>", "attachment:<id>", "chapters", "tags"
+  kind: ExtractKind
+  id: number
+  number: number // a track's TrackNumber (the output name's "_trackN_")
+  codec: string // codec id; an attachment's MIME type
+  format: string // mkvmerge's codec name ("SubRip/SRT")
+  language: string // ISO 639-2 ("eng")
+  name: string // track name; attachment file name
+  default: boolean
+  forced: boolean
+  size: number | null // an attachment's bytes
+  entries: number // chapters or tags
+  frames: number | null
+  suffix: string // "" when mkvextract can't write the track
+  fast: boolean // a subtitle track read through the index
+  full_read: boolean // mkvextract reads the whole file for it
+}
+
+export interface ExtractSource {
+  path: string
+  items: ExtractItem[]
+  error: string
+}
+
+export type ExtractStatus = 'queued' | 'running' | 'done' | 'failed' | 'canceled'
+
+export interface ExtractFileRun {
+  path: string
+  keys: string[]
+  status: ExtractStatus
+  fraction: number
+  written: string[]
+  kept: string[] // there already, left as they were
+  fell_back: string[] // fast reads that failed: mkvextract wrote them
+  full_read: boolean
+  error: string
+}
+
+export interface ExtractState {
+  running: boolean
+  folder: string | null
+  files: ExtractFileRun[]
+}

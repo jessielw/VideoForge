@@ -17,6 +17,8 @@ import type {
   EncoderName,
   EncoderSettings,
   EncoderBundle,
+  ExtractSource,
+  ExtractState,
   FilterPreset,
   NamePolicy,
   NameTokens,
@@ -381,4 +383,18 @@ export const api = {
     post<Crop & { origin: string }>(`/api/jobs/${id}/video/autocrop?samples=${samples}`),
   script: (id: string) => get<ScriptParts>(`/api/jobs/${id}/video/script`),
   checkScript: (id: string) => get<ScriptCheck>(`/api/jobs/${id}/video/check`),
+
+  // Tools › Batch extract: what each MKV holds (a folder: its MKVs), then one batch at a time beside the queue
+  extractIdentify: (paths: string[]) =>
+    post<{ files: ExtractSource[]; left: { path: string; reason: string }[] }>('/api/tools/extract/identify', {
+      paths,
+    }),
+  extractState: () => get<ExtractState>('/api/tools/extract'),
+  extractRun: (body: {
+    files: { path: string; keys: string[] }[]
+    folder: string | null
+    chapters: 'xml' | 'ogm'
+    overwrite: boolean
+  }) => post<ExtractState>('/api/tools/extract/run', body),
+  extractCancel: () => post<ExtractState>('/api/tools/extract/cancel'),
 }

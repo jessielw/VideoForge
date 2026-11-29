@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- A **Tools** page for utilities that work on files without a job or the queue. Its first tool, **Batch extract**, does gMKVExtract's job for many MKVs at once. Add files or folders, tick tracks, attachments, chapters and tags by hand, per file, or with a filter (type, language, format, name: every Japanese ASS track in a season in one click), and extract them next to each source or into one folder. Subtitle tracks that the file's index covers are read through it, byte for byte what mkvextract writes. A season of 25 remuxes on a network share gave up two PGS tracks and its chapters per episode in 40 seconds, where mkvextract reads the whole file for each one (73 seconds per track). Audio, video and subtitle tracks without index entries go through one mkvextract call per file, which reads the file once for all of them. A fast read that fails falls back to mkvextract. Files already there are kept unless **Replace files already there** is ticked, and a canceled or failed file leaves no partial files.
+
+### Fixed
+
+- The subtitle preview and **Save .ass** dropped ASS lines that start at the same time as another line (signs often do): only the first of them was read. They are all read now, and the saved file matches mkvextract's.
+
 ## [0.2.2] - 2026-11-29
 
 ### Added

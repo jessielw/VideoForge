@@ -32,6 +32,7 @@ from videoforge.plugins.manager import PluginManager
 from videoforge.server import managed_presets
 from videoforge.server.boundary import BrowserBoundary
 from videoforge.server.events import EventHub
+from videoforge.server.extract_runner import ExtractRunner
 from videoforge.server.queue import JobQueue, Services
 from videoforge.server.routes import (
     config,
@@ -44,6 +45,7 @@ from videoforge.server.routes import (
     queue,
     subs,
     system,
+    tools,
     video,
 )
 from videoforge.server.settings import X265_AVX512, SavedSettings, ServerSettings
@@ -127,6 +129,7 @@ def create_app(
         logger.info("Profile %s: %d %s preset(s) set to what the plugin ships", profile_id, n, plugin)
     plugin_report = load_plugins(settings.plugins_dir, saved.disabled_plugins)
     plugin_settings = plugin_manager.effective_settings(base.plugins, saved.plugin_settings)
+    extract_runner = ExtractRunner(events)
     plugins = PluginHost(
         plugin_report, bus, data_dir=settings.plugin_data_dir, settings=plugin_settings, job_log=job_queue.job_log
     )
@@ -143,6 +146,7 @@ def create_app(
             yield
         finally:
             logger.info("Shutting down")
+            extract_runner.close()
             job_queue.shutdown()
             notifier.close()
             actions.close()
@@ -166,6 +170,7 @@ def create_app(
     app.state.store = store
     app.state.events = events
     app.state.queue = job_queue
+    app.state.extract = extract_runner
     app.state.notifier = notifier
     app.state.actions = actions
     app.state.plugins = plugins
@@ -189,6 +194,7 @@ def create_app(
         preset_packs,
         plugin_routes,
         profiles,
+        tools,
     ):
         app.include_router(module.router)
     _mount_frontend(app, settings)
