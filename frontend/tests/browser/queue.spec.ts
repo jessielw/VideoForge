@@ -1035,6 +1035,37 @@ test("the toolbar's first row stays put when a job starts or indexing runs, so C
   expect(fixture.errors).toEqual([])
 })
 
+test('the priority button sits beside Pause like it, and names the priority set on the toolbar', async ({ page }) => {
+  const fixture = await queueFixture(page, 3, ['ready'])
+  const running = {
+    type: 'queue',
+    running: true,
+    current: 'job-0',
+    stop_after_current: false,
+    paused: false,
+    priority: null,
+    queued: 1,
+    indexing: null,
+    sampling: null,
+    index_queued: 0,
+    index_held: 0,
+  }
+  fixture.send(running)
+  const pause = page.getByRole('button', { name: 'Pause', exact: true })
+  const priority = page.getByRole('button', { name: 'Process priority: as in Settings', exact: true })
+  await expect(priority).toHaveText('Priority')
+  const [p, q] = [(await pause.boundingBox())!, (await priority.boundingBox())!]
+  expect([q.y, q.height]).toEqual([p.y, p.height])
+  expect(await priority.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe(
+    await pause.evaluate((el) => getComputedStyle(el).borderTopWidth),
+  )
+  fixture.send({ ...running, priority: 'below_normal' })
+  await expect(page.getByRole('button', { name: 'Process priority: Below normal', exact: true })).toHaveText(
+    'Below normal',
+  )
+  expect(fixture.errors).toEqual([])
+})
+
 test('a paused queue has one primary button, and a pressed Pause after pass 1 is not primary', async ({ page }) => {
   const fixture = await queueFixture(page, 3, ['ready'])
   const primary = page.locator('button.bg-primary')

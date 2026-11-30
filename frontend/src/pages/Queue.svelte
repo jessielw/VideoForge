@@ -1174,7 +1174,14 @@
                 >
                   <DropdownMenu.Trigger disabled={!working}>
                     {#snippet child({ props })}
-                      <Button {...props} variant="ghost" size="icon" aria-label="Process priority"><GaugeIcon /></Button
+                      <!-- Outlined and named like Pause beside it; it says the priority set here, if any. -->
+                      <Button
+                        {...props}
+                        variant="outline"
+                        aria-label={`Process priority: ${app.queue.priority ? PRIORITY_LABEL[app.queue.priority] : 'as in Settings'}`}
+                        ><GaugeIcon /><span class="max-sm:hidden"
+                          >{app.queue.priority ? PRIORITY_LABEL[app.queue.priority] : 'Priority'}</span
+                        ><ChevronDownIcon class="text-muted-foreground max-sm:hidden" /></Button
                       >
                     {/snippet}
                   </DropdownMenu.Trigger>
