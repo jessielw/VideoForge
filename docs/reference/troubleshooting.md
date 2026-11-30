@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with the failed job's **Log** tab. For a problem before jobs run, inspect the application log in the [data folder](../configuration/storage.md). Check **Settings** for missing or invalid tools.
+Start with the failed job's **Log** tab. For a problem before jobs run, open **Log → App**: it shows this session's application log, with the file's path to copy. The older sessions' files are in the [data folder](../configuration/storage.md). Check **Settings** for missing or invalid tools.
 
 ## A tool is missing
 

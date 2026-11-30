@@ -112,6 +112,6 @@ A job with errors or warnings shows how many in its header and its queue row, su
 
 A done (or invalid) job's header says what its last run made: the output's size, that as a share of the source, its overall bitrate, how long the run took and how many steps it reused. It's taken as the run ends, so it stays after an action moves the file or the work folder is deleted.
 
-Use the job's **Log** tab for one job, or the **Log** page for all jobs. For persistent paths and cleanup, see [Storage and backups](../configuration/storage.md).
+Use the job's **Log** tab for one job, or the **Log** page for all jobs. The Log page's **App** tab shows the server's own log for this session (startup, settings, jobs started and finished, errors) with the path of its file, so you can read it without going to the server's data folder. It reloads every few seconds while **Follow** is ticked. For persistent paths and cleanup, see [Storage and backups](../configuration/storage.md).
 
 Opening the Log tab during a run restores its history and live steps. Reconnecting refreshes job details and log snapshots. Initial connection failures retry automatically; **Retry now** retries immediately, including the required catalogs.

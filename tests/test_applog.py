@@ -101,3 +101,41 @@ def test_an_uncaught_exception_reaches_the_log_and_a_clean_exit_leaves_no_crash_
     finally:
         applog.shutdown()
         sys.excepthook, threading.excepthook = hooks
+
+
+def test_tail_gives_the_sessions_last_lines(tmp_path: Path):
+    path = applog.setup(tmp_path, console=False)
+    assert applog.current() == path
+    log = logging.getLogger("videoforge.x")
+    for n in range(5000):
+        log.info("line %d", n)
+    applog.shutdown()  # flushes the listener
+    lines = applog.tail(3)
+    assert [line.rsplit(": ", 1)[1] for line in lines] == ["line 4997", "line 4998", "line 4999"]
+    assert len(applog.tail(100_000)) == 5002  # the version and log file lines, then the 5000
+    assert applog.tail(0) == []
+
+
+def test_tail_reaches_into_the_part_before_a_rollover(tmp_path: Path):
+    path = applog.setup(tmp_path, console=False)
+    assert path is not None
+    applog.shutdown()
+    path.with_name(path.name + ".1").write_text("old 1\nold 2\n", encoding="utf-8")
+    path.write_text("new 1\n", encoding="utf-8")
+    assert applog.tail(2) == ["old 2", "new 1"]
+    assert applog.tail(5) == ["old 1", "old 2", "new 1"]
+
+
+def test_the_app_log_route_reports_the_file_and_folder(tmp_path: Path):
+    from types import SimpleNamespace
+
+    from videoforge.server.routes.system import app_log
+
+    path = applog.setup(tmp_path, console=False)
+    assert path is not None
+    logging.getLogger("videoforge.x").warning("for the page")
+    applog.shutdown()
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=SimpleNamespace(data_dir=tmp_path))))
+    got = app_log(request, tail=1)  # type: ignore[arg-type]
+    assert got["path"] == str(path) and got["folder"] == str(tmp_path / "logs")
+    assert len(got["lines"]) == 1 and "WARNING videoforge.x: for the page" in got["lines"][0]

@@ -146,6 +146,9 @@ export type SpecChanges = Partial<
 
 export const api = {
   health: () => get<{ ok: boolean; version: string }>('/api/health'),
+  // this server session's app log: its last lines, its file (null: none could be made) and the logs folder
+  appLog: (tail?: number) =>
+    get<{ path: string | null; folder: string; lines: string[] }>(`/api/app-log${tail ? `?tail=${tail}` : ''}`),
   ruleSets: () => get<RuleSet[]>('/api/rule-sets'),
   presets: () => get<Presets>('/api/presets'),
   exportAudio: (bundle: AudioBundle) => post<AudioBundle>('/api/presets/audio/export', bundle),

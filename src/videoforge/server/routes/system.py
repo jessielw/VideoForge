@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Request, WebSocket, WebSocketDisconnect
 
-from videoforge import version
+from videoforge import applog, version
 from videoforge.core import naming
 from videoforge.core.execute.mux import MUXERS
 from videoforge.core.plan_io import to_json
@@ -25,6 +25,22 @@ router = APIRouter(prefix="/api")
 @router.get("/health")
 def health() -> dict[str, Any]:
     return {"ok": True, "version": version()}
+
+
+APP_LOG_LINES = 2000
+APP_LOG_MAX = 20000
+
+
+@router.get("/app-log")
+def app_log(request: Request, tail: int = APP_LOG_LINES) -> dict[str, Any]:
+    """This session's app log: its last lines, its file and the folder the sessions' files are kept in."""
+    path = applog.current()
+    folder = path.parent if path else request.app.state.settings.data_dir / "logs"
+    return {
+        "path": str(path) if path else None,
+        "folder": str(folder),
+        "lines": applog.tail(max(1, min(tail, APP_LOG_MAX))),
+    }
 
 
 # --- folder browser -------------------------------------------------------------------
