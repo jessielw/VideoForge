@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Ticking a group's box (or a job's, or **Queue (N)**) gave no sign it was working while the jobs were checked for earlier files, which takes a few seconds for a season, so it looked like a missed click and got clicked again. The boxes being queued or unqueued now show a spinner until it's done, and further clicks on them, or **Queue (N)** / **Unqueue (N)** for them, do nothing meanwhile.
 - The subtitle preview and **Save .ass** dropped ASS lines that start at the same time as another line (signs often do): only the first of them was read. They are all read now, and the saved file matches mkvextract's.
 
 ## [0.2.2] - 2026-11-29

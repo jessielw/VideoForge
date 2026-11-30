@@ -48,7 +48,7 @@ Between 1130 and 1439 CSS pixels, opening one job collapses the menu to icons an
 
 ## Queue jobs
 
-A job runs only once it's queued. Queue it when its settings are final: tick its box in the queue list, in the column under **Queued**, or **Queue** at the top of its editor (they're the same switch), or select several jobs and use **Queue (N)** on the toolbar. A queued job is locked: its settings are read-only and its preview doesn't change, so what the queue will encode is what you see. Its row shows a lock before **Queued**. Untick it (or **Unqueue (N)**) to edit it again; the queue leaves it out until it's queued again.
+A job runs only once it's queued. Queue it when its settings are final: tick its box in the queue list, in the column under **Queued**, or **Queue** at the top of its editor (they're the same switch), or select several jobs and use **Queue (N)** on the toolbar. A queued job is locked: its settings are read-only and its preview doesn't change, so what the queue will encode is what you see. Its row shows a lock before **Queued**. Untick it (or **Unqueue (N)**) to edit it again; the queue leaves it out until it's queued again. Queueing a whole season can take a few seconds while VideoForge checks each job for finished files from an earlier run: until it's done, the boxes it's working on show a spinner and ignore more clicks.
 
 A job queued while the queue runs is picked up in its turn, in queue order. Queueing a completed, failed or canceled job runs it again; unticking it before it runs keeps its last result. A job can't be queued while it's being probed, indexed or crop-detected, or while it's blocked.
 

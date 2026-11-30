@@ -2068,6 +2068,37 @@ test('a row with nothing left to say after its group is one line', async ({ page
   expect(fixture.errors).toEqual([])
 })
 
+test("a group's box shows a spinner while its jobs are queued, and more clicks don't queue them again", async ({
+  page,
+}) => {
+  const fixture = await queueFixture(page, 4, ['ready'])
+  for (const j of fixture.jobs) [j.group, j.group_name] = ['g1', 'Show S01']
+  fixture.refresh()
+  // A slow answer, as a season's check for earlier files can be.
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/api/queue/reuse', async (route) => {
+    await answered
+    await route.fulfill({ json: { jobs: [] } })
+  })
+  const list = page.getByRole('region', { name: 'Queue list', exact: true })
+  const box = list.getByRole('checkbox', { name: 'Queued: every job in Show S01' })
+  const at = (await box.boundingBox())!
+  await box.click()
+  await expect(list.getByRole('status', { name: 'Queueing… Show S01' })).toBeVisible()
+  await expect(list.getByRole('status', { name: 'Queueing… Episode 00001' })).toBeVisible()
+  await expect(box).toHaveCount(0)
+  for (let n = 0; n < 3; n++) await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
+  await list.locator('[data-job="job-2"]').click()
+  await expect(page.getByRole('button', { name: 'Queue (1)' })).toBeDisabled()
+  answer()
+  await expect(box).toBeVisible()
+  await expect(list.getByRole('status', { name: /^Queueing…/ })).toHaveCount(0)
+  const enqueues = fixture.calls.filter((c) => c.path === '/api/queue/enqueue')
+  expect(enqueues.map((c) => c.body.ids)).toEqual([['job-0', 'job-1', 'job-2', 'job-3']])
+  expect(fixture.errors).toEqual([])
+})
+
 test('a group named for its count does not repeat the count in its header', async ({ page }) => {
   const fixture = await queueFixture(page, 6, ['ready'])
   for (const j of fixture.jobs) [j.group, j.group_name] = ['g1', '6 jobs']
