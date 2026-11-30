@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Updated dee_shim to 0.6.0 in the Windows tools bundle and Docker image.
 - The process priority control beside **Pause** is an outlined button like Pause, and it names the priority set there (**Below normal**, **High**…) or reads **Priority** when the Settings' priorities apply. Before, it was a bare gauge icon that didn't say what it was set to.
 
 ### Fixed
