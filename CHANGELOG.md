@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A track the rule set leaves out but you tick by hand showed **Copy** and the source's title in the track editor, while the job encoded it as the rule set does (a dub's TrueHD 5.1 read "Copy, TrueHD 5.1" and became AC-3 5.1 titled "AC-3 5.1"). Its row now shows that encode and title from the moment it's ticked, and choosing **Copy** on it is saved; before, it matched the shown default and was dropped, so the track was encoded anyway.
+- A rule set's notes (info issues, such as a reminder to burn an English subtitle into a subbed release) were never shown. Each now shows at the top of the tab it's about, and under **Notes** on the Issues tab.
+- A subtitle marked to burn in with nothing in it (a short sample's forced track) failed the run at the script with SubText's "failed to determine the dimensions of the selected stream". The job warns when the source counts no subtitles in the track (`subs.burn_empty`), and the run stops right after the extract with what to do.
+
 ## [0.2.3] - 2026-12-1
 
 ### Added

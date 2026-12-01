@@ -17,6 +17,7 @@ import hashlib
 from pathlib import Path
 
 from videoforge.core.config import mkv_ui
+from videoforge.core.execute.process import ToolError
 from videoforge.core.models import Issue, Overrides, Severity, SubFormat, SubTrack, VideoInfo, track_key
 
 # What SubText reads, and the extension mkvextract's file takes (VobSub: it writes the .idx and its .sub).
@@ -35,11 +36,17 @@ def picked(tracks: Iterable[SubTrack], overrides: Overrides) -> list[SubTrack]:
 
 
 def issues(marked: list[SubTrack]) -> list[Issue]:
-    """A format SubText can't draw blocks; more than one marked warns (only the first is burned)."""
+    """A format SubText can't draw blocks; more than one marked warns (only the first is burned), and so does one
+    the source counts no subtitles in (a short sample's forced track: a count can be stale, so it doesn't block,
+    and the run stops on an empty extract, empty())."""
     found = []
     if marked and marked[0].format not in EXTENSIONS:
         found.append(
             Issue(Severity.BLOCK, "subs.burn_format", f"{label(marked[0])}: {marked[0].format} can't be burned in")
+        )
+    if marked and marked[0].element_count == 0:
+        found.append(
+            Issue(Severity.WARN, "subs.burn_empty", f"{label(marked[0])} has no subtitles in it: nothing to burn in")
         )
     if len(marked) > 1:
         rest = ", ".join(label(t) for t in marked[1:])
@@ -105,6 +112,17 @@ def external_stamp(track: SubTrack) -> str:
         except OSError:
             stamps.append((str(path), None, None))
     return f"# Subtitle inputs: {stamps!r}"
+
+
+def empty(track: SubTrack, work: Path) -> None:
+    """Stops the run on a subtitle to burn with nothing in it, before the script opens it (SubText's ImageFile only
+    says it "failed to determine the dimensions" of an empty .sup)."""
+    path = file(track, work)
+    if path.is_file() and path.stat().st_size == 0:
+        raise ToolError(
+            f"{label(track)} has no subtitles in it, so there is nothing to burn in: "
+            "untick Burn in, or burn another subtitle"
+        )
 
 
 def present(track: SubTrack | None, work: Path) -> bool:

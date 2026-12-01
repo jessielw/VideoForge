@@ -334,6 +334,7 @@ def index_steps(
                 outputs=burn_in.dependencies(burn, work),
                 inputs=(mkv,),
                 weight=0.5,
+                finalize=partial(burn_in.empty, burn, work),
             )
         )
 

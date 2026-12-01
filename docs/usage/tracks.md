@@ -14,7 +14,7 @@ The built-in **manual** rule set starts with source tracks in source order, copi
 
 The available controls also depend on the selected rule set. A rule set can impose its own track rules instead of offering the full manual editor.
 
-A rule set with its own rules can also offer the full editor. Its rules then pick, order, title and encode the tracks first, and the editor starts from that. A change you make wins over the rules. Setting a value back to what the rules chose removes your change. Ticking a track the rules left out keeps it. The order follows the rules until you move a track. The rule set's checks still block an output its rules don't allow.
+A rule set with its own rules can also offer the full editor. Its rules then pick, order, title and encode the tracks first, and the editor starts from that. A change you make wins over the rules. Setting a value back to what the rules chose removes your change. Ticking a track the rules left out keeps it, and its row shows what the rules make of it then (its encode and title), so **Copy** there is a change you make, saved like any other. The order follows the rules until you move a track. The rule set's checks still block an output its rules don't allow.
 
 ### Name subtitles
 

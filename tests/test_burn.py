@@ -9,6 +9,7 @@ from conftest import source, sub
 import pytest
 
 from videoforge.core.config import AppConfig, Tools, mkv_ui
+from videoforge.core.execute.process import ToolError
 from videoforge.core.job import JobSpec
 from videoforge.core.jobs import ProbedInputs, plan_job
 from videoforge.core.models import (
@@ -66,6 +67,32 @@ def test_the_burned_track_leaves_the_mux():
 def test_a_format_subtext_cant_draw_blocks():
     plan = plan_job(ManualRuleSet(), probed(sub(F.TX3G, "en")), overrides=Overrides(tracks={"id:10": BURN}))
     assert [(i.severity, i.code) for i in subs_issues(plan)] == [(Severity.BLOCK, "subs.burn_format")]
+
+
+def test_a_subtitle_with_nothing_in_it_warns_and_stops_the_run_after_its_extract(tmp_path):
+    """A short sample's PGS tracks can be empty: the plan warns when the source counts none (a count can be stale,
+    so it doesn't block), and the run stops at the extract with what to do, not SubText's "failed to determine
+    the dimensions"."""
+    empty, unknown = sub(F.PGS, "en", index=0, elements=0), sub(F.PGS, "en", index=1)
+    plan = plan_job(ManualRuleSet(), probed(empty, unknown), overrides=Overrides(tracks={"id:10": BURN}))
+    assert [(i.severity, i.code) for i in subs_issues(plan)] == [(Severity.WARN, "subs.burn_empty")]
+    plan = plan_job(ManualRuleSet(), probed(empty, unknown), overrides=Overrides(tracks={"id:11": BURN}))
+    assert not subs_issues(plan)  # not counted: no warning
+
+    job = JobSpec(inputs=JobInputs(tmp_path / "Movie.mkv"), rule_set="manual")
+    names = ("mkvmerge", "deezy", "dee", "truehdd", "qaac", "ffmpeg", "mkvextract", "vspipe")
+    extract = next(
+        s
+        for s in index_steps(job, AppConfig(tools=Tools(**{n: n for n in names})), None, empty)
+        if s.id == "burn.extract"
+    )
+    out = burn.file(empty, job.work_dir)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(b"")
+    with pytest.raises(ToolError, match="Subtitle #10 has no subtitles in it.*untick Burn in"):
+        extract.finalize()
+    out.write_bytes(b"PG")
+    extract.finalize()  # one with something in it goes on
 
 
 def test_text_is_drawn_after_the_crop_and_an_image_before_it():

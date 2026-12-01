@@ -35,6 +35,7 @@ from videoforge.core.models import (
     TemplateAudio,
     TemplateChoice,
     TemplateSubs,
+    TrackOverride,
     VideoInfo,
     track_key,
 )
@@ -383,25 +384,40 @@ def plan_spec(spec: JobSpec, probed: ProbedInputs, rule_set: RuleSet, tools: Too
 
 def track_defaults(spec: JobSpec, probed: ProbedInputs, rule_set: RuleSet) -> dict[str, dict[str, Any]]:
     """What the rule set makes of each planned track with no hand edits, by track key: the track editor's
-    starting values, which it saves no override for. A track missing here is one the rule set leaves out."""
+    starting values, which it saves no override for. A track the rule set leaves out is kept False, with what the
+    rule set makes of it once it's kept by hand (its encode and title), so the editor shows that from the moment
+    it's ticked; a track missing here is one even a hand keep leaves out."""
     o = spec.overrides
-    plan = plan_job(
-        rule_set,
-        replan(spec, probed),
-        o.original_language,
-        Overrides(original_language=o.original_language, copies=list(o.copies)),
-    )
+    probed = replan(spec, probed)
+    base = Overrides(original_language=o.original_language, copies=list(o.copies))
+    plan = plan_job(rule_set, probed, o.original_language, base)
     out: dict[str, dict[str, Any]] = {}
-    for a in plan.audio:
-        out[track_key(a.source)] = {
-            "kept": True,
-            "title": a.title,
-            "language": a.language,
-            "action": a.action.value,
-            "layout": str(a.out_layout),
-            "bitrate_kbps": a.bitrate_kbps,
-            "default": a.default,
-        }
-    for s in plan.subs:
-        out[track_key(s.source)] = {"kept": True, "title": s.title, "language": s.language, "default": s.default}
+
+    def record(p: Plan, kept: bool) -> None:
+        for a in p.audio:
+            if (key := track_key(a.source)) not in out:
+                out[key] = {
+                    "kept": kept,
+                    "title": a.title,
+                    "language": a.language,
+                    "action": a.action.value,
+                    "layout": str(a.out_layout),
+                    "bitrate_kbps": a.bitrate_kbps,
+                } | ({"default": a.default} if kept else {})
+        for s in p.subs:
+            if (key := track_key(s.source)) not in out:
+                out[key] = {"kept": kept, "title": s.title, "language": s.language} | (
+                    {"default": s.default} if kept else {}
+                )
+
+    record(plan, True)
+    src = probed.source
+    left_out = [
+        k
+        for t in [*src.audio, *probed.external_audio, *src.subs, *probed.external_subs]
+        if (k := track_key(t)) not in out
+    ]
+    if left_out:
+        kept = replace(base, tracks={k: TrackOverride(exclude=False) for k in left_out})
+        record(plan_job(rule_set, probed, o.original_language, kept), False)
     return out
