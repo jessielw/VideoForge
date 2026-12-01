@@ -9,10 +9,12 @@
   import BookmarkIcon from '@lucide/svelte/icons/bookmark'
   import CaptionsIcon from '@lucide/svelte/icons/captions'
   import CheckIcon from '@lucide/svelte/icons/check'
+  import FileVideoIcon from '@lucide/svelte/icons/file-video-camera'
   import FilmIcon from '@lucide/svelte/icons/film'
   import FolderOpenIcon from '@lucide/svelte/icons/folder-open'
   import HourglassIcon from '@lucide/svelte/icons/hourglass'
   import LoaderIcon from '@lucide/svelte/icons/loader-circle'
+  import PackageOpenIcon from '@lucide/svelte/icons/package-open'
   import PaperclipIcon from '@lucide/svelte/icons/paperclip'
   import TagIcon from '@lucide/svelte/icons/tag'
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert'
@@ -121,7 +123,7 @@
       {@const s = fileState(f)}
       {@const r = x.runOf(f.path)}
       <section class="border-b last:border-b-0" aria-label={basename(f.path)}>
-        <div class="sticky top-0 z-10 flex items-center gap-2 border-b bg-muted px-3 py-1.5">
+        <div class="sticky top-0 z-10 flex items-center gap-2.5 border-b bg-muted/80 px-3 py-2 backdrop-blur">
           <Checkbox
             checked={s.all}
             indeterminate={s.some}
@@ -129,16 +131,17 @@
             aria-label="Everything in {basename(f.path)}"
             onCheckedChange={(on) => x.setFile(f.path, on === true)}
           />
+          <FileVideoIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <Tip class="min-w-0 flex-1" text={f.path}>
-            <span class="truncate text-sm font-medium">{basename(f.path)}</span>
+            <span class="block truncate text-sm font-medium">{basename(f.path)}</span>
           </Tip>
-          {#if s.on}<span class="shrink-0 text-xs text-muted-foreground tabular-nums">{s.on} of {s.count}</span>{/if}
+          {#if s.on}<Badge variant="secondary" class="shrink-0 tabular-nums">{s.on} of {s.count}</Badge>{/if}
           {#if r?.status === 'queued'}
             <span class="shrink-0 text-xs text-muted-foreground">Waiting</span>
           {:else if r?.status === 'running'}
             <div class="flex shrink-0 items-center gap-2 text-xs text-info tabular-nums">
-              <div class="h-1.5 w-24 overflow-hidden rounded bg-background">
-                <div class="h-full bg-info" style="width: {r.fraction * 100}%"></div>
+              <div class="h-1.5 w-24 overflow-hidden rounded-full bg-background">
+                <div class="h-full rounded-full bg-info transition-[width]" style="width: {r.fraction * 100}%"></div>
               </div>
               {percent(r.fraction)}
             </div>
@@ -179,7 +182,7 @@
             {@const ok = extractable(i)}
             <li>
               <label
-                class="flex items-center gap-3 px-3 py-1 text-sm {ok
+                class="flex items-center gap-3 py-1.5 pr-3 pl-9 text-sm {ok
                   ? 'cursor-pointer hover:bg-muted/40'
                   : 'text-muted-foreground'}"
               >
@@ -220,6 +223,7 @@
       </section>
     {:else}
       <div class="flex h-full min-h-40 flex-col items-center justify-center gap-2 p-6 text-center">
+        <PackageOpenIcon class="mb-1 size-8 text-muted-foreground/60" aria-hidden="true" />
         <p class="text-sm font-medium">No files yet</p>
         <p class="max-w-md text-sm text-muted-foreground">
           Add MKVs with <b>Add files…</b>, or paste their paths here. Then tick what to write out, by hand or with the
@@ -255,6 +259,7 @@
         <option value="ogm">OGM text</option>
       </NativeSelect>
     </label>
+    <span class="h-5 w-px bg-border max-sm:hidden" aria-hidden="true"></span>
     <label class="flex items-center gap-2">
       <Checkbox bind:checked={x.overwrite} />
       Replace files already there
@@ -263,8 +268,8 @@
     <div class="ml-auto flex items-center gap-3">
       {#if x.run.running}
         <div class="flex items-center gap-2 text-xs text-info tabular-nums">
-          <div class="h-1.5 w-40 overflow-hidden rounded bg-muted">
-            <div class="h-full bg-info" style="width: {x.progress * 100}%"></div>
+          <div class="h-1.5 w-40 overflow-hidden rounded-full bg-muted">
+            <div class="h-full rounded-full bg-info transition-[width]" style="width: {x.progress * 100}%"></div>
           </div>
           {percent(x.progress)}
         </div>

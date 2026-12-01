@@ -5,12 +5,15 @@
   // Changes are staged first and shown on each track, so nothing touches a file before Write.
   import AudioLinesIcon from '@lucide/svelte/icons/audio-lines'
   import CaptionsIcon from '@lucide/svelte/icons/captions'
+  import FilePenLineIcon from '@lucide/svelte/icons/file-pen-line'
+  import FileVideoIcon from '@lucide/svelte/icons/file-video-camera'
   import FilmIcon from '@lucide/svelte/icons/film'
   import FolderOpenIcon from '@lucide/svelte/icons/folder-open'
   import LoaderIcon from '@lucide/svelte/icons/loader-circle'
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert'
   import Undo2Icon from '@lucide/svelte/icons/undo-2'
   import XIcon from '@lucide/svelte/icons/x'
+  import { Badge } from '$lib/components/ui/badge'
   import { Button } from '$lib/components/ui/button'
   import { Checkbox } from '$lib/components/ui/checkbox'
   import { Input } from '$lib/components/ui/input'
@@ -101,7 +104,9 @@
       {@const title = h.title(f)}
       {@const titleChanged = f.path in h.titles}
       <section class="border-b last:border-b-0" aria-label={basename(f.path)}>
-        <div class="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted px-3 py-1.5">
+        <div
+          class="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/80 px-3 py-2 backdrop-blur"
+        >
           <Checkbox
             checked={s.all}
             indeterminate={s.some}
@@ -109,9 +114,11 @@
             aria-label="Every track of {basename(f.path)}"
             onCheckedChange={(on) => h.setFile(f.path, on === true)}
           />
+          <FileVideoIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <Tip class="min-w-0 flex-1" text={f.path}>
-            <span class="truncate text-sm font-medium">{basename(f.path)}</span>
+            <span class="block truncate text-sm font-medium">{basename(f.path)}</span>
           </Tip>
+          {#if s.on}<Badge variant="secondary" class="shrink-0 tabular-nums">{s.on} of {f.tracks.length}</Badge>{/if}
           <label class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             Title
             <Tip text={titleChanged ? `Was: ${f.title || '(none)'}` : undefined}>
@@ -158,7 +165,7 @@
             {@const e = h.effective(f.path, t)}
             {@const c = h.change(f.path, t.number)}
             <li>
-              <label class="flex cursor-pointer items-center gap-3 px-3 py-1 text-sm hover:bg-muted/40">
+              <label class="flex cursor-pointer items-center gap-3 py-1.5 pr-3 pl-9 text-sm hover:bg-muted/40">
                 <Checkbox
                   checked={h.isPicked(f.path, t.number)}
                   onCheckedChange={(on) => h.toggle(f.path, t.number, on === true)}
@@ -201,6 +208,7 @@
       </section>
     {:else}
       <div class="flex h-full min-h-40 flex-col items-center justify-center gap-2 p-6 text-center">
+        <FilePenLineIcon class="mb-1 size-8 text-muted-foreground/60" aria-hidden="true" />
         <p class="text-sm font-medium">No files yet</p>
         <p class="max-w-md text-sm text-muted-foreground">
           Add MKVs with <b>Add files…</b>, or paste their paths here. Tick tracks, set their names, languages and flags
@@ -217,7 +225,9 @@
       aria-label="Change ticked tracks"
     >
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span class="font-medium">Ticked tracks</span>
+        <span class="flex items-center gap-2 font-medium"
+          >Ticked tracks<Badge variant="secondary" class="tabular-nums">{ticked}</Badge></span
+        >
         <label class="flex items-center gap-2">
           <span class="text-muted-foreground">Name</span>
           <NativeSelect size="sm" bind:value={h.form.name} aria-label="Name">
@@ -308,8 +318,11 @@
     <div class="ml-auto flex items-center gap-3">
       {#if h.writing}
         <div class="flex items-center gap-2 text-xs text-info tabular-nums">
-          <div class="h-1.5 w-40 overflow-hidden rounded bg-muted">
-            <div class="h-full bg-info" style="width: {(h.writing.done / h.writing.total) * 100}%"></div>
+          <div class="h-1.5 w-40 overflow-hidden rounded-full bg-muted">
+            <div
+              class="h-full rounded-full bg-info transition-[width]"
+              style="width: {(h.writing.done / h.writing.total) * 100}%"
+            ></div>
           </div>
           {percent(h.writing.done / h.writing.total)}
         </div>
