@@ -29,7 +29,7 @@ from videoforge.core.execute.mux import MuxSettings
 from videoforge.core.execute.process import Cancelled, ToolError
 from videoforge.core.job import JobResult, JobSpec, JobStatus, StepRecord, StepRun, StepStatus, planned_encode
 from videoforge.core.jobs import ProbedInputs, external_tracks
-from videoforge.core.models import AudioCodec as C, SubFormat as F, VideoInfo
+from videoforge.core.models import AudioAction, AudioCodec as C, SubFormat as F, VideoInfo, track_key
 from videoforge.core.pipeline.steps import Step, StepProgress
 from videoforge.core.plan_io import to_json
 from videoforge.core.template import Template
@@ -1710,6 +1710,44 @@ def test_tracks_carry_the_rule_sets_own_choice(tmp_path):
             "bitrate_kbps": None,
             "default": True,  # the first audio track when the source has none
         }
+
+
+def test_a_track_kept_by_hand_shows_the_rule_sets_encode(tmp_path, monkeypatch):
+    """A track the rule set leaves out is auto kept False, but with what the rule set makes of it once it's kept
+    by hand: the editor shows that encode and title from the moment it's ticked, not a copy under the source's
+    title, and choosing Copy then saves an override."""
+    plan = ManualRuleSet.plan
+
+    def picky(self, probed, original_language=None, overrides=None):
+        out = plan(self, probed, original_language, overrides)
+        hand = overrides.tracks if overrides else {}
+        out.audio = [
+            replace(a, action=AudioAction.AC3, title="AC-3 5.1") if a.source.language == "en" else a
+            for a in out.audio
+            if a.source.language == "ja" or (k := hand.get(track_key(a.source))) is not None and k.exclude is False
+        ]
+        return out
+
+    monkeypatch.setattr(ManualRuleSet, "plan", picky)
+    make_files(tmp_path, "S01E01")  # ja FLAC 2.0, en TrueHD 5.1
+    with make_client(tmp_path) as client:
+        (job_id,) = add(client, tmp_path)
+        job = wait_for(client, job_id, "ready", "warn")
+        ja, en = job["tracks"]["audio"]
+        assert ja["auto"]["kept"] is True and [a["source"]["language"] for a in job["plan"]["audio"]] == ["ja"]
+        assert en["auto"] == {
+            "kept": False,
+            "title": "AC-3 5.1",
+            "language": "en",
+            "action": "ac3",
+            "layout": "5.1",
+            "bitrate_kbps": en["auto"]["bitrate_kbps"],
+        }
+        overrides = job["spec"]["overrides"] | {"tracks": {en["key"]: {"exclude": False}}}
+        job = client.patch(f"/api/jobs/{job_id}", json={"overrides": overrides}).json()
+        kept = job["plan"]["audio"][-1]
+        assert (kept["action"], kept["title"]) == ("ac3", "AC-3 5.1")
+        assert job["tracks"]["audio"][1]["auto"]["action"] == "ac3"  # still what the editor shows
 
 
 def test_template_audio_is_dropped_without_a_track_editor(tmp_path, monkeypatch):

@@ -71,6 +71,6 @@ Use the script editor's existing imports and source setup as the starting point.
 
 ## Burn subtitles into the picture
 
-Choose the subtitle track to burn in the job's subtitle controls. VideoForge uses SubText to render text or image subtitles into the video. A burned subtitle is removed from the muxed subtitle list. This changes the picture permanently and requires video encoding.
+Choose the subtitle track to burn in the job's subtitle controls. VideoForge uses SubText to render text or image subtitles into the video. A burned subtitle is removed from the muxed subtitle list. This changes the picture permanently and requires video encoding. A track with no subtitles in it, such as a forced track in a short sample, can't be burned: the job warns when the source counts none, and the run stops after extracting it if it's empty.
 
 For HDR sources, review [Encoders and HDR](encoders.md) before changing resolution, frame count, or color processing.

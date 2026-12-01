@@ -152,6 +152,12 @@
     { id: 'log', label: 'Log' },
   ]
   const problems = $derived((job?.issues ?? []).filter((i) => i.severity !== 'info'))
+  // A rule set's notes (info: "burn the English subtitle for the Subbed release") on the tab they're about; one
+  // that names no job tab (an output check, a plugin's own) on Output
+  const notes = $derived((job?.issues ?? []).filter((i) => i.severity === 'info'))
+  const tabNotes = $derived(
+    notes.filter((i) => (TABS.some((t) => t.id === i.tab && t.id !== 'log') ? i.tab : 'output') === tab),
+  )
   const counts = $derived({
     block: problems.filter((i) => i.severity === 'block').length,
     warn: problems.filter((i) => i.severity === 'warn').length,
@@ -319,6 +325,17 @@
       aria-labelledby="job-tab-{tab}"
       class="@container/job-tab min-h-0 flex-1 overflow-auto p-5 max-sm:p-3"
     >
+      {#if tabNotes.length}
+        <ul aria-label="Notes" class="mb-4 max-w-3xl space-y-1 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          {#each tabNotes as i, n (n)}
+            <li class="flex gap-2">
+              <InfoIcon aria-hidden="true" class="mt-0.5 size-4 shrink-0 text-muted-foreground" /><span class="min-w-0"
+                >{sentence(i.message)}</span
+              >
+            </li>
+          {/each}
+        </ul>
+      {/if}
       {#if tab === 'video'}
         {#if job.spec.inputs.encode}
           <p class="text-muted-foreground">
@@ -649,6 +666,23 @@
             {/if}
           {/each}
           {#if !problems.length}<p class="text-sm text-muted-foreground">No issues left.</p>{/if}
+          {#if notes.length}
+            <section class="space-y-2">
+              <h3 class="section-label">Notes</h3>
+              <ul class="space-y-2 text-sm">
+                {#each notes as i, n (n)}
+                  <li class="flex gap-2">
+                    <InfoIcon aria-hidden="true" class="mt-0.5 size-4 shrink-0 text-muted-foreground" /><span
+                      class="min-w-0"
+                      ><span>{sentence(i.message)}</span>{' '}<code
+                        class="font-mono text-xs break-all text-muted-foreground">{i.code}</code
+                      ></span
+                    >
+                  </li>
+                {/each}
+              </ul>
+            </section>
+          {/if}
         </div>
       {:else}
         <JobLog {jobId} running={job.status === 'running'} />

@@ -1937,14 +1937,37 @@ test('the job header counts the issues, and the Issues tab lists each one with i
   await expect(panel.getByRole('heading', { name: 'Errors' })).toBeVisible()
   await expect(panel.getByRole('heading', { name: 'Warnings' })).toBeVisible()
   const items = panel.getByRole('listitem')
-  await expect(items).toHaveCount(3) // info notes stay out
+  await expect(items).toHaveCount(4) // the info note last, under Notes, not counted
+  await expect(panel.getByRole('heading', { name: 'Notes' })).toBeVisible()
   // A screen reader hears the kind first; a message gets its final period; the code follows.
   const said = (i: number) => items.nth(i).evaluate((el) => el.textContent!.replace(/\s+/g, ' ').trim())
   expect(await said(0)).toBe(`Error: ${HLG}. hdr.dv_hlg`)
   expect(await said(1)).toBe("Warning: x265's help doesn't list --foo. video.option_unknown")
   expect(await said(2)).toBe('Warning: The name template has an unknown token. name.token')
+  expect(await said(3)).toBe("The source's color wins over the encoder options'. video.color_source")
   await expect(items.nth(0).getByText(HLG, { exact: false })).toHaveCSS('color', await panelText(panel))
   await page.getByRole('tabpanel').screenshot({ path: testInfo.outputPath('issues-tab.png') })
+  expect(errors).toEqual([])
+})
+
+test("a rule set's notes show on the tab they're about, and one with no tab on Output", async ({ page }) => {
+  const { errors } = await queueFixture(page, 1, ['ready'])
+  const burn = 'Foreign audio: burn an English subtitle into the video (track editor) for the Subbed release'
+  await withDetail(page, (d) => {
+    d.issues = [
+      { severity: 'info', code: 'subs.burn_subbed', message: burn, tab: 'subs' },
+      { severity: 'info', code: 'plugin.note', message: 'Checked against the group spec.', tab: null },
+    ]
+    d.issue_counts = { block: 0, warn: 0 }
+  })
+  await page.goto('/#/queue/job-0')
+  await expect(page.getByRole('tab', { name: /^Issues/ })).toHaveCount(0) // notes alone don't open it
+  const notes = page.getByRole('tabpanel').getByRole('list', { name: 'Notes' })
+  await expect(notes).toHaveCount(0) // the Video tab has none
+  await page.getByRole('tab', { name: 'Subtitles', exact: true }).click()
+  await expect(notes.getByRole('listitem')).toHaveText([`${burn}.`])
+  await page.getByRole('tab', { name: 'Output', exact: true }).click()
+  await expect(notes.getByRole('listitem')).toHaveText(['Checked against the group spec.'])
   expect(errors).toEqual([])
 })
 
