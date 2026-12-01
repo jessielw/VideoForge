@@ -91,6 +91,7 @@ async function fixture(page: Page, empty = false) {
     vbr_default: false,
     default_max: null,
     adds_no_speakers: false,
+    upmixes_50: false,
     modes: [],
     missing: [],
     options: [],

@@ -140,6 +140,46 @@ def test_ddp_lfe(source, out, flags):
     assert deezy_flags == flags
 
 
+@pytest.mark.parametrize(
+    ("source", "out", "flags"),
+    [
+        ("1.0", "1.0", ["--channels=1"]),
+        ("5.1", "2.0", ["--channels=2"]),
+        ("5.0", "5.0", ["--channels=6", "--disable-lfe"]),
+        ("7.0", "5.0", ["--channels=6", "--disable-lfe"]),
+        ("5.0", "5.1", ["--channels=6", "--upmix-50-to-51"]),
+        ("7.1", "5.1", ["--channels=6"]),
+    ],
+)
+def test_dd_is_deezys_dd_encoder(source, out, flags):
+    p = planned(C.DTS_HD_MA, source, A.DD, out, 640, upmix=(source, out) == ("5.0", "5.1"))
+    p.out_codec = C.AC3
+    cmd = command(p)
+    (argv,) = cmd.argvs
+    assert argv[:5] == deezy("dd") and cmd.output.suffix == ".ac3"
+    assert [a for a in argv if a.startswith(("--channels", "--disable-lfe", "--upmix"))] == flags
+    assert "--bitrate=640" in argv and "--delay=0ms" in argv
+
+
+def test_dd_stereo_downmix_and_dialnorm():
+    p = planned(C.TRUEHD, "7.1", A.DD, "2.0", 448)
+    p.options = {"stereo_downmix": "dpl2"}
+    (argv,) = command(p, AudioSettings(dialnorm=-31)).argvs
+    assert "--stereo-down-mix=dpl2" in argv and "--custom-dialnorm=-31" in argv
+    assert not any(a.startswith(("--loudness", "--peak-limit", "--user-data")) for a in argv)  # DDP's alone
+
+
+def test_dd_rates_and_layouts_are_dees():
+    dd = ENCODES[A.DD]
+    assert dd.layouts == (Layout(1, 0), Layout(2, 0), Layout(5, 0), Layout(5, 1))
+    assert dd.bitrate_problem(640, Layout(5, 0)) == "" and dd.bitrate_problem(448, Layout(2, 0)) == ""
+    assert dd.bitrate_problem(192, Layout(5, 1)) == "DD (DEE) at 5.1 takes 224 kb/s, not 192 (DEE's rates)"
+    assert dd.bitrate_problem(768, Layout(5, 1)) == "DD (DEE) at 5.1 takes 640 kb/s, not 768 (DEE's rates)"
+    assert str(dd.default_layout(Layout(7, 0))) == "5.0" and str(dd.default_layout(Layout(7, 1))) == "5.1"
+    assert dd.upmix_50(Layout(6, 0), Layout(5, 1)) and not dd.upmixes(Layout(7, 0), Layout(5, 1))
+    assert not ENCODES[A.AC3].upmix_50(Layout(5, 0), Layout(5, 1))  # ffmpeg's AC-3 adds no LFE
+
+
 def test_ddp_surround_3db_is_off_unless_set():
     p = planned(C.TRUEHD, "5.1", A.DDP, bitrate=640)
     assert "--surround-3db" not in command(p).argvs[0]
@@ -396,6 +436,7 @@ def test_a_rule_set_dialnorm_goes_to_deezy_unless_the_track_sets_one():
     (argv,) = command(ddp, settings).argvs
     assert "--custom-dialnorm=-27" in argv and "--custom-dialnorm=-31" not in argv
     assert settings.option_defaults(A.AAC) == {"quality": "127"}  # only DeeZy's encodes take it
+    assert settings.option_defaults(A.DD) == {"dialnorm": "-31"}
 
 
 def test_opusenc_pipes_ffmpeg_into_opusenc():

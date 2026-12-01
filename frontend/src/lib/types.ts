@@ -196,7 +196,19 @@ export interface Issue {
 }
 
 export type AudioAction =
-  'copy' | 'ddp' | 'atmos' | 'aac' | 'flac' | 'opus' | 'opusenc' | 'aac_ffmpeg' | 'ac3' | 'eac3' | 'mp3' | 'vorbis'
+  | 'copy'
+  | 'ddp'
+  | 'dd'
+  | 'atmos'
+  | 'aac'
+  | 'flac'
+  | 'opus'
+  | 'opusenc'
+  | 'aac_ffmpeg'
+  | 'ac3'
+  | 'eac3'
+  | 'mp3'
+  | 'vorbis'
 
 // The layouts and bitrates an audio encode takes (or one of its modes does).
 export interface AudioEncodeLimits {
@@ -221,7 +233,8 @@ export interface AudioEncodeInfo extends AudioEncodeLimits {
   codec: string
   vbr_default: boolean // no bitrate = the encoder's quality VBR
   default_max: string | null
-  adds_no_speakers: boolean // codes the source's own speakers: no center or LFE it lacks (DDP's 5.0 -> 5.1 aside)
+  adds_no_speakers: boolean // codes the source's own speakers: no center or LFE it lacks (DD's and DDP's 5.0 -> 5.1 aside)
+  upmixes_50: boolean // may make 5.1 from 5.0, 6.0 or 7.0 (a silent LFE added; DD and DDP)
   modes: AudioEncodeMode[]
   missing: string[] // tools it lacks ([] = it can run)
   options: EncodeOptionInfo[]

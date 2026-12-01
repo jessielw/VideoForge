@@ -44,7 +44,7 @@ A PGS or VobSub track with both forced and other captions also has **Save forced
 | Output | Tools |
 | --- | --- |
 | Copy | No separate audio encoder |
-| DDP / DDP Atmos | DeeZy and Dolby Encoding Engine; truehdd for the TrueHD Atmos workflow |
+| DD / DDP / DDP Atmos | DeeZy and Dolby Encoding Engine; truehdd for the TrueHD Atmos workflow |
 | AAC through qaac | qaac and its required Apple components; ffmpeg for decoding |
 | Opus through opusenc | opus-tools; ffmpeg for decoding |
 | FLAC, Opus, AAC, AC-3, E-AC-3, MP3, Vorbis through ffmpeg | ffmpeg |
@@ -54,6 +54,8 @@ The editor exposes each encoder's supported layouts and bitrates. An Atmos encod
 For **DDP (DEE)**, open the track's **Settings** and select **DDP mode → Standard / Blu-ray**. Standard is the default. Blu-ray uses DeeZy's `ddp-bluray` encoder (7.1 with an AC-3 core), requires a source with at least eight channels and 7.1 output, and defaults to 1280 kb/s when bitrate is automatic. Standard 7.1 needs [dee_shim](../configuration/tools.md#dee-and-deezy); without it the plan is blocked until you set dee_shim or choose Blu-ray. Bitrate never switches the mode automatically. The mode is saved with audio presets and template outputs under **Advanced settings**. When a template is fitted to a source with fewer than eight channels, it uses Standard DDP and the source's default layout and bitrate.
 
 DDP codes the speakers the source has: a 5.0 source is 5.0 by default, and a 7.0 source is 5.0. Choose 5.1 for a 5.0 source to have DeeZy add the LFE. The bitrate must be one of DEE's rates for the layout (for 5.1, 192 to 1024 kb/s in DEE's steps, such as 640 or 704); another is blocked with the nearest rates it takes. Once the layout is known, **Bitrate** lists only those rates. Changing the mode or the layout clears a bitrate the new one doesn't take, and a saved bitrate that isn't taken shows as _(not taken)_. The built-in presets include each mode, such as **7.1 1280 kb/s · Blu-ray** and **7.1 1152 kb/s · Standard** for Atmos. **Surround 3 dB attenuation** is off by default, as in DEE; DeeZy 1 had it on. **DRC** offers **None** besides the Dolby profiles.
+
+**DD (DEE)** is DeeZy's Dolby Digital (AC-3) encoder, the AC-3 a Blu-ray carries, made by DEE rather than ffmpeg's **AC-3**. It takes 1.0, 2.0, 5.0 and 5.1 at DEE's rates: 96 to 640 kb/s for 1.0 and 2.0, 224 to 640 for 5.0 and 5.1 (640 by default). Like DDP it codes the speakers the source has and can make 5.1 from a 5.0, 6.0 or 7.0 source with a silent LFE. **Stereo downmix** sets how 2.0 is made from more channels, Dolby Pro Logic II among the choices.
 
 For **DDP Atmos (DEE)**, **Atmos mode** picks the bed Atmos is coded over: **Streaming** is 5.1 (384 to 1024 kb/s, 768 by default), **Standard** is 7.1 (448 to 2048 kb/s, 1152 by default) and **Blu-ray** is 7.1 with an AC-3 core (1152 to 1664 kb/s, 1280 by default). Standard and Blu-ray need dee_shim. **Warp mode** only applies to a TrueHD Atmos track that doesn't carry one, from older disc authoring: DEE's default is Warping, where DeeZy 1 used Normal. Saved presets with the old **Bed conformance** option load without it, since DeeZy 2 has no such option.
 

@@ -325,6 +325,7 @@ def encoders(request: Request) -> list[dict[str, Any]]:
             "vbr_default": e.vbr_default,
             "default_max": str(e.default_max) if e.default_max else None,
             "adds_no_speakers": e.adds_no_speakers,
+            "upmixes_50": e.upmixes_50,
             "modes": _modes(e),
             "missing": missing[e.action],
             "options": [

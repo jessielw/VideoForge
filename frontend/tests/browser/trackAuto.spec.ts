@@ -69,6 +69,7 @@ async function fixture(page: Page, seed?: (job: JobDetail) => void) {
     vbr_default: false,
     default_max: null,
     adds_no_speakers: false,
+    upmixes_50: false,
     modes: [],
     missing: [],
     options: [],

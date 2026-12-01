@@ -1,6 +1,6 @@
 """Audio encodes: what each one makes (ENCODES) and the command for a planned track.
 
-DeeZy 2 (DEE 6.7, and dee_shim when it is there) makes DDP and DDP Atmos, ffmpeg | qaac makes AAC,
+DeeZy 2 (DEE 6.7, and dee_shim when it is there) makes DD, DDP and DDP Atmos, ffmpeg | qaac makes AAC,
 ffmpeg | opusenc makes Opus,
 and ffmpeg's own encoders make FLAC, Opus, AAC, AC-3, E-AC-3, MP3 and Vorbis. ENCODES is the one list
 the planner, the tool checks and the UI read: a new encode is an AudioAction, an entry
@@ -121,6 +121,25 @@ _DDP_LOUDNESS = (
     ),
     EncodeOption("user_data", "User data", "", int_range=(-1, 65535), help="-1 leaves it out"),
 )
+_SURROUND_3DB = EncodeOption(
+    "surround_3db",
+    "Surround 3 dB attenuation",
+    "off",
+    choices=(("off", "Off"), ("on", "On")),
+    help="Lowers the surround channels by 3 dB. Off is DEE's default; DeeZy 1 had it on",
+)
+_STEREO_DOWNMIX = EncodeOption(
+    "stereo_downmix",
+    "Stereo downmix",
+    "",
+    choices=(
+        ("", "DeeZy's default"),
+        ("loro", "Lo/Ro"),
+        ("ltrt", "Lt/Rt"),
+        ("dpl2", "Dolby Pro Logic II"),
+    ),
+    help="Used when making 2.0 from more channels",
+)
 _DIALNORM = EncodeOption(
     "dialnorm",
     "Dialogue level (dialnorm)",
@@ -171,6 +190,14 @@ DDP_RATES = {
     "7.1": (384, 448, 504, 576, 640, 704, 768, 832, 896, 960, 1008, 1024, 1152, 1280, 1408, 1512, 1536, 1664, 1792),
 }
 DDP_BLURAY_RATES = {"7.1": (768, 1024, 1280, 1536, 1664)}
+# DEE's DD (AC-3) rates: 5.0 is coded as 5.1 without its LFE, at 5.1's rates
+_DD_RATES = (96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 576, 640)
+DD_RATES = {
+    "1.0": _DD_RATES,
+    "2.0": _DD_RATES,
+    "5.0": tuple(r for r in _DD_RATES if r >= 224),
+    "5.1": tuple(r for r in _DD_RATES if r >= 224),
+}
 ATMOS_RATES = {
     "streaming": {"5.1": (384, 448, 576, 640, 768, 1024)},
     "bluray": {"7.1": (1152, 1280, 1408, 1512, 1536, 1664)},  # through dee_shim; "standard" takes 448 to 2048
@@ -204,6 +231,7 @@ class AudioEncode:
     delay_in_encode: bool = False  # it applies the source delay itself, so the mux must not
     # it codes the source's own speakers: no center or LFE the source lacks (DDP's 5.0 to 5.1 aside)
     adds_no_speakers: bool = False
+    upmixes_50: bool = False  # it can add a silent LFE to a 5.0 source (DeeZy's --upmix-50-to-51)
     options: tuple[EncodeOption, ...] = ()
 
     def configured(self, options: Mapping[str, str]) -> AudioEncode:
@@ -252,11 +280,11 @@ class AudioEncode:
         return layout.main > source.main or layout.lfe > source.lfe
 
     def upmix_50(self, source: Layout, layout: Layout) -> bool:
-        """True for DDP's 5.1 from a source of five or more speakers and no LFE (5.0, 6.0, 7.0), the one upmix
-        allowed: DeeZy adds a silent LFE to a 5.0 source (--upmix-50-to-51), so a bigger one is downmixed to 5.0
-        for it first (needs_downmix)."""
+        """True for DD's or DDP's 5.1 from a source of five or more speakers and no LFE (5.0, 6.0, 7.0), the one
+        upmix allowed: DeeZy adds a silent LFE to a 5.0 source (--upmix-50-to-51), so a bigger one is downmixed to
+        5.0 for it first (needs_downmix)."""
         return (
-            self.action is AudioAction.DDP
+            self.upmixes_50
             and source.main >= 5
             and not source.lfe
             and layout == Layout(5, 1)
@@ -315,6 +343,7 @@ ENCODES: dict[AudioAction, AudioEncode] = {
             layout_rates=DDP_RATES,
             delay_in_encode=True,
             adds_no_speakers=True,
+            upmixes_50=True,
             options=(
                 EncodeOption(
                     "ddp_mode",
@@ -325,25 +354,27 @@ ENCODES: dict[AudioAction, AudioEncode] = {
                 ),
                 *_DEEZY,
                 *_DDP_LOUDNESS,
-                EncodeOption(
-                    "surround_3db",
-                    "Surround 3 dB attenuation",
-                    "off",
-                    choices=(("off", "Off"), ("on", "On")),
-                    help="Lowers the surround channels by 3 dB. Off is DEE's default; DeeZy 1 had it on",
-                ),
-                EncodeOption(
-                    "stereo_downmix",
-                    "Stereo downmix",
-                    "",
-                    choices=(
-                        ("", "DeeZy's default"),
-                        ("loro", "Lo/Ro"),
-                        ("ltrt", "Lt/Rt"),
-                        ("dpl2", "Dolby Pro Logic II"),
-                    ),
-                    help="Used when making 2.0 from more channels",
-                ),
+                _SURROUND_3DB,
+                _STEREO_DOWNMIX,
+                _extra("DeeZy", "--no-low-pass-filter"),
+            ),
+        ),
+        AudioEncode(
+            AudioAction.DD,
+            "DD (DEE)",
+            AudioCodec.AC3,
+            ".ac3",
+            _layouts("1.0", "2.0", "5.0", "5.1"),
+            ("deezy", "dee", "ffmpeg"),
+            bitrates={1: 192, 2: 224, 6: 640},
+            layout_rates=DD_RATES,
+            delay_in_encode=True,
+            adds_no_speakers=True,
+            upmixes_50=True,
+            options=(
+                *_DEEZY,
+                _SURROUND_3DB,
+                _STEREO_DOWNMIX,
                 _extra("DeeZy", "--no-low-pass-filter"),
             ),
         ),
@@ -574,12 +605,12 @@ class AudioSettings:
     qaac_tvbr: int = 127
     deezy_extra_args: tuple[str, ...] = ()  # before each track's own extra arguments
     qaac_extra_args: tuple[str, ...] = ()
-    dialnorm: int | None = None  # DeeZy's --custom-dialnorm (-31..-1) for DDP / Atmos; None: DEE measures it
+    dialnorm: int | None = None  # DeeZy's --custom-dialnorm (-31..-1) for DD / DDP / Atmos; None: DEE measures it
 
     def option_defaults(self, action: AudioAction) -> dict[str, str]:
         """This rule set's defaults for an encode's options (ENCODES[action].options keys)."""
         out: dict[str, str] = {}
-        if self.dialnorm is not None and action in (AudioAction.DDP, AudioAction.ATMOS):
+        if self.dialnorm is not None and action in (AudioAction.DD, AudioAction.DDP, AudioAction.ATMOS):
             out["dialnorm"] = str(self.dialnorm)
         if action is AudioAction.ATMOS:
             out["atmos_mode"] = self.atmos_mode
@@ -607,7 +638,7 @@ def measure_path(planned: PlannedAudio, position: int, temp_dir: Path) -> Path:
 
 
 def needs_downmix(planned: PlannedAudio) -> bool:
-    """True for DDP's 5.1 from a 6.0 or 7.0 source: DeeZy adds an LFE to a 5.0 source alone (and codes a bigger
+    """True for DD's or DDP's 5.1 from a 6.0 or 7.0 source: DeeZy adds an LFE to a 5.0 source alone (and codes a bigger
     one without an LFE as 5.0), so a downmix step makes the track 5.0 first (downmix_argv)."""
     return planned.upmix_50 and planned.source.layout.main > 5
 
@@ -786,7 +817,10 @@ def _deezy(
         mode = ("encode", "ddp-atmos", f"--atmos-mode={_opt(planned, 'atmos_mode', settings)}")
     else:
         # standard 7.1 is DeeZy's `ddp --channels 8`, which needs dee_shim (tools.tool_issues blocks it without)
-        encoder = "ddp-bluray" if _opt(planned, "ddp_mode") == "bluray" else "ddp"
+        if planned.action is AudioAction.DD:
+            encoder = "dd"
+        else:
+            encoder = "ddp-bluray" if _opt(planned, "ddp_mode") == "bluray" else "ddp"
         out = planned.out_layout
         mode = ("encode", encoder, f"--channels={6 if out.channels == 5 else out.channels}")
         if planned.upmix_50:

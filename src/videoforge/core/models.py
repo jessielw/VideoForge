@@ -270,6 +270,7 @@ class JobInputs:
 class AudioAction(StrEnum):
     COPY = "copy"
     DDP = "ddp"  # DeeZy E-AC-3
+    DD = "dd"  # DeeZy AC-3
     ATMOS = "atmos"  # DeeZy E-AC-3 JOC from TrueHD Atmos
     AAC = "aac"  # ffmpeg -> qaac TVBR
     # ffmpeg's own encoders (core.execute.audio.ENCODES has each one's layouts and bitrates)

@@ -32,6 +32,7 @@ const ddp: AudioEncodeInfo = {
   vbr_default: false,
   default_max: null,
   adds_no_speakers: true,
+  upmixes_50: true,
   modes: [
     {
       key: 'ddp_mode',
@@ -45,7 +46,7 @@ const ddp: AudioEncodeInfo = {
   missing: [],
   options: [choice('ddp_mode', 'DDP mode', ['standard', 'Standard'], ['bluray', 'Blu-ray'])],
 }
-const plain = { ...limits, adds_no_speakers: false, modes: [], options: [] }
+const plain = { ...limits, adds_no_speakers: false, upmixes_50: false, modes: [], options: [] }
 const opus: AudioEncodeInfo = {
   ...ddp,
   ...plain,
