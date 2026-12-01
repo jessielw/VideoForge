@@ -172,6 +172,7 @@ def test_encodes_need_their_tools(tmp_path):
     missing = missing_for_encodes(tools)
     assert missing == {
         AudioAction.DDP: ["Dolby Encoding Engine"],
+        AudioAction.DD: ["Dolby Encoding Engine"],
         AudioAction.ATMOS: ["Dolby Encoding Engine"],
         AudioAction.AAC: [],
         AudioAction.FLAC: [],

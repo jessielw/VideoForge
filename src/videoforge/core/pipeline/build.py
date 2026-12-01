@@ -845,14 +845,20 @@ def build_steps(
     # A VP8 / VP9 / AV1 encode's stream has no pixel aspect, and VP8 / VP9's little colour: the mux tags the track
     # with them. An AV1 stream's colour and HDR10 are tagged too, which mkvmerge doesn't copy from it.
     # An AV1 encode's Dolby Vision (profile 5's colour is forced: color.SVT_DV5_ARGS) is named to MP4Box, which
-    # doesn't find it in the stream; a baked FEL's HDR10 is the RPU's (hdr.fel_color, as the encode's), read when
-    # the mux's turn comes.
+    # doesn't find it in the stream, and an HEVC encode's 8.1 too (MP4Box would call it 8.6); a baked FEL's HDR10
+    # is the RPU's (hdr.fel_color, as the encode's), read when the mux's turn comes.
     sar, dvp, carried = None, None, None
     ivf = spec.encodes_video and spec.encoder.encoder.ivf and video is not None
     if ivf and video is not None:
         sar = spec.video.output_sar(video.width, video.height, video.sar)
         carried = hdr.dv_profile(video) if hdr.keeps_dv(video, spec.encoder) else None
         dvp = {"8.1": "10.1", "5": "10.0"}.get(carried or "") if spec.encoder.encoder.svt else None
+    elif (
+        spec.encodes_video and video is not None and not spec.encoder.encoder.ivf and hdr.keeps_dv(video, spec.encoder)
+    ):
+        # MP4Box finds an HEVC encode's profile 8 RPU but signals it as 8.6 (UHD Blu-ray) unless told; mkvmerge
+        # writes the 8.1 the RPU is made as. A profile 5 one it signals as it is.
+        dvp = "8.1" if hdr.dv_profile(video) == "8.1" else None
     baked_rpu = work / hdr.DV_SOURCE_RPU if baked_el(spec, video) is not None else None
 
     def tags(final: bool) -> ContainerColor | None:

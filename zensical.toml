@@ -25,6 +25,7 @@ nav = [
         { "Audio and subtitles" = "usage/tracks.md" },
         { "Output and chapters" = "usage/output.md" },
         { "Templates" = "usage/templates.md" },
+        { "Tools" = "usage/tools.md" },
     ] },
     { "Configuration" = [
         { "Settings and configuration files" = "configuration/settings.md" },

@@ -1205,3 +1205,24 @@ def test_manual_encode_defaults_are_fresh_copies(rule_set):
     video.crop.top = 2
     again_video, again = rule_set.video_defaults()
     assert again.options == {} and again_video.crop.top == 0
+
+
+@pytest.mark.parametrize(
+    ("encoder", "fmt"),
+    [
+        (Encoder.X264, "AVC"),
+        (Encoder.X265, "HEVC"),
+        (Encoder.SVTAV1, "AV1"),
+        (Encoder.SVTAV1HDR, "AV1"),
+        (Encoder.VP9, "VP9"),
+    ],
+)
+def test_the_planned_encode_carries_its_encoders_format(tmp_path, encoder, fmt):
+    """A rule set's plan sees the codec the job will write (probed.encode.video.format), as MediaInfo names it."""
+    from videoforge.core.job import JobSpec, planned_encode
+    from videoforge.core.models import JobInputs, SourceInfo
+    from videoforge.core.video.settings import EncoderSettings
+
+    spec = JobSpec(JobInputs(tmp_path / "a.mkv"), "manual", encoder=EncoderSettings(encoder=encoder))
+    source = SourceInfo(path=tmp_path / "a.mkv", name="a.mkv", video=VideoInfo(1920, 1080, format="VC-1"))
+    assert planned_encode(spec, source).video.format == fmt

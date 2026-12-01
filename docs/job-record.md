@@ -171,7 +171,7 @@ One entry per output track, in output order. `index` is the position among that 
     "title": "...",
     // subtitles: "format", "language", "title"
   },
-  "action": "ddp", // audio: "copy", or the encode ("ddp", "atmos", "aac", "flac", "opus", ...)
+  "action": "ddp", // audio: "copy", or the encode ("ddp", "dd", "atmos", "aac", "flac", "opus", ...)
   "encoder": { "label": "DDP (DEE)", "tools": ["deezy", "dee"] }, // null for a copy
   "command": "deezy encode ...", // null for a copy
   "file": ".../audio_2.ec3", // the encoded file in the work folder; null for a copy

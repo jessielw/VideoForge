@@ -196,7 +196,19 @@ export interface Issue {
 }
 
 export type AudioAction =
-  'copy' | 'ddp' | 'atmos' | 'aac' | 'flac' | 'opus' | 'opusenc' | 'aac_ffmpeg' | 'ac3' | 'eac3' | 'mp3' | 'vorbis'
+  | 'copy'
+  | 'ddp'
+  | 'dd'
+  | 'atmos'
+  | 'aac'
+  | 'flac'
+  | 'opus'
+  | 'opusenc'
+  | 'aac_ffmpeg'
+  | 'ac3'
+  | 'eac3'
+  | 'mp3'
+  | 'vorbis'
 
 // The layouts and bitrates an audio encode takes (or one of its modes does).
 export interface AudioEncodeLimits {
@@ -221,7 +233,8 @@ export interface AudioEncodeInfo extends AudioEncodeLimits {
   codec: string
   vbr_default: boolean // no bitrate = the encoder's quality VBR
   default_max: string | null
-  adds_no_speakers: boolean // codes the source's own speakers: no center or LFE it lacks (DDP's 5.0 -> 5.1 aside)
+  adds_no_speakers: boolean // codes the source's own speakers: no center or LFE it lacks (DD's and DDP's 5.0 -> 5.1 aside)
+  upmixes_50: boolean // may make 5.1 from 5.0, 6.0 or 7.0 (a silent LFE added; DD and DDP)
   modes: AudioEncodeMode[]
   missing: string[] // tools it lacks ([] = it can run)
   options: EncodeOptionInfo[]
@@ -486,6 +499,7 @@ export interface Tracks {
     vfr?: boolean // a variable frame rate: an MKV keeps the source's timestamps
     scan_type?: string // MediaInfo's: Progressive, Interlaced, MBAFF, PAFF; absent or '' = not read
     scan_order?: string // TFF, BFF, 2:3 Pulldown, ...
+    format?: string // MediaInfo's: AVC, HEVC, AV1, ...; absent or '' = not read
     color: VideoColor
     hdr?: VideoHdr // absent on a job probed before it was read
   } | null
@@ -1167,4 +1181,119 @@ export interface FieldScanView {
   summary?: string // "Telecined film, top field first"
   mismatch?: boolean // the stream's field order isn't the content's
   fix?: FieldScanFix | null // null without a verdict
+}
+
+// --- Tools › Batch extract (core/extract.py) ---
+
+export type ExtractKind = 'video' | 'audio' | 'subtitles' | 'attachment' | 'chapters' | 'tags'
+
+export interface ExtractItem {
+  key: string // "track:<id>", "attachment:<id>", "chapters", "tags"
+  kind: ExtractKind
+  id: number
+  number: number // a track's TrackNumber (the output name's "_trackN_")
+  codec: string // codec id; an attachment's MIME type
+  format: string // mkvmerge's codec name ("SubRip/SRT")
+  language: string // ISO 639-2 ("eng")
+  name: string // track name; attachment file name
+  default: boolean
+  forced: boolean
+  size: number | null // an attachment's bytes
+  entries: number // chapters or tags
+  frames: number | null
+  suffix: string // "" when mkvextract can't write the track
+  fast: boolean // a subtitle track read through the index
+  full_read: boolean // mkvextract reads the whole file for it
+}
+
+export interface ExtractSource {
+  path: string
+  items: ExtractItem[]
+  error: string
+}
+
+export type ExtractStatus = 'queued' | 'running' | 'done' | 'failed' | 'canceled'
+
+export interface ExtractFileRun {
+  path: string
+  keys: string[]
+  status: ExtractStatus
+  fraction: number
+  written: string[]
+  kept: string[] // there already, left as they were
+  fell_back: string[] // fast reads that failed: mkvextract wrote them
+  full_read: boolean
+  error: string
+}
+
+export interface ExtractState {
+  running: boolean
+  folder: string | null
+  files: ExtractFileRun[]
+}
+
+// --- Tools › Batch index (core/video/batch_index.py) ---
+
+export interface IndexSource {
+  path: string
+  indexed: SourceFilter[] // the source filters with an index in its work folder already
+}
+
+export type IndexStatus = 'queued' | 'running' | 'done' | 'skipped' | 'failed' | 'canceled'
+
+export interface IndexFileRun {
+  path: string
+  status: IndexStatus
+  fraction: number
+  built: SourceFilter[]
+  kept: SourceFilter[] // there already, left as they were
+  error: string // failed, or skipped: why (a job on the source is queued, running or in the index lane)
+}
+
+export interface IndexState {
+  running: boolean
+  filters: SourceFilter[]
+  files: IndexFileRun[]
+}
+
+// --- Tools › Header edit (core/mkvheader.py) ---
+
+export type HeaderFlag =
+  | 'default'
+  | 'forced'
+  | 'enabled'
+  | 'hearing_impaired'
+  | 'visual_impaired'
+  | 'text_descriptions'
+  | 'original'
+  | 'commentary'
+
+export interface HeaderTrack {
+  id: number
+  number: number // TrackNumber: what mkvpropedit edits
+  kind: 'video' | 'audio' | 'subtitles'
+  codec: string
+  format: string
+  language: string // IETF tag when the file has one, else ISO 639-2
+  name: string
+  flags: Record<HeaderFlag, boolean>
+}
+
+export interface HeaderFile {
+  path: string
+  title: string
+  tracks: HeaderTrack[]
+  error: string
+}
+
+export interface HeaderChange {
+  path: string
+  title?: string // '' takes the title away
+  tracks: {
+    number: number
+    kind: string
+    name?: string
+    language?: string
+    flags?: Partial<Record<HeaderFlag, boolean>>
+  }[]
 }

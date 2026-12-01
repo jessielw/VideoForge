@@ -9,6 +9,7 @@
   import PlusIcon from '@lucide/svelte/icons/plus'
   import SettingsIcon from '@lucide/svelte/icons/settings'
   import TerminalIcon from '@lucide/svelte/icons/terminal'
+  import WrenchIcon from '@lucide/svelte/icons/wrench'
   import { Badge } from '$lib/components/ui/badge'
   import { Button } from '$lib/components/ui/button'
   import { Toaster } from '$lib/components/ui/sonner'
@@ -27,11 +28,13 @@
   import Log from './pages/Log.svelte'
   import Settings from './pages/Settings.svelte'
   import Templates from './pages/Templates.svelte'
+  import Tools from './pages/Tools.svelte'
 
   const NAV: { page: Page; label: string; icon: typeof PlusIcon }[] = [
     { page: 'new', label: 'New jobs', icon: PlusIcon },
     { page: 'queue', label: 'Queue', icon: ListVideoIcon },
     { page: 'templates', label: 'Templates', icon: LayoutTemplateIcon },
+    { page: 'tools', label: 'Tools', icon: WrenchIcon },
     { page: 'log', label: 'Log', icon: TerminalIcon },
     { page: 'settings', label: 'Settings', icon: SettingsIcon },
   ]
@@ -244,6 +247,8 @@
           <Queue />
         {:else if router.page === 'templates'}
           <Templates />
+        {:else if router.page === 'tools'}
+          <Tools />
         {:else if router.page === 'settings'}
           <Settings />
         {:else}

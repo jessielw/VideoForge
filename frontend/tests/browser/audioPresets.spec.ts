@@ -88,6 +88,7 @@ async function fixture(page: Page) {
     vbr_default: false,
     default_max: null,
     adds_no_speakers: true,
+    upmixes_50: true,
     modes: [
       {
         key: 'ddp_mode',

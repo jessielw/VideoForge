@@ -1860,6 +1860,23 @@ def dv_job(plan, tmp_path, **encoder):
     return job
 
 
+@pytest.mark.parametrize(("profile", "dvp"), [(8, ":dvp=8.1"), (5, None)])
+def test_an_x265_dolby_vision_mp4_is_signalled_as_8_1(rule_set, tmp_path, profile, dvp):
+    """MP4Box 2.4 finds an HEVC encode's profile 8 RPU but writes its dvcC as 8.6 (UHD Blu-ray compatible), which the
+    output check rejects; told dvp=8.1 it writes the 8.1 the RPU is made as, as mkvmerge does unasked. A profile 5
+    one it signals as it is."""
+    plan = make_plan(tmp_path)
+    job = dv_job(plan, tmp_path)
+    video = plan.source.video
+    video.hdr = replace(video.hdr, dv_profile=profile, dv_compat=1 if profile == 8 else None)
+    mkv = {s.id: s for s in build_steps(job, plan, rule_set, APP, tmp_path / "out" / "Show.S01E01.mkv").steps}
+    assert not any("dvp" in a for a in mkv["mux"].argvs[0])
+    job.mux = replace(job.mux, container="mp4")
+    mp4 = {s.id: s for s in build_steps(job, plan, rule_set, APP, tmp_path / "out" / "Show.S01E01.mp4").steps}
+    added = [a for a in mp4["mux"].argvs[0] if "dvp=" in a]
+    assert [dvp in a for a in added] == ([True] if dvp else [])
+
+
 def test_dolby_vision_is_carried_into_x265(rule_set, tmp_path, monkeypatch):
     plan = make_plan(tmp_path)
     job = dv_job(plan, tmp_path)

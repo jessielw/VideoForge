@@ -30,6 +30,13 @@ src/videoforge/
                          .idx / .sub read (MPEG-PS packs) and written as mkvextract writes them
     subtext.py           SRT and ASS / SSA cues from a file or MKV blocks, as plain text (ASS keeps its style);
                          an MKV text track written as mkvextract writes it
+    extract.py           Batch extract (Tools page): mkvmerge -J -> what a file holds; subtitle tracks the Cues cover
+                         block for block (mkvmerge's statistics) written natively, the rest in one mkvextract call per
+                         file (every mode in one pass), a failed fast read falling back to it; gMKVExtract's names,
+                         written to a staging folder and moved into place per file
+    mkvheader.py         Header edit (Tools page): an MKV's title and tracks' names, languages and flags by mkvmerge -J;
+                         an edit checked against the file as it is now (by TrackNumber and type), then one mkvpropedit
+                         call with only what changes (in place, no remux)
     subpreview.py        One shape for the subtitle preview: a track's cues (text, or an image per cue drawn on
                          request) and what Save writes; server/routes/subs.py serves it (a track kept per file)
     template.py          Template: a job's whole run (video, crop mode, encoder, audio by position or rules,
@@ -51,6 +58,8 @@ src/videoforge/
       vs.py              VapourSynth: plugin path, clip cache, info, RGB frames (run in the preview worker)
       preview.py         The preview worker: a child process holding the clips; JSON over stdin/stdout
       ffindex.py         FFMS2's index with progress, through the plugin's own ffms2.dll (ctypes)
+      batch_index.py     Batch index (Tools page): a source's index per source filter, built without a job where a
+                         job's index step finds it (the work folder's top, the same file name)
       metrics.py         A test encode's quality (vszip SSIMULACRA2, XPSNR) against its script, as JSON; run as
                          `python -m`, out of the server process
       fieldscan.py       The field scan: every frame of the source through VFM at both field orders (combed as
@@ -125,6 +134,12 @@ src/videoforge/
     queue.py             The queue scheduler admits jobs in order with per-job workers and tokens. Start/stop/cancel, pause/resume, priority;
                          the index lane (its own thread: work folder, script, source index; nothing else)
     events.py            Progress, log lines and job changes -> WebSocket /api/events
+    extract_runner.py    Batch extract's runs: one batch at a time on its own thread, beside the queue; its state as
+                         "extract" events (routes/tools.py serves identify, run, cancel, and Header edit's read and
+                         write: one file per request, refused while a job reads that file)
+    index_runner.py      Batch index's runs: one batch beside the queue; each file's source taken from the queue first
+                         (JobQueue.claim_source: skipped while a job on it is queued, running or in the index lane;
+                         meanwhile its jobs can't be queued, the lane holds them, the preview refuses them)
     routes/              fs (folder browser), jobs, media (probe), video (frames, crop, script),
                          rule sets, presets, profiles
   applog.py              The app log (stdlib logging under "videoforge"): <data dir>/logs, a file per session
@@ -192,7 +207,7 @@ index ─► script info ─► qpf/chapters ─┬► video (vspipe | x264/x265
 
 ## Logs and job records
 
-- **App log** (`applog.py`): modules log through `logging.getLogger(__name__)`; `serve` calls `applog.setup()`: `<data dir>/logs/videoforge_<YYYY-mm-dd_HH-MM-SS>.log` (newest 50 kept, 10 MB per part) and the console, behind a QueueHandler/QueueListener. uvicorn runs with `log_config=None`, so its loggers land there too. Never fatal: an unwritable data folder means console only. Job tool output doesn't go here.
+- **App log** (`applog.py`): modules log through `logging.getLogger(__name__)`; `serve` calls `applog.setup()`: `<data dir>/logs/videoforge_<YYYY-mm-dd_HH-MM-SS>.log` (newest 50 kept, 10 MB per part) and the console, behind a QueueHandler/QueueListener. uvicorn runs with `log_config=None`, so its loggers land there too. Never fatal: an unwritable data folder means console only. Job tool output doesn't go here. `GET /api/app-log` (`applog.tail()`) gives the session file's last lines, reaching into the `.1` part after a rollover, for the Log page's **App** tab.
 - **Job-folder text log** (`<source>_tmp/<label>/videoforge.log`, the queue's `_open_log`/`_log`): every run and index of the job (headed `### <name> (<label>)`), a time on each line, tool output prefixed `[x264]` etc., progress-only lines (indexers, mkvmerge) at every 10% (`steps._THIN_PROGRESS`; the progress bar still sees each one), and `Job record: ...` / `Job complete: <output>` at the end of a finished run.
 - **Job record and events** (`core/record.py`, the public format in `docs/job-record.md`): the queue makes a `RunRecorder` per run (output from `build.job_output`): `<output name>.videoforge.jsonl` in the job folder gets run.started, step.started/finished (from on_step), run.finished; a run that writes the output writes `<output name>.videoforge.json` (source, output, video settings and script, each audio/subtitle output with the source track it came from, chapters, steps, issues, tool versions via `tools.versions`, cached per file and mtime). A failed run leaves the last record. The same events (and the index lane's index.started/finished) go to `<data dir>/logs/events.jsonl` (`JsonLines`, rolls at 10 MB). Writing them never fails a job.
 - **Output naming** (`core/naming.py`, `MuxSettings.name_template` / `template_file_name` / `template_title` / `name_suffix`, saved in templates): a token template in NfoForge's syntax names the file (a typed `JobSpec.output_name` wins, else `RuleSet.output_stem`) and/or an MKV's segment title (mkvmerge `--title`; MP4Box writes none). Codec, HDR and resolution tokens come from the plan and spec (the first audio output, the encoder, `hdr.keeps_dv` / `keeps_hdr10plus`, `VideoSettings.output_size`), never the source's tags; title, year, episode, edition and medium from the source's name through guessit (imported lazily, about 1 s; cached per name). The name is known at plan time, so `_refresh_outputs` compares it before the run. The suffix goes after the label. Settings' `NamePolicy` per rule set (`SavedSettings.naming`, `JobQueue.name_policies`) sets the two switches where a job takes a template or its rule set's defaults (`JobQueue._name_by_policy`: `add`, and `edit` with a template), never over a job's own mux edit, so the Output tab always shows what the job does; `/api/rule-sets` carries each rule set's policy for the Templates page's note.
@@ -207,7 +222,7 @@ index ─► script info ─► qpf/chapters ─┬► video (vspipe | x264/x265
 
 ## Frontend
 
-Pages: New jobs | Queue (job list + job editor tabs: Video, Encoder, Audio, Subtitles, Output, Log) | Templates | Log | Settings. The frame preview (zoom, pan, crop overlay, auto-crop), the folder browser and the encoder option panels are ported from the user's video-forge React app. Live updates come over one WebSocket. The video editor's view (preview/output/script, frame, zoom, scroll, boost, unsaved script text) is kept per job in memory (`src/lib/videoView.svelte.ts`) until the job leaves the queue.
+Pages: New jobs | Queue (job list + job editor tabs: Video, Encoder, Audio, Subtitles, Output, Log) | Templates | Tools (a tab per tool, each list kept while the app is open: Batch extract in `src/lib/extract.svelte.ts`, Batch index in `src/lib/batchIndex.svelte.ts`, Header edit in `src/lib/headerEdit.svelte.ts`, which stages changes and writes each changed file with one request; both share `src/lib/trackFilter.ts` and `TrackFilterBar`) | Log | Settings. The frame preview (zoom, pan, crop overlay, auto-crop), the folder browser and the encoder option panels are ported from the user's video-forge React app. Live updates come over one WebSocket. The video editor's view (preview/output/script, frame, zoom, scroll, boost, unsaved script text) is kept per job in memory (`src/lib/videoView.svelte.ts`) until the job leaves the queue.
 
 File paths: a page in a browser never learns a dropped file's path, so paths come from the clipboard. Every path field uses `pathDrop` (`src/lib/dropPaths.svelte.ts`): pasted paths (one per line, quotes and file:// URIs undone; Explorer: Ctrl+Shift+C, then Ctrl+V), checked by `POST /api/fs/kinds` (file, folder, missing, outside the roots) against the field's rule. A drop shows a hint on how to paste instead. Fields: New jobs slots, the track editor's list (Audio/Subtitles), Output folder and Chapters on the Output tab.
 

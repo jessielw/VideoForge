@@ -1035,6 +1035,41 @@ test("the toolbar's first row stays put when a job starts or indexing runs, so C
   expect(fixture.errors).toEqual([])
 })
 
+for (const wide of [false, true])
+  test(`the priority button sits beside Pause like it, and names the priority set on the toolbar${wide ? ', in a wide font' : ''}`, async ({
+    page,
+  }) => {
+    const fixture = await queueFixture(page, 3, ['ready'])
+    if (wide) await page.addStyleTag({ content: WIDE_FONT })
+    const running = {
+      type: 'queue',
+      running: true,
+      current: 'job-0',
+      stop_after_current: false,
+      paused: false,
+      priority: null,
+      queued: 1,
+      indexing: null,
+      sampling: null,
+      index_queued: 0,
+      index_held: 0,
+    }
+    fixture.send(running)
+    const pause = page.getByRole('button', { name: 'Pause', exact: true })
+    const priority = page.getByRole('button', { name: 'Process priority: as in Settings', exact: true })
+    await expect(priority).toHaveText('Priority')
+    const [p, q] = [(await pause.boundingBox())!, (await priority.boundingBox())!]
+    expect([q.y, q.height]).toEqual([p.y, p.height])
+    expect(await priority.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe(
+      await pause.evaluate((el) => getComputedStyle(el).borderTopWidth),
+    )
+    fixture.send({ ...running, priority: 'below_normal' })
+    await expect(page.getByRole('button', { name: 'Process priority: Below normal', exact: true })).toHaveText(
+      'Below normal',
+    )
+    expect(fixture.errors).toEqual([])
+  })
+
 test('a paused queue has one primary button, and a pressed Pause after pass 1 is not primary', async ({ page }) => {
   const fixture = await queueFixture(page, 3, ['ready'])
   const primary = page.locator('button.bg-primary')
@@ -2065,6 +2100,37 @@ test('a row with nothing left to say after its group is one line', async ({ page
   const list = page.getByRole('region', { name: 'Queue list', exact: true })
   await expect(list.locator('[data-row]').first().locator('.readout').last()).toHaveText('x265 · 0 audio · 0 subs')
   await expect(list.locator('[data-job="job-0"] .readout')).toHaveCount(0)
+  expect(fixture.errors).toEqual([])
+})
+
+test("a group's box shows a spinner while its jobs are queued, and more clicks don't queue them again", async ({
+  page,
+}) => {
+  const fixture = await queueFixture(page, 4, ['ready'])
+  for (const j of fixture.jobs) [j.group, j.group_name] = ['g1', 'Show S01']
+  fixture.refresh()
+  // A slow answer, as a season's check for earlier files can be.
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/api/queue/reuse', async (route) => {
+    await answered
+    await route.fulfill({ json: { jobs: [] } })
+  })
+  const list = page.getByRole('region', { name: 'Queue list', exact: true })
+  const box = list.getByRole('checkbox', { name: 'Queued: every job in Show S01' })
+  const at = (await box.boundingBox())!
+  await box.click()
+  await expect(list.getByRole('status', { name: 'Queueing… Show S01' })).toBeVisible()
+  await expect(list.getByRole('status', { name: 'Queueing… Episode 00001' })).toBeVisible()
+  await expect(box).toHaveCount(0)
+  for (let n = 0; n < 3; n++) await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
+  await list.locator('[data-job="job-2"]').click()
+  await expect(page.getByRole('button', { name: 'Queue (1)' })).toBeDisabled()
+  answer()
+  await expect(box).toBeVisible()
+  await expect(list.getByRole('status', { name: /^Queueing…/ })).toHaveCount(0)
+  const enqueues = fixture.calls.filter((c) => c.path === '/api/queue/enqueue')
+  expect(enqueues.map((c) => c.body.ids)).toEqual([['job-0', 'job-1', 'job-2', 'job-3']])
   expect(fixture.errors).toEqual([])
 })
 

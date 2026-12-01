@@ -38,6 +38,43 @@ class _Track:
         return None
 
 
+def test_an_mp4_probe_takes_track_names_from_mediainfo(monkeypatch, tmp_path):
+    """mkvmerge reads no MP4 track names; MediaInfo reads the handler name MP4Box writes, as a release check does."""
+    ident = {
+        "container": {"recognized": True, "type": "MP4/QuickTime"},
+        "tracks": [
+            {
+                "id": 0,
+                "type": "video",
+                "codec": "HEVC/H.265/MPEG-H",
+                "properties": {"number": 1, "pixel_dimensions": "3840x2160"},
+            },
+            {
+                "id": 1,
+                "type": "audio",
+                "codec": "AC-3",
+                "properties": {"number": 2, "language": "jpn", "audio_channels": 8},
+            },
+        ],
+    }
+    tracks = [
+        _Track(track_type="Video", track_id=1, format="HEVC", frame_rate="23.976"),
+        _Track(
+            track_type="Audio",
+            track_id=2,
+            format="AC-3",
+            commercial_name="Dolby Digital Plus",
+            channel_s=8,
+            title="E-AC-3 7.1",
+        ),
+    ]
+    monkeypatch.setattr(probe_mod, "mkvmerge_identify", lambda *_: ident)
+    monkeypatch.setattr(probe_mod.MediaInfo, "parse", lambda *_: _Track(tracks=tracks))
+    info = probe_mod.probe(tmp_path / "out.mp4", "mkvmerge")
+    assert [a.title for a in info.audio] == ["E-AC-3 7.1"]
+    assert info.video is not None and info.video.format == "HEVC"
+
+
 def test_an_m2ts_probe_times_its_video_and_splits_the_truehd_core(monkeypatch, tmp_path):
     """mkvmerge has no frame duration for a TS (or an MP4): MediaInfo's 23.976 is taken as 24000/1001. A Blu-ray
     TrueHD PID's AC-3 core is a track of its own in mkvmerge, under the PID; MediaInfo's one track is the TrueHD's."""
@@ -97,6 +134,7 @@ def test_an_m2ts_probe_times_its_video_and_splits_the_truehd_core(monkeypatch, t
     info = probe_mod.probe(tmp_path / "00005.m2ts", "mkvmerge")
     assert info.video is not None and info.video.default_duration_ns == 41708333 and info.video.frames == 31612
     assert (info.video.scan_type, info.video.scan_order, info.video.interlaced) == ("Interlaced", "TFF", True)
+    assert info.video.format == "VC-1"  # MediaInfo's, for a rule set's codec check
     truehd, core, ac3 = info.audio
     assert (truehd.codec, truehd.number, truehd.core, truehd.size_bytes) == (C.TRUEHD, 4352, False, 73835104)
     assert (core.codec, core.number, core.core, core.size_bytes) == (C.AC3, 4352, True, None)

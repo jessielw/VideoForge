@@ -17,6 +17,13 @@ import type {
   EncoderName,
   EncoderSettings,
   EncoderBundle,
+  ExtractSource,
+  ExtractState,
+  IndexSource,
+  IndexState,
+  SourceFilter,
+  HeaderChange,
+  HeaderFile,
   FilterPreset,
   NamePolicy,
   NameTokens,
@@ -142,6 +149,9 @@ export type SpecChanges = Partial<
 
 export const api = {
   health: () => get<{ ok: boolean; version: string }>('/api/health'),
+  // this server session's app log: its last lines, its file (null: none could be made) and the logs folder
+  appLog: (tail?: number) =>
+    get<{ path: string | null; folder: string; lines: string[] }>(`/api/app-log${tail ? `?tail=${tail}` : ''}`),
   ruleSets: () => get<RuleSet[]>('/api/rule-sets'),
   presets: () => get<Presets>('/api/presets'),
   exportAudio: (bundle: AudioBundle) => post<AudioBundle>('/api/presets/audio/export', bundle),
@@ -381,4 +391,33 @@ export const api = {
     post<Crop & { origin: string }>(`/api/jobs/${id}/video/autocrop?samples=${samples}`),
   script: (id: string) => get<ScriptParts>(`/api/jobs/${id}/video/script`),
   checkScript: (id: string) => get<ScriptCheck>(`/api/jobs/${id}/video/check`),
+
+  // Tools › Batch extract: what each MKV holds (a folder: its MKVs), then one batch at a time beside the queue
+  extractIdentify: (paths: string[]) =>
+    post<{ files: ExtractSource[]; left: { path: string; reason: string }[] }>('/api/tools/extract/identify', {
+      paths,
+    }),
+  extractState: () => get<ExtractState>('/api/tools/extract'),
+  extractRun: (body: {
+    files: { path: string; keys: string[] }[]
+    folder: string | null
+    chapters: 'xml' | 'ogm'
+    overwrite: boolean
+  }) => post<ExtractState>('/api/tools/extract/run', body),
+  extractCancel: () => post<ExtractState>('/api/tools/extract/cancel'),
+
+  // Tools › Batch index: the sources the paths name (a folder: its sources and its subfolders'), each with the
+  // source filters it has an index for; then one batch at a time beside the queue
+  indexList: (paths: string[]) =>
+    post<{ files: IndexSource[]; left: { path: string; reason: string }[] }>('/api/tools/index/list', { paths }),
+  indexState: () => get<IndexState>('/api/tools/index'),
+  indexRun: (body: { paths: string[]; filters: SourceFilter[]; replace: boolean }) =>
+    post<IndexState>('/api/tools/index/run', body),
+  indexCancel: () => post<IndexState>('/api/tools/index/cancel'),
+  indexDrop: (path: string) => post<IndexState>('/api/tools/index/drop', { path }),
+
+  // Tools › Header edit: each MKV's title and tracks; one file's changes written in place (mkvpropedit)
+  headerRead: (paths: string[]) =>
+    post<{ files: HeaderFile[]; left: { path: string; reason: string }[] }>('/api/tools/header/read', { paths }),
+  headerWrite: (change: HeaderChange) => post<HeaderFile>('/api/tools/header/write', change),
 }

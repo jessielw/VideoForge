@@ -48,7 +48,7 @@ Between 1130 and 1439 CSS pixels, opening one job collapses the menu to icons an
 
 ## Queue jobs
 
-A job runs only once it's queued. Queue it when its settings are final: tick its box in the queue list, in the column under **Queued**, or **Queue** at the top of its editor (they're the same switch), or select several jobs and use **Queue (N)** on the toolbar. A queued job is locked: its settings are read-only and its preview doesn't change, so what the queue will encode is what you see. Its row shows a lock before **Queued**. Untick it (or **Unqueue (N)**) to edit it again; the queue leaves it out until it's queued again.
+A job runs only once it's queued. Queue it when its settings are final: tick its box in the queue list, in the column under **Queued**, or **Queue** at the top of its editor (they're the same switch), or select several jobs and use **Queue (N)** on the toolbar. A queued job is locked: its settings are read-only and its preview doesn't change, so what the queue will encode is what you see. Its row shows a lock before **Queued**. Untick it (or **Unqueue (N)**) to edit it again; the queue leaves it out until it's queued again. Queueing a whole season can take a few seconds while VideoForge checks each job for finished files from an earlier run: until it's done, the boxes it's working on show a spinner and ignore more clicks.
 
 A job queued while the queue runs is picked up in its turn, in queue order. Queueing a completed, failed or canceled job runs it again; unticking it before it runs keeps its last result. A job can't be queued while it's being probed, indexed or crop-detected, or while it's blocked.
 
@@ -68,6 +68,8 @@ Variants with separate job folders can run together. Matching encodes share a fi
 
 Use **Index** on the Queue toolbar to index selected jobs, or all jobs if none are selected. Indexing creates the source index and working script without starting an encode. A job's preview opens only after its source is indexed; opening an editor never starts a full-source read by itself.
 
+To index files before they have jobs (a season, or a folder of movies), use [Tools → Batch index](tools.md#batch-index).
+
 By default a new job is indexed as soon as it is probed (**Settings → Index new jobs**), and its crop is detected after the index (**Auto-crop new jobs**, which indexes the job even with the first option off). Turn them off to index only when you ask. New jobs are indexed top to bottom in queue order: a job waits for a job above it that is still being probed. A template with a fixed crop keeps its crop, and a crop you set by hand always wins.
 
 For a source MediaInfo reports as interlaced or with pulldown flags, the lane then runs a [field scan](fields.md#field-scan). The job shows **Scanning fields**: its preview opens and it can be edited, and it can be queued once the scan is done. A template with **Field: Scan per job** puts such a job in the lane even with **Index new jobs** off.
@@ -78,9 +80,9 @@ BestSource's first index decodes the whole video and can take substantially long
 
 ## Pause, stop, and cancel
 
-Use **Cancel job** on a running job’s row to cancel that job. **Stop after active jobs** leaves the remaining jobs queued while active runs finish. **Cancel active jobs and stop** cancels every active full job and leaves pending jobs queued.
+Use **Cancel job** on a running job’s row to cancel that job. **Stop after active jobs** leaves the remaining jobs queued while active runs finish. **Cancel and stop** cancels every active full job and leaves pending jobs queued.
 
-**Pause**, **Resume**, and **Priority** apply to all running tools, including the index/sample lane. **Stop indexing** controls that lane separately: it cancels what the lane is running and takes out the jobs waiting in it. The button is named for what's running: **Stop field scan**, **Stop test encode** or **Stop CRF search** while those run, otherwise **Stop indexing**. Its tooltip says how many waiting jobs it takes out. By default one sample or CRF search can run alongside full jobs, including an exclusive encode. Select **Count samples and CRF searches toward job limits** to apply the total, encoder limits and exclusivity to samples too.
+**Pause**, **Resume**, and **Priority** apply to all running tools, including the index/sample lane. The **Priority** button beside Pause names the priority you set there (**Below normal**, **High**…), or reads **Priority** while running tools use the ones in Settings › Queue & indexing. **Stop indexing** controls that lane separately: it cancels what the lane is running and takes out the jobs waiting in it. The button is named for what's running: **Stop field scan**, **Stop test encode** or **Stop CRF search** while those run, otherwise **Stop indexing**. Its tooltip says how many waiting jobs it takes out. By default one sample or CRF search can run alongside full jobs, including an exclusive encode. Select **Count samples and CRF searches toward job limits** to apply the total, encoder limits and exclusivity to samples too.
 
 Untick a queued job, or use **Unqueue** on selected queued jobs, to unlock their settings without removing the jobs or files. This does not cancel a running job.
 
@@ -112,6 +114,6 @@ A job with errors or warnings shows how many in its header and its queue row, su
 
 A done (or invalid) job's header says what its last run made: the output's size, that as a share of the source, its overall bitrate, how long the run took and how many steps it reused. It's taken as the run ends, so it stays after an action moves the file or the work folder is deleted.
 
-Use the job's **Log** tab for one job, or the **Log** page for all jobs. For persistent paths and cleanup, see [Storage and backups](../configuration/storage.md).
+Use the job's **Log** tab for one job, or the **Log** page for all jobs. The Log page's **App** tab shows the server's own log for this session (startup, settings, jobs started and finished, errors) with the path of its file, so you can read it without going to the server's data folder. It reloads every few seconds while **Follow** is ticked. For persistent paths and cleanup, see [Storage and backups](../configuration/storage.md).
 
 Opening the Log tab during a run restores its history and live steps. Reconnecting refreshes job details and log snapshots. Initial connection failures retry automatically; **Retry now** retries immediately, including the required catalogs.

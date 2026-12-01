@@ -29,6 +29,9 @@ CUE_TRACK, CUE_CLUSTER, CUE_RELATIVE = 0xF7, 0xF1, 0xF0
 CLUSTER, CLUSTER_TIMESTAMP, SIMPLE_BLOCK, BLOCK_GROUP, BLOCK = 0x1F43B675, 0xE7, 0xA3, 0xA0, 0xA1
 BLOCK_DURATION = 0x9B
 
+# A Matroska file's extensions (what mkvextract and mkvpropedit take)
+EXTENSIONS = (".mkv", ".mka", ".mks", ".mk3d", ".webm")
+
 ZLIB, HEADER_STRIPPING = 0, 3
 _BLOCK_READ = 16 * 1024  # one read takes most subtitle blocks whole
 # Blocks read at once, each on its own handle: a cue point costs a seek or two, and on a network share the
@@ -241,21 +244,23 @@ class MatroskaFile:
         jobs = [(ref.cluster, ref.relative) for ref in refs if ref.relative is not None]
         jobs += [(cluster, None) for cluster in dict.fromkeys(r.cluster for r in refs if r.relative is None)]
 
-        def fetch(job: tuple[int, int | None]) -> list[tuple[int, bytes, int | None]]:
+        def fetch(job: tuple[int, int | None]) -> list[tuple[int, int, bytes, int | None]]:
             cluster, relative = job
             if relative is None:
                 return self._scan_cluster(self._segment + cluster, number)
             return [self._block_at(self._segment + cluster, relative, number)]
 
-        out: dict[int, tuple[bytes, int | None]] = {}
+        # Each block once, by where it is: a cluster scanned and a cue into it find the same block, while
+        # blocks sharing a timestamp (ASS lines that start together) are each their own.
+        out: dict[int, tuple[int, bytes, int | None]] = {}
         with ThreadPoolExecutor(max_workers=min(READERS, len(jobs)), thread_name_prefix="mkv-read") as pool:
             for found in pool.map(fetch, jobs):
-                for ts, raw, duration in found:
-                    out.setdefault(ts, (raw, duration))
+                for pos, ts, raw, duration in found:
+                    out.setdefault(pos, (ts, raw, duration))
         scale = self.timestamp_scale
         return [
             Block(ts * scale, _decode(track, raw), None if duration is None else duration * scale)
-            for ts, (raw, duration) in sorted(out.items())
+            for _, (ts, raw, duration) in sorted(out.items(), key=lambda kv: (kv[1][0], kv[0]))
         ]
 
     def _cluster_data(self, pos: int) -> tuple[int, int | None]:
@@ -264,7 +269,8 @@ class MatroskaFile:
             raise MatroskaError(f"no Cluster at {pos}")
         return data, size
 
-    def _block_at(self, cluster: int, relative: int, number: int) -> tuple[int, bytes, int | None]:
+    def _block_at(self, cluster: int, relative: int, number: int) -> tuple[int, int, bytes, int | None]:
+        """(the block's position in the file, its timestamp, its frame, its duration)."""
         data, _ = self._cluster_data(cluster)
         pos = data + relative
         buf = self._read(pos, _BLOCK_READ)
@@ -284,9 +290,9 @@ class MatroskaFile:
         eid, size, j = _header(head, 0)
         if eid != CLUSTER_TIMESTAMP or size is None:
             raise MatroskaError("cluster without a leading timestamp")
-        return _uint(head[j : j + size]) + rel_ts, raw, duration
+        return pos, _uint(head[j : j + size]) + rel_ts, raw, duration
 
-    def _scan_cluster(self, cluster: int, number: int) -> list[tuple[int, bytes, int | None]]:
+    def _scan_cluster(self, cluster: int, number: int) -> list[tuple[int, int, bytes, int | None]]:
         """A cluster's blocks of the track, read child by child (a cue point without a relative position)."""
         data, size = self._cluster_data(cluster)
         if size is None:
@@ -312,7 +318,7 @@ class MatroskaFile:
                     if tn == number:
                         body, duration = _block_body(eid, self._read(cdata, csize))
                         _, rel_ts, raw = _block_parts(body)
-                        found.append((cluster_ts + rel_ts, raw, duration))
+                        found.append((pos, cluster_ts + rel_ts, raw, duration))
             pos = cdata + csize
         return found
 

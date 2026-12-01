@@ -17,7 +17,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Request, Response
 
-from videoforge.core import matroska, subpreview
+from videoforge.core import extract, matroska, subpreview
 from videoforge.core.models import SubTrack, track_key
 from videoforge.core.probe import TS
 from videoforge.server.routes.jobs import _entry, queue_of
@@ -82,10 +82,8 @@ def _read(t: SubTrack, path: Path, number: int | None) -> tuple[subpreview.Previ
 
 
 def save_paths(source: Path, number: int, language: str, suffixes: list[str], *, forced: bool = False) -> list[Path]:
-    """gMKVExtract's names, which pairing reads back as that source track ("_trackN_"); "_forced" after them
-    for the forced captions alone, which pairing reads as forced."""
-    stem = f"{source.stem}_track{number}_[{language or 'und'}]{'_forced' if forced else ''}"
-    return [source.with_name(stem + suffix) for suffix in suffixes]
+    """gMKVExtract's names next to the source (extract.track_paths)."""
+    return extract.track_paths(source, number, language, suffixes, forced=forced)
 
 
 @router.get("/jobs/{job_id}/subtitle-preview")

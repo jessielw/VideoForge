@@ -37,6 +37,7 @@ LOGGERS = ("videoforge", "uvicorn")  # uvicorn.error and .access propagate to "u
 _listener: logging.handlers.QueueListener | None = None
 _handler: logging.Handler | None = None
 _crash_file: TextIO | None = None
+_path: Path | None = None  # this session's file
 
 
 class _ConsoleHandler(logging.StreamHandler):
@@ -82,7 +83,7 @@ def _file_handler(data_dir: Path, keep: int) -> tuple[logging.Handler | None, Pa
 
 def setup(data_dir: Path | None, *, console: bool = True, level: int = logging.INFO, keep: int = KEEP) -> Path | None:
     """Start logging (again: an earlier setup's handlers are replaced). Returns the log file, or None."""
-    global _listener, _handler
+    global _listener, _handler, _path
     shutdown()
     handlers: list[logging.Handler] = []
     path, problem = None, ""
@@ -94,6 +95,7 @@ def setup(data_dir: Path | None, *, console: bool = True, level: int = logging.I
         stream = _ConsoleHandler(sys.stderr)
         stream.setFormatter(logging.Formatter(CONSOLE_FORMAT, "%H:%M:%S"))
         handlers.append(stream)
+    _path = path
     if not handlers:
         return None
     records: queue.SimpleQueue[logging.LogRecord] = queue.SimpleQueue()
@@ -142,6 +144,39 @@ def _watch_crashes(log_path: Path | None) -> None:
         faulthandler.enable(_crash_file, all_threads=True)
     except (OSError, RuntimeError):
         _crash_file = None
+
+
+def current() -> Path | None:
+    """This session's log file (None before setup, or when it couldn't be made)."""
+    return _path
+
+
+def _tail_of(path: Path, count: int) -> list[str]:
+    """The last `count` lines of a file, read back from its end."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            end = f.tell()
+            data, block = b"", 64 * 1024
+            while end > 0 and data.count(b"\n") <= count:
+                start = max(0, end - block)
+                f.seek(start)
+                data = f.read(end - start) + data
+                end = start
+    except OSError:
+        return []
+    lines = data.decode("utf-8", "replace").splitlines()
+    return lines[-count:] if count > 0 else []
+
+
+def tail(count: int) -> list[str]:
+    """This session's last `count` lines, taken from the part before when the file just rolled over."""
+    if _path is None or count <= 0:
+        return []
+    lines = _tail_of(_path, count)
+    if len(lines) < count:
+        lines = _tail_of(_path.with_name(_path.name + ".1"), count - len(lines)) + lines
+    return lines
 
 
 def shutdown() -> None:

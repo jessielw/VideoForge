@@ -39,6 +39,7 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 TS = "MPEG transport stream"  # mkvmerge's container type for a TS / M2TS
+MP4 = "MP4/QuickTime"  # ... and for an MP4
 
 
 class ProbeError(RuntimeError):
@@ -235,7 +236,9 @@ def probe(path: Path, mkvmerge: str, ffprobe: str = "") -> SourceInfo:
             same = ff_tracks.get(number, [])
             ff = same[taken] if taken < len(same) else None
         language = lang.normalize(props.get("language_ietf") or props.get("language"))
-        title = props.get("track_name") or ""
+        # mkvmerge reads no MP4 track names (MP4Box writes them as the handler name): MediaInfo's, as a release
+        # check reads them
+        title = props.get("track_name") or (str(getattr(mi, "title", None) or "") if container == MP4 else "")
 
         if kind == "video" and video is None:
             dims = (props.get("pixel_dimensions") or "0x0").split("x")
@@ -262,6 +265,7 @@ def probe(path: Path, mkvmerge: str, ffprobe: str = "") -> SourceInfo:
                 scan_type=str(getattr(mi, "scan_type", None) or ""),
                 scan_order=str(getattr(mi, "scan_order", None) or ""),
                 second_hevc=_second_hevc(mi_all, mi),
+                format=str(getattr(mi, "format", None) or ""),
             )
         elif kind == "audio":
             if mi is None and len(audio) < len(mi_audio) and mi_audio[len(audio)].track_id is None:

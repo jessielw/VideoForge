@@ -6,6 +6,7 @@
   import OutputFolderMenu from '../components/OutputFolderMenu.svelte'
   import PathSlot from '../components/PathSlot.svelte'
   import { tick, onDestroy } from 'svelte'
+  import { SvelteMap } from 'svelte/reactivity'
   import { Input } from '$lib/components/ui/input'
   import {
     defaultGroupName,
@@ -201,33 +202,53 @@
     if (matchingIds.length === 1) void focusJob(matchingIds[0])
   }
 
-  async function unqueue(ids = [...waitingSelected]) {
-    await api.dequeue(ids)
-    await app.refreshJobs()
-    if (ids.length > 1)
-      toast.success(`Unqueued ${plural(ids.length, 'job')}`, {
-        description: 'You can edit them again, and the queue skips them.',
-      })
+  // Jobs being queued or unqueued, until the server has answered and the list is fresh. Queueing a season can
+  // take a while (each job's earlier files are checked first): their boxes show a spinner meanwhile, and more
+  // clicks on them do nothing, so a slow answer isn't taken for a missed click and sent again.
+  const inFlight = new SvelteMap<string, 'queue' | 'unqueue'>()
+  async function holding(ids: string[], kind: 'queue' | 'unqueue', fn: (ids: string[]) => Promise<void>) {
+    const free = ids.filter((id) => !inFlight.has(id))
+    if (!free.length) return
+    for (const id of free) inFlight.set(id, kind)
+    try {
+      await fn(free)
+    } finally {
+      for (const id of free) inFlight.delete(id)
+    }
+  }
+  const anyInFlight = (ids: string[]) => ids.some((id) => inFlight.has(id))
+
+  function unqueue(ids = [...waitingSelected]) {
+    return holding(ids, 'unqueue', async (ids) => {
+      await api.dequeue(ids)
+      await app.refreshJobs()
+      if (ids.length > 1)
+        toast.success(`Unqueued ${plural(ids.length, 'job')}`, {
+          description: 'You can edit them again, and the queue skips them.',
+        })
+    })
   }
 
   // Queued: locked (read-only), and the queue runs it, even one already running. Edits still saving go first.
   // A running queue takes it at once, so the reuse question is asked here, not on Start.
-  async function queue(ids = [...queueableSelected]) {
-    await saves.flush()
-    const reuse = await reuseQuestion.ask(ids, 'queue')
-    if (!reuse) return
-    const { enqueued } = await api.enqueue(ids, reuse)
-    await app.refreshJobs()
-    if (enqueued.length < ids.length) {
-      toast.warning(`Queued ${enqueued.length} of ${plural(ids.length, 'job')}`, {
-        description:
-          "The others can't be queued while VideoForge reads their tracks, indexes them, detects their crop or runs a test encode or CRF search, or while they're blocked.",
-      })
-    } else if (ids.length > 1)
-      toast.success(`Queued ${ids.length} jobs`, {
-        description:
-          "You can't edit them while they're queued. Start queue runs them, or a running queue picks them up in their turn.",
-      })
+  function queue(ids = [...queueableSelected]) {
+    return holding(ids, 'queue', async (ids) => {
+      await saves.flush()
+      const reuse = await reuseQuestion.ask(ids, 'queue')
+      if (!reuse) return
+      const { enqueued } = await api.enqueue(ids, reuse)
+      await app.refreshJobs()
+      if (enqueued.length < ids.length) {
+        toast.warning(`Queued ${enqueued.length} of ${plural(ids.length, 'job')}`, {
+          description:
+            "The others can't be queued while VideoForge reads their tracks, indexes them (here or in Tools › Batch index), detects their crop or runs a test encode or CRF search, or while they're blocked.",
+        })
+      } else if (ids.length > 1)
+        toast.success(`Queued ${ids.length} jobs`, {
+          description:
+            "You can't edit them while they're queued. Start queue runs them, or a running queue picks them up in their turn.",
+        })
+    })
   }
 
   // The routed job is selected once it's in the list (the prune below would undo it otherwise).
@@ -1128,9 +1149,12 @@
         {#if app.queue.running || working || app.queue.paused || indexing}
           <div class="flex flex-wrap items-center gap-1">
             {#if app.queue.running}
-              <Button variant="outline" onclick={() => act(api.cancel)}>
-                <SquareIcon />Cancel active jobs and stop
-              </Button>
+              <!-- Short on screen so Pause and Priority fit beside it in a narrow list, even in a wider font -->
+              <Tip text="Cancel every active job and stop; the remaining jobs stay queued">
+                <Button variant="outline" aria-label="Cancel active jobs and stop" onclick={() => act(api.cancel)}>
+                  <SquareIcon />Cancel and stop
+                </Button>
+              </Tip>
             {/if}
             {#if working || app.queue.paused}
               {#if app.queue.paused}
@@ -1153,7 +1177,14 @@
                 >
                   <DropdownMenu.Trigger disabled={!working}>
                     {#snippet child({ props })}
-                      <Button {...props} variant="ghost" size="icon" aria-label="Process priority"><GaugeIcon /></Button
+                      <!-- Outlined and named like Pause beside it; it says the priority set here, if any. -->
+                      <Button
+                        {...props}
+                        variant="outline"
+                        aria-label={`Process priority: ${app.queue.priority ? PRIORITY_LABEL[app.queue.priority] : 'as in Settings'}`}
+                        ><GaugeIcon /><span class="max-sm:hidden"
+                          >{app.queue.priority ? PRIORITY_LABEL[app.queue.priority] : 'Priority'}</span
+                        ><ChevronDownIcon class="text-muted-foreground max-sm:hidden" /></Button
                       >
                     {/snippet}
                   </DropdownMenu.Trigger>
@@ -1291,12 +1322,24 @@
             <Tip
               text="Queues the selected jobs, so they can't be edited. Start queue runs them, or a running queue picks them up in their turn."
             >
-              <Button variant="outline" onclick={() => act(() => queue())}>Queue ({queueableSelected.length})</Button>
+              <Button
+                variant="outline"
+                disabled={anyInFlight(queueableSelected)}
+                aria-busy={anyInFlight(queueableSelected)}
+                onclick={() => act(() => queue())}
+                >{#if anyInFlight(queueableSelected)}<LoaderCircleIcon class="animate-spin" />{/if}Queue ({queueableSelected.length})</Button
+              >
             </Tip>
           {/if}
           {#if waitingSelected.length}
             <Tip text="Takes the selected jobs out of the queue so you can edit them. Their settings and files stay.">
-              <Button variant="outline" onclick={() => act(() => unqueue())}>Unqueue ({waitingSelected.length})</Button>
+              <Button
+                variant="outline"
+                disabled={anyInFlight(waitingSelected)}
+                aria-busy={anyInFlight(waitingSelected)}
+                onclick={() => act(() => unqueue())}
+                >{#if anyInFlight(waitingSelected)}<LoaderCircleIcon class="animate-spin" />{/if}Unqueue ({waitingSelected.length})</Button
+              >
             </Tip>
           {/if}
         </div>
@@ -1418,6 +1461,19 @@
             onpointerdown={(e) => gripStart(e, dragged())}><GripVerticalIcon class="size-4" /></span
           >
         {/snippet}
+        {#snippet pendingBox(kind: 'queue' | 'unqueue', name: string)}
+          <!-- In the queued box's place (same size) while the server answers: clicks have nothing to land on. -->
+          {@const words = kind === 'queue' ? 'Queueing…' : 'Unqueueing…'}
+          <Tip text={words}>
+            <span
+              role="status"
+              aria-label={`${words} ${name}`}
+              class="flex size-4 shrink-0 items-center justify-center"
+            >
+              <LoaderCircleIcon aria-hidden="true" class="size-4 animate-spin text-primary" />
+            </span>
+          </Tip>
+        {/snippet}
         {#each rows as row, i (row.kind === 'job' ? row.job.id : `group:${row.group}:${i}`)}
           {#if row.kind === 'group'}
             {@const queuedJobs = groupQueued(row)}
@@ -1428,6 +1484,7 @@
             {@const outside = selectedOutside(row.group)}
             {@const inside = selectedInside(row.group)}
             {@const sharedLine = sharedLineOf(row)}
+            {@const busy = row.members.map((j) => inFlight.get(j.id)).find(Boolean)}
             <div
               data-row={i}
               class="relative flex min-h-10 items-center gap-1 border-b border-border/60 pl-2 text-sm
@@ -1436,19 +1493,25 @@
               {moving.size && row.members.every((j) => moving.has(j.id)) ? 'opacity-50' : ''}"
             >
               {@render dropLine(i)}
-              <Tip
-                text={queuedJobs.length === row.members.length
-                  ? 'All queued. Untick to unqueue the ones not running yet.'
-                  : 'Tick to queue every job in the group that can be queued'}
-              >
-                <Checkbox
-                  bind:checked={() => queuedJobs.length === row.members.length, (on) => act(() => queueGroup(row, on))}
-                  indeterminate={queuedJobs.length > 0 && queuedJobs.length < row.members.length}
-                  disabled={!canQueue && !queuedJobs.some((j) => j.status === 'queued')}
-                  tabindex={-1}
-                  aria-label={`Queued: every job in ${row.name}`}
-                />
-              </Tip>
+              {#if busy}
+                {@render pendingBox(busy, row.name)}
+              {:else}
+                <Tip
+                  text={queuedJobs.length === row.members.length
+                    ? 'All queued. Untick to unqueue the ones not running yet.'
+                    : 'Tick to queue every job in the group that can be queued'}
+                >
+                  <Checkbox
+                    bind:checked={
+                      () => queuedJobs.length === row.members.length, (on) => act(() => queueGroup(row, on))
+                    }
+                    indeterminate={queuedJobs.length > 0 && queuedJobs.length < row.members.length}
+                    disabled={!canQueue && !queuedJobs.some((j) => j.status === 'queued')}
+                    tabindex={-1}
+                    aria-label={`Queued: every job in ${row.name}`}
+                  />
+                </Tip>
+              {/if}
               <Button
                 variant="ghost"
                 size="icon"
@@ -1547,22 +1610,26 @@
               {@render dropLine(i)}
               <div class="flex shrink-0 items-start pt-2.5 pl-2">
                 <!-- Out of the tab order (the list is one stop): the keyboard queues a selection with Queue (N). -->
-                <Tip
-                  text={job.status === 'running'
-                    ? 'Running'
-                    : queued
-                      ? 'Queued and locked. Untick it to make changes.'
-                      : queueable(job.status)
-                        ? "Tick to queue it. It's locked while it's queued."
-                        : `Can't be queued while its status is ${STATUS_LABEL[job.status]}`}
-                >
-                  <Checkbox
-                    bind:checked={() => queued, (on) => act(() => (on ? queue([job.id]) : unqueue([job.id])))}
-                    disabled={job.status === 'running' || (!queued && !queueable(job.status))}
-                    tabindex={-1}
-                    aria-label={`Queued: ${job.name}${job.label ? ` (${job.label})` : ''}`}
-                  />
-                </Tip>
+                {#if inFlight.has(job.id)}
+                  {@render pendingBox(inFlight.get(job.id)!, job.name)}
+                {:else}
+                  <Tip
+                    text={job.status === 'running'
+                      ? 'Running'
+                      : queued
+                        ? 'Queued and locked. Untick it to make changes.'
+                        : queueable(job.status)
+                          ? "Tick to queue it. It's locked while it's queued."
+                          : `Can't be queued while its status is ${STATUS_LABEL[job.status]}`}
+                  >
+                    <Checkbox
+                      bind:checked={() => queued, (on) => act(() => (on ? queue([job.id]) : unqueue([job.id])))}
+                      disabled={job.status === 'running' || (!queued && !queueable(job.status))}
+                      tabindex={-1}
+                      aria-label={`Queued: ${job.name}${job.label ? ` (${job.label})` : ''}`}
+                    />
+                  </Tip>
+                {/if}
               </div>
               <button
                 data-job={job.id}

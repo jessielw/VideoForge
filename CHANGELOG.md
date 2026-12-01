@@ -4,6 +4,30 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-12-1
+
+### Added
+
+- A **DD (DEE)** audio encode: Dolby Digital (AC-3) through DeeZy and the Dolby Encoding Engine, as DDP (DEE) is made, for groups whose spec asks for DEE's AC-3 rather than ffmpeg's. It takes 1.0, 2.0, 5.0 and 5.1 at DEE's rates (96 to 640 kb/s; 224 to 640 for 5.0 and 5.1), with DeeZy's DRC, dialnorm, surround attenuation and stereo downmix (Dolby Pro Logic II among them) settings. Like DDP it codes the speakers the source has (a 7.0 source makes 5.0) and can make 5.1 from a 5.0, 6.0 or 7.0 source with a silent LFE. A rule set's dialnorm applies to it too.
+- Rule sets see the video format a job's encode will have: the probe reads each file's from MediaInfo (AVC, HEVC, AV1...), and a job that encodes carries its encoder's. A group's rule set can then block an encoder its spec doesn't allow at a resolution before anything is encoded, and check the format again on the finished file.
+- A **Tools** page for utilities that work on files without a job or the queue. Its first tool, **Batch extract**, does gMKVExtract's job for many MKVs at once. Add files or folders, tick tracks, attachments, chapters and tags by hand, per file, or with a filter (type, language, format, name: every Japanese ASS track in a season in one click), and extract them next to each source or into one folder. Subtitle tracks that the file's index covers are read through it, byte for byte what mkvextract writes. A season of 25 remuxes on a network share gave up two PGS tracks and its chapters per episode in 40 seconds, where mkvextract reads the whole file for each one (73 seconds per track). Audio, video and subtitle tracks without index entries go through one mkvextract call per file, which reads the file once for all of them. A fast read that fails falls back to mkvextract. Files already there are kept unless **Replace files already there** is ticked, and a canceled or failed file leaves no partial files.
+- **Tools → Header edit** does MKVToolNix's header editor's job for a whole season: track names, languages and flags (default, forced, hearing impaired, commentary, original, visual impaired, text descriptions, enabled), and each file's title. Tick tracks by hand or with the same filter as Batch extract, set what to change, and every change is staged and shown on its track before **Write**. mkvpropedit then rewrites each changed file's header in place, with no remux. **Default** and **Forced** offer **Only these**, which also turns the flag off on each file's other tracks of that type, and names can come from the language and flags (`English (Forced)`). Titles can come from the file names. A file a job is reading isn't written until the job is done.
+- **Tools → Batch index** indexes many sources ahead of their jobs. Add files, a season's folder, or a folder of movies each in its own folder (subfolders are searched, work folders skipped), tick FFMS2, BestSource and/or L-SMASH, and click **Index**. Each index goes in the source's work folder, where a job made later finds it, so its preview opens at once and its run skips the index. An index already there is kept unless **Replace indexes already there** is ticked. A source with a job that is queued, running or in the index lane is skipped. While the tool indexes a source, that source's jobs can't be queued, their preview waits, and the index lane holds them back until it's done.
+- The **Log** page has an **App** tab with the server's own log for this session: startup, settings, plugins, jobs started and finished, errors and tracebacks. Before, it was only in a file in the data folder, which is hard to reach when the server runs on another machine or in Docker, and the tray build has no console to show it. The tab shows the last 2000 lines with warnings and errors colored, reloads every few seconds while **Follow** is ticked, and has **Copy** for a bug report and the file's path to copy. The job output stays on the **Jobs** tab.
+
+### Changed
+
+- Updated dee_shim to 0.6.0 in the Windows tools bundle and Docker image.
+- The process priority control beside **Pause** is an outlined button like Pause, and it names the priority set there (**Below normal**, **High**…) or reads **Priority** when the Settings' priorities apply. Before, it was a bare gauge icon that didn't say what it was set to.
+- **Cancel active jobs and stop** reads **Cancel and stop**, so **Pause** and the priority button fit beside it on one line in the queue list (in some fonts the priority button wrapped onto a line of its own). Its tooltip says what it does.
+
+### Fixed
+
+- An x265 encode's Dolby Vision 8.1 muxed to MP4 was signalled as 8.6 (UHD Blu-ray compatible), so the output check marked the job invalid. MP4Box is now told it's 8.1, as mkvmerge writes it in an MKV.
+- An MP4's track names were read as empty (mkvmerge doesn't read them), so a rule set's check on a muxed MP4's titles failed. They're now read from MediaInfo, as a release check reads them.
+- Ticking a group's box (or a job's, or **Queue (N)**) gave no sign it was working while the jobs were checked for earlier files, which takes a few seconds for a season, so it looked like a missed click and got clicked again. The boxes being queued or unqueued now show a spinner until it's done, and further clicks on them, or **Queue (N)** / **Unqueue (N)** for them, do nothing meanwhile.
+- The subtitle preview and **Save .ass** dropped ASS lines that start at the same time as another line (signs often do): only the first of them was read. They are all read now, and the saved file matches mkvextract's.
+
 ## [0.2.2] - 2026-11-29
 
 ### Added

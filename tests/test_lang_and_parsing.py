@@ -168,6 +168,7 @@ def test_parse_mediainfo_text():
     info = parse_mediainfo_text(SAMPLE)
     assert info.name.endswith("x265-GROUP.mkv")
     assert info.video.width == 3840
+    assert info.video.format == "HEVC"
     assert info.has_chapters
     (a,) = info.audio
     assert (a.id, a.codec, a.layout, a.atmos, a.bitrate_kbps, a.delay_ms) == (
