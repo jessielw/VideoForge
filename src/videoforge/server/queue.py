@@ -329,6 +329,7 @@ class JobQueue:
         self.bus = bus or EventBus()
         self._entries: dict[str, Entry] = {}
         self._source_locks: dict[str, threading.Lock] = {}  # per work folder (Entry.source_lock)
+        self._tool_sources: set[str] = set()  # work folders Tools › Batch index is indexing (claim_source)
         self._removed: dict[str, tuple[Entry, int]] = {}  # last 100 removals, undo until server restart
         self._order: list[str] = []
         self._groups: dict[str, str] = {}  # queue groups: name by id (a batch shown together, e.g. a season)
@@ -1142,7 +1143,11 @@ class JobQueue:
         queued = []
         with self._lock:
             for e in self.entries():
-                if (e.state.status is None if wanted is None else e.id in wanted) and e.runnable:
+                if (
+                    (e.state.status is None if wanted is None else e.id in wanted)
+                    and e.runnable
+                    and not self._tool_busy(e)
+                ):
                     e.queued = True
                     e.index_queued = e.index_now = e.index_held = False  # the run indexes it first anyway
                     e.sample_percent = e.search = None
@@ -1193,7 +1198,7 @@ class JobQueue:
             entries = self.entries()
             if ids is not None:
                 wanted = set(ids)
-                return [e for e in entries if e.id in wanted and (e.runnable or e.queued)]
+                return [e for e in entries if e.id in wanted and ((e.runnable and not self._tool_busy(e)) or e.queued)]
             return [e for e in entries if e.queued]
 
     def reuse_offers(self, e: Entry) -> list[ReuseOffer]:
@@ -1701,6 +1706,9 @@ class JobQueue:
                 if self._contains_job_files(folder):
                     kept[str(folder)] = "It contains a job input or output"
                     continue
+                if _same_file(folder) in self._tool_sources:
+                    kept[str(folder)] = "Batch index is indexing its source"
+                    continue
                 try:
                     clean_work_dir(source, self.records_dir)
                 except OSError as ex:
@@ -1709,6 +1717,39 @@ class JobQueue:
             deleted.append(str(folder))
             logger.info("Work folder deleted: %s", folder)
         return deleted, kept
+
+    # --- Tools › Batch index ------------------------------------------------------------
+
+    def claim_source(self, source: Path) -> str:
+        """Tools › Batch index takes a source to index it: "" once taken, else why it can't (a job on the source is
+        queued, running, or in the index lane). Until release_source, the source's jobs can't be queued, and the
+        index lane holds them back."""
+        folder = _same_file(work_dir(source))
+        with self._lock:
+            for e in self._entries.values():
+                if _same_file(e.spec.work_dir) != folder:
+                    continue
+                if e.running or e.queued:
+                    return f"{_variant(e)} is queued or running"
+                if e.indexing or e.index_queued or e.sampling or e.scanning or e.cropping:
+                    return f"{_variant(e)} is in the index lane"
+            self._tool_sources.add(folder)
+        self._queue_changed()
+        return ""
+
+    def release_source(self, source: Path) -> None:
+        with self._lock:
+            self._tool_sources.discard(_same_file(work_dir(source)))
+        self._index_wake.set()
+        self._queue_changed()
+
+    def tool_indexing(self, e: Entry) -> bool:
+        """Whether Batch index is indexing the job's source now."""
+        with self._lock:
+            return self._tool_busy(e)
+
+    def _tool_busy(self, e: Entry) -> bool:
+        return bool(self._tool_sources) and _same_file(e.spec.work_dir) in self._tool_sources
 
     # --- the index lane ------------------------------------------------------------------
 
@@ -1834,6 +1875,8 @@ class JobQueue:
         return frozenset().union(*(disks(p) for p in paths))
 
     def _index_wait(self, e: Entry, busy: frozenset[str]) -> str:
+        if self._tool_busy(e):
+            return "Waiting for Batch index, which is indexing this source"
         if self._runs:
             paths = RunPaths.for_job(e.spec, None)
             if any(paths.conflicts(run.paths) for run in self._runs.values()):

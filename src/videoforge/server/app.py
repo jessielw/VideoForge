@@ -33,6 +33,7 @@ from videoforge.server import managed_presets
 from videoforge.server.boundary import BrowserBoundary
 from videoforge.server.events import EventHub
 from videoforge.server.extract_runner import ExtractRunner
+from videoforge.server.index_runner import IndexRunner
 from videoforge.server.queue import JobQueue, Services
 from videoforge.server.routes import (
     config,
@@ -130,6 +131,7 @@ def create_app(
     plugin_report = load_plugins(settings.plugins_dir, saved.disabled_plugins)
     plugin_settings = plugin_manager.effective_settings(base.plugins, saved.plugin_settings)
     extract_runner = ExtractRunner(events)
+    index_runner = IndexRunner(events, job_queue)
     plugins = PluginHost(
         plugin_report, bus, data_dir=settings.plugin_data_dir, settings=plugin_settings, job_log=job_queue.job_log
     )
@@ -147,6 +149,7 @@ def create_app(
         finally:
             logger.info("Shutting down")
             extract_runner.close()
+            index_runner.close()
             job_queue.shutdown()
             notifier.close()
             actions.close()
@@ -171,6 +174,7 @@ def create_app(
     app.state.events = events
     app.state.queue = job_queue
     app.state.extract = extract_runner
+    app.state.batch_index = index_runner
     app.state.notifier = notifier
     app.state.actions = actions
     app.state.plugins = plugins

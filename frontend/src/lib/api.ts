@@ -19,6 +19,9 @@ import type {
   EncoderBundle,
   ExtractSource,
   ExtractState,
+  IndexSource,
+  IndexState,
+  SourceFilter,
   HeaderChange,
   HeaderFile,
   FilterPreset,
@@ -402,6 +405,15 @@ export const api = {
     overwrite: boolean
   }) => post<ExtractState>('/api/tools/extract/run', body),
   extractCancel: () => post<ExtractState>('/api/tools/extract/cancel'),
+
+  // Tools › Batch index: the sources the paths name (a folder: its sources and its subfolders'), each with the
+  // source filters it has an index for; then one batch at a time beside the queue
+  indexList: (paths: string[]) =>
+    post<{ files: IndexSource[]; left: { path: string; reason: string }[] }>('/api/tools/index/list', { paths }),
+  indexState: () => get<IndexState>('/api/tools/index'),
+  indexRun: (body: { paths: string[]; filters: SourceFilter[]; replace: boolean }) =>
+    post<IndexState>('/api/tools/index/run', body),
+  indexCancel: () => post<IndexState>('/api/tools/index/cancel'),
 
   // Tools › Header edit: each MKV's title and tracks; one file's changes written in place (mkvpropedit)
   headerRead: (paths: string[]) =>

@@ -238,7 +238,7 @@ def test_preview_waits_until_full_job_index_finishes(tmp_path):
 
         def preview():
             requesting.set()
-            with _loading(entry, Preview(), "script", entry.id):
+            with _loading(entry, Preview(), "script", entry.id, q):
                 opened.set()
 
         with ThreadPoolExecutor(2) as pool:

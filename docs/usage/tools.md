@@ -50,3 +50,20 @@ mkvextract reads Matroska only. An MP4 or a TS needs a remux to MKV first.
 Nothing touches a file until **Write**. Until then, changes are staged and shown on each track: a new value is highlighted (hover it to see the old one), and a flag being turned off is struck through. **Undo** on a file, or **Undo all**, drops staged changes. After writing, each file is read again, so the list shows what the file now holds. A file that couldn't be written keeps its changes and shows **Not written**, with the reason in its tooltip.
 
 A file that a job is reading right now (indexing, scanning, a test encode or a run) isn't written. Write it once that's done. A file remuxed since it was added, so that a track is no longer the type it was, isn't written either. Remove it and add it again.
+
+## Batch index
+
+**Batch index** indexes many sources ahead of their jobs, so you can let a season or a whole movie folder index overnight. A job made later finds the index in the source's work folder, so its preview opens at once and its run skips the index.
+
+1. Click **Add files…**, or paste paths into the list. A folder adds the videos (MKV, MP4, M4V, M2TS, MTS, TS) in it and in its subfolders, so a folder of movies each in its own folder works. Work folders (`<source>_tmp`) are skipped. Each file shows the indexes it already has.
+2. Under **Index with**, tick FFMS2, BestSource, L-SMASH, or more than one. Tick the one your jobs will use (the Video tab's **Source filter**). BestSource's index decodes the whole video, so it takes the longest.
+3. Click **Index**. Each file shows its progress, then **Indexed**. **Cancel** stops the batch. A canceled index leaves no partial file.
+
+An index already there is kept, and the file shows **Kept**. Tick **Replace indexes already there** to build it again.
+
+The index is all the tool makes. What depends on a job's settings is still made when the job is indexed: a Dolby Vision RPU, a field scan, auto crop and a subtitle to burn in. These steps are quick next to a full index.
+
+Batch index and the queue never work on the same source at once:
+
+- A source with a job that is queued, running, or in the index lane is **Skipped**, and its tooltip names the job. Index it once that job is done.
+- While Batch index works on a source, that source's jobs can't be queued, their preview doesn't open, and the index lane holds them back (_Waiting for Batch index_). They continue once the file is done.

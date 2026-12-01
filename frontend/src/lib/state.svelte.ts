@@ -3,12 +3,14 @@ import { toast } from 'svelte-sonner'
 import { api } from './api'
 import { browserNotify, type QueueFinished } from './browserNotify.svelte'
 import { extractTool } from './extract.svelte'
+import { indexTool } from './batchIndex.svelte'
 import { STATUS_LABEL } from './format'
 import type {
   AudioEncodeInfo,
   AudioPresetSettings,
   EncoderSettings,
   ExtractState,
+  IndexState,
   FilterPreset,
   JobSummary,
   Preset,
@@ -345,6 +347,9 @@ class AppState {
       }
       case 'extract':
         extractTool.apply(event.state as ExtractState)
+        break
+      case 'batch-index':
+        indexTool.apply(event.state as IndexState)
         break
       case 'queue.finished':
         browserNotify.queueFinished(event as unknown as QueueFinished)

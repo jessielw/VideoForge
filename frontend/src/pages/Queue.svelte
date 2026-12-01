@@ -241,7 +241,7 @@
       if (enqueued.length < ids.length) {
         toast.warning(`Queued ${enqueued.length} of ${plural(ids.length, 'job')}`, {
           description:
-            "The others can't be queued while VideoForge reads their tracks, indexes them, detects their crop or runs a test encode or CRF search, or while they're blocked.",
+            "The others can't be queued while VideoForge reads their tracks, indexes them (here or in Tools › Batch index), detects their crop or runs a test encode or CRF search, or while they're blocked.",
         })
       } else if (ids.length > 1)
         toast.success(`Queued ${ids.length} jobs`, {

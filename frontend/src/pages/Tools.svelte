@@ -1,13 +1,15 @@
 <script lang="ts">
   // Tools: utilities that work on files without a job or the queue, each a tab: Batch extract (gMKVExtract's job
-  // over many MKVs) and Header edit (mkvpropedit's).
+  // over many MKVs), Header edit (mkvpropedit's) and Batch index (sources indexed ahead of their jobs).
   import * as Tabs from '$lib/components/ui/tabs'
   import BatchExtract from '../components/BatchExtract.svelte'
+  import BatchIndex from '../components/BatchIndex.svelte'
   import HeaderEditor from '../components/HeaderEditor.svelte'
 
   const TOOLS = [
     { id: 'extract', label: 'Batch extract' },
     { id: 'header', label: 'Header edit' },
+    { id: 'index', label: 'Batch index' },
   ] as const
   let tool = $state<(typeof TOOLS)[number]['id']>('extract')
 </script>
@@ -26,5 +28,8 @@
   </Tabs.Content>
   <Tabs.Content value="header" class="mt-4 min-h-0 flex-1">
     <HeaderEditor />
+  </Tabs.Content>
+  <Tabs.Content value="index" class="mt-4 min-h-0 flex-1">
+    <BatchIndex />
   </Tabs.Content>
 </Tabs.Root>

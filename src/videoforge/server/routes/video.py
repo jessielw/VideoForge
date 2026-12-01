@@ -60,10 +60,10 @@ def _entry(request: Request, job_id: str) -> Entry:
 
 
 @contextmanager
-def _loading(e: Entry, preview: Preview, script: str, slot: str) -> Iterator[None]:
+def _loading(e: Entry, preview: Preview, script: str, slot: str, q: JobQueue) -> Iterator[None]:
     cached = preview.has(script, slot)
     if not cached:
-        _indexed(e)
+        _indexed(e, q)
     reads = list(script_reads(e.spec, e.source_video, e.burn))
     if ":encode:" in slot and e.state.output:
         reads.append(e.state.output)
@@ -71,11 +71,13 @@ def _loading(e: Entry, preview: Preview, script: str, slot: str) -> Iterator[Non
         reads.append(sample_dir(e.spec) / MKV)
     with nullcontext() if cached else e.source_lock, claims.files.hold(reads):
         if not cached:
-            _indexed(e)
+            _indexed(e, q)
         yield
 
 
-def _indexed(e: Entry) -> None:
+def _indexed(e: Entry, q: JobQueue) -> None:
+    if q.tool_indexing(e):
+        raise HTTPException(409, "Batch index is indexing the source. Open it once that's done")
     if e.indexing or not indexed(e.spec, e.source_video, e.burn):
         raise HTTPException(
             409, "The source isn't indexed yet. Index it with Index now on the Video tab, or Index on the Queue"
@@ -176,7 +178,7 @@ def check(request: Request, job_id: str, stage: ScriptStage = "output") -> dict[
     e = _entry(request, job_id)
     preview, script, slot = _preview(request), script_for(e, stage), _slot(e.spec, stage)
     try:
-        with _loading(e, preview, script, slot):
+        with _loading(e, preview, script, slot, request.app.state.queue):
             i = preview.check(script, slot=slot)
     except ScriptError as ex:
         message = ex.message
@@ -204,7 +206,7 @@ def info(request: Request, job_id: str, stage: Stage = "output") -> dict[str, An
     e = _entry(request, job_id)
     try:
         preview, script, slot = _preview(request), script_for(e, stage), _slot(e.spec, stage)
-        with _loading(e, preview, script, slot):
+        with _loading(e, preview, script, slot, request.app.state.queue):
             i = preview.info(script, slot=slot)
     except (ScriptError, FrameError, PreviewError) as ex:
         raise _failed(ex, e) from None
@@ -223,7 +225,7 @@ def frame(
     e = _entry(request, job_id)
     try:
         preview, script, slot = _preview(request), script_for(e, stage), _slot(e.spec, stage)
-        with _loading(e, preview, script, slot):
+        with _loading(e, preview, script, slot, request.app.state.queue):
             data, pict, frames, crop_view = preview.frame(script, n, fmt, quality, slot=slot)
     except (ScriptError, FrameError, PreviewError) as ex:
         raise _failed(ex, e) from None
@@ -249,7 +251,7 @@ def detect_crop(request: Request, job_id: str, samples: int = 20) -> dict[str, A
         if rpu := source_rpu(e.spec, e.source_video):
             reads.append(rpu)
         with e.source_lock, claims.files.hold(reads):
-            _indexed(e)
+            _indexed(e, request.app.state.queue)
             detected = source_crop(_preview(request), e.spec, max(3, min(samples, 60)))
             q: JobQueue = request.app.state.queue
             crop, origin = auto_crop(e.spec, e.source_video, q.app.tools.dovi_tool, detected)

@@ -1,5 +1,6 @@
 """Tools page: Batch extract (core/extract.py), gMKVExtract's job over many MKVs, run beside the queue
-(server/extract_runner.py); Header edit (core/mkvheader.py), mkvpropedit over many MKVs."""
+(server/extract_runner.py); Header edit (core/mkvheader.py), mkvpropedit over many MKVs; Batch index
+(core/video/batch_index.py), sources indexed ahead of their jobs (server/index_runner.py)."""
 
 from __future__ import annotations
 
@@ -15,6 +16,9 @@ from pydantic import BaseModel
 
 from videoforge.core import extract, matroska, mkvheader
 from videoforge.core.execute import process
+from videoforge.core.video import batch_index
+from videoforge.core.video.settings import SourceFilter
+from videoforge.core.workdir import SUFFIX
 from videoforge.server.routes.system import _under
 
 router = APIRouter(prefix="/api/tools")
@@ -194,3 +198,82 @@ def write_header(request: Request, body: HeaderChange) -> dict[str, Any]:
     except (process.ToolError, OSError) as ex:
         raise HTTPException(422, f"mkvpropedit couldn't write {path.name}: {ex}") from None
     return _header(header)
+
+
+# --- Batch index ---
+
+
+def _video_files(request: Request, paths: list[str]) -> tuple[list[Path], list[dict[str, str]]]:
+    """The sources the paths name, a folder standing for the ones in it and its subfolders (a movie per folder),
+    work folders (`<source>_tmp`) left out, each once; and the paths left out, each with why."""
+    files: list[Path] = []
+    left: list[dict[str, str]] = []
+
+    def source(p: Path) -> bool:
+        return p.suffix.lower() in batch_index.EXTENSIONS
+
+    for raw in paths:
+        p = Path(raw)
+        if not _allowed(request, p):
+            left.append({"path": raw, "reason": "outside the folders the folder browser can open"})
+        elif p.is_dir():
+            found: list[Path] = []
+            for here, dirs, names in os.walk(p):
+                dirs[:] = [d for d in dirs if not d.endswith(SUFFIX) and not d.startswith(".")]
+                found += [Path(here, n) for n in names if source(Path(n))]
+            if not found:
+                left.append({"path": raw, "reason": "no video files in it"})
+            files += sorted(found, key=lambda f: [_natural(Path(part)) for part in f.relative_to(p).parts])
+        elif not p.is_file():
+            left.append({"path": raw, "reason": "not found"})
+        elif not source(p):
+            left.append({"path": raw, "reason": "not a video source (" + ", ".join(batch_index.EXTENSIONS) + ")"})
+        else:
+            files.append(p)
+    return list({os.path.normcase(str(p)): p for p in files}.values()), left
+
+
+def _index_view(p: Path) -> dict[str, Any]:
+    return {"path": str(p), "indexed": [f.value for f in SourceFilter if batch_index.indexed(p, f)]}
+
+
+@router.post("/index/list")
+def index_list(request: Request, paths: list[str] = Body(..., embed=True)) -> dict[str, Any]:  # noqa: B008
+    """The sources the paths name, each with the source filters it has an index for already."""
+    files, left = _video_files(request, paths)
+    return {"files": [_index_view(p) for p in files], "left": left}
+
+
+@router.get("/index")
+def index_state(request: Request) -> dict[str, Any]:
+    return request.app.state.batch_index.snapshot()
+
+
+class IndexRunRequest(BaseModel):
+    paths: list[str]
+    filters: list[SourceFilter]
+    replace: bool = False
+
+
+@router.post("/index/run")
+def index_run(request: Request, body: IndexRunRequest) -> dict[str, Any]:
+    """Start a batch: each source's index for each filter, in the order given."""
+    if not body.paths:
+        raise HTTPException(422, "No files to index")
+    if not body.filters:
+        raise HTTPException(422, "Choose at least one source filter")
+    files = [Path(p) for p in body.paths]
+    for p in files:
+        if not _allowed(request, p):
+            raise HTTPException(403, f"{p} is outside the folders the folder browser can open")
+    try:
+        request.app.state.batch_index.start(files, body.filters, body.replace, request.app.state.config.tools)
+    except RuntimeError as ex:
+        raise HTTPException(409, str(ex)) from None
+    return request.app.state.batch_index.snapshot()
+
+
+@router.post("/index/cancel")
+def index_cancel(request: Request) -> dict[str, Any]:
+    request.app.state.batch_index.cancel()
+    return request.app.state.batch_index.snapshot()

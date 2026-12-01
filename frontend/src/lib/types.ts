@@ -1218,6 +1218,30 @@ export interface ExtractState {
   files: ExtractFileRun[]
 }
 
+// --- Tools › Batch index (core/video/batch_index.py) ---
+
+export interface IndexSource {
+  path: string
+  indexed: SourceFilter[] // the source filters with an index in its work folder already
+}
+
+export type IndexStatus = 'queued' | 'running' | 'done' | 'skipped' | 'failed' | 'canceled'
+
+export interface IndexFileRun {
+  path: string
+  status: IndexStatus
+  fraction: number
+  built: SourceFilter[]
+  kept: SourceFilter[] // there already, left as they were
+  error: string // failed, or skipped: why (a job on the source is queued, running or in the index lane)
+}
+
+export interface IndexState {
+  running: boolean
+  filters: SourceFilter[]
+  files: IndexFileRun[]
+}
+
 // --- Tools › Header edit (core/mkvheader.py) ---
 
 export type HeaderFlag =
