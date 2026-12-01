@@ -97,7 +97,7 @@
               </Tip>
             {/each}
           </span>
-          <div class="flex w-40 shrink-0 justify-end">
+          <div class="flex min-w-16 shrink-0 justify-end">
             {#if r?.status === 'queued'}
               <span class="text-xs text-muted-foreground">Waiting</span>
             {:else if r?.status === 'running'}
@@ -131,11 +131,17 @@
               <span class="text-xs text-muted-foreground">Canceled</span>
             {/if}
           </div>
-          <Tip text="Remove from the list">
+          <Tip
+            text={r?.status === 'running'
+              ? 'Being indexed: Cancel stops the batch'
+              : t.run.running && r?.status === 'queued'
+                ? 'Take out of the batch'
+                : 'Remove from the list'}
+          >
             <Button
               variant="ghost"
               size="icon-xs"
-              disabled={t.run.running}
+              disabled={!t.removable(f.path)}
               aria-label="Remove {basename(f.path)}"
               onclick={() => t.remove(f.path)}><XIcon /></Button
             >

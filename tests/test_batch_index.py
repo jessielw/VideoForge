@@ -168,3 +168,22 @@ def test_real_indexes_are_the_ones_a_job_opens(tmp_path):
         for f in SourceFilter:
             assert index_exists(clip, f, work_dir(clip)), f
         assert not list(work_dir(clip).glob(".batch-index.*"))
+
+
+def test_a_waiting_file_can_be_taken_out_of_a_running_batch(tmp_path):
+    make_files(tmp_path, "S01E01", "S01E02", "S01E03")
+    paths = [str(tmp_path / "src" / f"Show.S01E0{n}.mkv") for n in (1, 2, 3)]
+    gate = threading.Event()
+    with make_client(tmp_path, runner=FakeIndexer(gate)) as client:
+        client.post("/api/tools/index/run", json={"paths": paths, "filters": ["ffms2"]})
+        end = time.monotonic() + 5
+        while client.get("/api/tools/index").json()["files"][0]["status"] != "running":
+            assert time.monotonic() < end
+            time.sleep(0.01)
+        r = client.post("/api/tools/index/drop", json={"path": paths[2]})
+        assert r.status_code == 200 and [f["path"] for f in r.json()["files"]] == paths[:2]
+        assert client.post("/api/tools/index/drop", json={"path": paths[0]}).status_code == 409  # started
+        gate.set()
+        state = wait_idle(client)
+        assert [f["status"] for f in state["files"]] == ["done", "done"]
+        assert not batch_index.indexed(Path(paths[2]), SourceFilter.FFMS2)

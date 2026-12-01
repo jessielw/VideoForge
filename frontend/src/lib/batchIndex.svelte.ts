@@ -75,7 +75,21 @@ class IndexStore {
     }
   }
 
-  remove(path: string): void {
+  /** Whether the file can leave the list now: not while the batch is indexing it. */
+  removable(path: string): boolean {
+    return this.runOf(path)?.status !== 'running'
+  }
+
+  /** Off the list; a file still waiting in the running batch is taken out of it too. */
+  async remove(path: string): Promise<void> {
+    if (this.run.running && this.runOf(path)?.status === 'queued') {
+      try {
+        this.run = await api.indexDrop(path)
+      } catch (e) {
+        toast.error("Couldn't take it out of the batch", { description: e instanceof Error ? e.message : String(e) })
+        return
+      }
+    }
     this.files = this.files.filter((f) => f.path !== path)
   }
 

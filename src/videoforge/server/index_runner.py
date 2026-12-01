@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import logging
+import os
 from pathlib import Path
 import threading
 import time
@@ -94,6 +95,28 @@ class IndexRunner:
             if self._cancel is not None:
                 self._cancel.cancel()
 
+    def drop(self, path: Path) -> bool:
+        """Take a file that is still waiting out of the batch; False when it isn't waiting (started, or not in it)."""
+        key = os.path.normcase(os.path.abspath(path))
+        with self._lock:
+            f = next(
+                (f for f in self._files if f.status == "queued" and os.path.normcase(os.path.abspath(f.path)) == key),
+                None,
+            )
+            if f is None:
+                return False
+            self._files.remove(f)
+        self._send(force=True)
+        return True
+
+    def _take(self) -> FileRun | None:
+        """The next waiting file, marked running (so drop leaves it alone), or None."""
+        with self._lock:
+            f = next((f for f in self._files if f.status == "queued"), None)
+            if f is not None:
+                f.status = "running"
+            return f
+
     def close(self) -> None:
         self.cancel()
         thread = self._thread
@@ -109,7 +132,7 @@ class IndexRunner:
 
     def _run(self, replace: bool, vspipe: str) -> None:
         cancel = self._cancel or process.CancelToken()
-        for f in self._files:
+        while (f := self._take()) is not None:
             if cancel.cancelled:
                 f.status = "canceled"
                 continue
@@ -121,7 +144,6 @@ class IndexRunner:
                 f.status, f.error = "skipped", f"{reason}. Index it once that's done"
                 self._send(force=True)
                 continue
-            f.status = "running"
             self._send(force=True)
             try:
                 self._index(f, replace, vspipe, cancel)

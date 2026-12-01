@@ -57,7 +57,7 @@ A file that a job is reading right now (indexing, scanning, a test encode or a r
 
 1. Click **Add files…**, or paste paths into the list. A folder adds the videos (MKV, MP4, M4V, M2TS, MTS, TS) in it and in its subfolders, so a folder of movies each in its own folder works. Work folders (`<source>_tmp`) are skipped. Each file shows the indexes it already has.
 2. Under **Index with**, tick FFMS2, BestSource, L-SMASH, or more than one. Tick the one your jobs will use (the Video tab's **Source filter**). BestSource's index decodes the whole video, so it takes the longest.
-3. Click **Index**. Each file shows its progress, then **Indexed**. **Cancel** stops the batch. A canceled index leaves no partial file.
+3. Click **Index**. Each file shows its progress, then **Indexed**. A file's **×** takes it out of the batch while it's still **Waiting**. **Cancel** stops the whole batch. A canceled index leaves no partial file.
 
 An index already there is kept, and the file shows **Kept**. Tick **Replace indexes already there** to build it again.
 

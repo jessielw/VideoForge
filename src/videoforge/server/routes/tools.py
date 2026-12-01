@@ -273,6 +273,14 @@ def index_run(request: Request, body: IndexRunRequest) -> dict[str, Any]:
     return request.app.state.batch_index.snapshot()
 
 
+@router.post("/index/drop")
+def index_drop(request: Request, path: str = Body(..., embed=True)) -> dict[str, Any]:
+    """Take a file that is still waiting out of the running batch (409 once it has started)."""
+    if not request.app.state.batch_index.drop(Path(path)):
+        raise HTTPException(409, "That file isn't waiting in the batch")
+    return request.app.state.batch_index.snapshot()
+
+
 @router.post("/index/cancel")
 def index_cancel(request: Request) -> dict[str, Any]:
     request.app.state.batch_index.cancel()

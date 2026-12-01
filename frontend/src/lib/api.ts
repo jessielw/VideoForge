@@ -414,6 +414,7 @@ export const api = {
   indexRun: (body: { paths: string[]; filters: SourceFilter[]; replace: boolean }) =>
     post<IndexState>('/api/tools/index/run', body),
   indexCancel: () => post<IndexState>('/api/tools/index/cancel'),
+  indexDrop: (path: string) => post<IndexState>('/api/tools/index/drop', { path }),
 
   // Tools › Header edit: each MKV's title and tracks; one file's changes written in place (mkvpropedit)
   headerRead: (paths: string[]) =>
