@@ -80,7 +80,7 @@ BestSource's first index decodes the whole video and can take substantially long
 
 ## Pause, stop, and cancel
 
-Use **Cancel job** on a running job’s row to cancel that job. **Stop after active jobs** leaves the remaining jobs queued while active runs finish. **Cancel active jobs and stop** cancels every active full job and leaves pending jobs queued.
+Use **Cancel job** on a running job’s row to cancel that job. **Stop after active jobs** leaves the remaining jobs queued while active runs finish. **Cancel and stop** cancels every active full job and leaves pending jobs queued.
 
 **Pause**, **Resume**, and **Priority** apply to all running tools, including the index/sample lane. The **Priority** button beside Pause names the priority you set there (**Below normal**, **High**…), or reads **Priority** while running tools use the ones in Settings › Queue & indexing. **Stop indexing** controls that lane separately: it cancels what the lane is running and takes out the jobs waiting in it. The button is named for what's running: **Stop field scan**, **Stop test encode** or **Stop CRF search** while those run, otherwise **Stop indexing**. Its tooltip says how many waiting jobs it takes out. By default one sample or CRF search can run alongside full jobs, including an exclusive encode. Select **Count samples and CRF searches toward job limits** to apply the total, encoder limits and exclusivity to samples too.
 

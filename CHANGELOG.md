@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Updated dee_shim to 0.6.0 in the Windows tools bundle and Docker image.
 - The process priority control beside **Pause** is an outlined button like Pause, and it names the priority set there (**Below normal**, **High**…) or reads **Priority** when the Settings' priorities apply. Before, it was a bare gauge icon that didn't say what it was set to.
+- **Cancel active jobs and stop** reads **Cancel and stop**, so **Pause** and the priority button fit beside it on one line in the queue list (in some fonts the priority button wrapped onto a line of its own). Its tooltip says what it does.
 
 ### Fixed
 

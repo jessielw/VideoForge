@@ -1149,9 +1149,12 @@
         {#if app.queue.running || working || app.queue.paused || indexing}
           <div class="flex flex-wrap items-center gap-1">
             {#if app.queue.running}
-              <Button variant="outline" onclick={() => act(api.cancel)}>
-                <SquareIcon />Cancel active jobs and stop
-              </Button>
+              <!-- Short on screen so Pause and Priority fit beside it in a narrow list, even in a wider font -->
+              <Tip text="Cancel every active job and stop; the remaining jobs stay queued">
+                <Button variant="outline" aria-label="Cancel active jobs and stop" onclick={() => act(api.cancel)}>
+                  <SquareIcon />Cancel and stop
+                </Button>
+              </Tip>
             {/if}
             {#if working || app.queue.paused}
               {#if app.queue.paused}
