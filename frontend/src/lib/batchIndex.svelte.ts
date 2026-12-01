@@ -105,7 +105,15 @@ class IndexStore {
     if (this.#loaded) return
     this.#loaded = true
     try {
-      this.apply(await api.indexState())
+      const state = await api.indexState()
+      // a page opened since the batch began (a reload, another browser): its list is the batch's files
+      if (!this.files.length && state.files.length) {
+        const paths = state.files.map((r) => r.path)
+        const listed = await api.indexList(paths).catch(() => null)
+        this.files = listed?.files ?? paths.map((path) => ({ path, indexed: [] }))
+        if (state.running && state.filters.length) this.filters = state.filters
+      }
+      this.apply(state)
     } catch {
       this.#loaded = false
     }
