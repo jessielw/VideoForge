@@ -90,7 +90,9 @@ def parse_mediainfo_text(text: str, name: str | None = None) -> SourceInfo:
             complete = f.get("Complete name", "")
             file_name = PureWindowsPath(complete).name if complete else ""
         elif kind == "Video" and video is None:
-            video = VideoInfo(width=_number(f.get("Width")) or 0, height=_number(f.get("Height")) or 0)
+            video = VideoInfo(
+                width=_number(f.get("Width")) or 0, height=_number(f.get("Height")) or 0, format=f.get("Format", "")
+            )
         elif kind == "Menu":
             has_chapters = True
         elif kind == "Audio":

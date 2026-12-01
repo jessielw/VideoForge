@@ -240,6 +240,11 @@ class Encoder(StrEnum):
         """Writes an IVF (VP8, VP9, AV1), whose stream has no pixel aspect: the mux tags it, with the colour."""
         return self.libvpx or self.svt
 
+    @property
+    def format(self) -> str:
+        """The video format MediaInfo reads its stream as (VideoInfo.format): AVC, HEVC, VP8, VP9, AV1."""
+        return {"x264": "AVC", "x265": "HEVC", "vp8": "VP8", "vp9": "VP9"}.get(self.value, "AV1")
+
 
 class RateControl(StrEnum):
     CRF = "crf"  # one pass, constant quality

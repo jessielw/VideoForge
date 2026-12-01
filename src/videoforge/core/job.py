@@ -273,7 +273,8 @@ class JobState:
 
 
 def planned_encode(spec: JobSpec, source: SourceInfo) -> SourceInfo:
-    """The encode the video steps will write: cropped/resized size, pixel aspect, the source's frame rate."""
+    """The encode the video steps will write: cropped/resized size, pixel aspect, the source's frame rate, and the
+    encoder's format (AVC, HEVC, ...), so a rule set can check the codec before the encode."""
     path = spec.video_output
     v = source.video
     if v is None:
@@ -289,6 +290,7 @@ def planned_encode(spec: JobSpec, source: SourceInfo) -> SourceInfo:
             default_duration_ns=v.default_duration_ns,
             sar_num=sar.numerator,
             sar_den=sar.denominator,
+            format=spec.encoder.encoder.format,
         ),
     )
 

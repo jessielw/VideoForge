@@ -499,6 +499,7 @@ export interface Tracks {
     vfr?: boolean // a variable frame rate: an MKV keeps the source's timestamps
     scan_type?: string // MediaInfo's: Progressive, Interlaced, MBAFF, PAFF; absent or '' = not read
     scan_order?: string // TFF, BFF, 2:3 Pulldown, ...
+    format?: string // MediaInfo's: AVC, HEVC, AV1, ...; absent or '' = not read
     color: VideoColor
     hdr?: VideoHdr // absent on a job probed before it was read
   } | null

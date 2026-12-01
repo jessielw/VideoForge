@@ -347,8 +347,9 @@ def mp4box_command(
 ) -> list[str]:
     """MP4Box argv for a plan (the same inputs, timing, fps, sar and color as mux_command). chapters_path must
     be OGM text; source SRTs are extracted/aligned by build.mp4_subtitle_steps before import so the final
-    cue keeps its duration. extra goes just before -new. dvp is an AV1 encode's Dolby Vision profile ("10.1"):
-    MP4Box writes its dvvC from the stream's RPU only when it's told the profile (an HEVC one's it finds)."""
+    cue keeps its duration. extra goes just before -new. dvp is the encode's Dolby Vision profile: an AV1 one's
+    ("10.1"), whose dvvC MP4Box writes from the stream's RPU only when it's told the profile, and an HEVC 8.1's
+    ("8.1"), which MP4Box finds but would signal as 8.6 (UHD Blu-ray compatible)."""
     if plan.encode_path is None or plan.source.path is None:
         raise MuxError("Plan has no encode or no source file")
     video = plan.source.video
