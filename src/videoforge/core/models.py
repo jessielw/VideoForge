@@ -209,7 +209,7 @@ class VideoInfo:
     # A second HEVC video track (MediaInfo's): a UHD Blu-ray M2TS's Dolby Vision enhancement layer, which MediaInfo
     # doesn't read as Dolby Vision; jobs.probe_inputs reads its RPU (hdr.dual_layer).
     second_hevc: bool = False
-    # MediaInfo's Format (AVC, HEVC, AV1, ...); a planned encode's is its encoder's (Encoder.format), so a rule
+    # MediaInfo's Format (AVC, HEVC, AV1, ...); a planned encode's is its encoder's (Encoder.video_format), so a rule
     # set's plan sees the codec the job will write. "" = not read (a job probed before it was).
     format: str = ""
 

@@ -290,7 +290,7 @@ def planned_encode(spec: JobSpec, source: SourceInfo) -> SourceInfo:
             default_duration_ns=v.default_duration_ns,
             sar_num=sar.numerator,
             sar_den=sar.denominator,
-            format=spec.encoder.encoder.format,
+            format=spec.encoder.encoder.video_format,
         ),
     )
 

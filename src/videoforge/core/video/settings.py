@@ -241,7 +241,7 @@ class Encoder(StrEnum):
         return self.libvpx or self.svt
 
     @property
-    def format(self) -> str:
+    def video_format(self) -> str:
         """The video format MediaInfo reads its stream as (VideoInfo.format): AVC, HEVC, VP8, VP9, AV1."""
         return {"x264": "AVC", "x265": "HEVC", "vp8": "VP8", "vp9": "VP9"}.get(self.value, "AV1")
 
