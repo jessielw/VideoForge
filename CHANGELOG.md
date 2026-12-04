@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Matched files** can set one language for all included `und` subtitles before adding jobs. The preview and the new jobs use the assigned language.
 
+### Fixed
+
+- **New folder** scrolls the picker to the folder name field and focuses it, even in a long folder listing.
+
 ## [0.2.5] - 2026-12-1
 
 ### Changed

@@ -86,6 +86,8 @@
   let drag = $state<{ from: string; on: boolean; base: string[] } | null>(null)
   let pressed: string | null = null
   let newName = $state<string | null>(null) // the new folder's name while one is being made
+  let newFolderButton = $state<HTMLButtonElement | null>(null)
+  let newFolderInput = $state<HTMLInputElement | null>(null)
   let made = $state<string[]>([]) // folders made here: only these offer Delete
   let deleting = $state<{ name: string; path: string } | null>(null)
   let busy = $state(false)
@@ -156,6 +158,18 @@
   function focusRow(path: string | null) {
     const all = rows()
     ;(all.find((r) => r.dataset.row === path) ?? all[0] ?? list)?.focus()
+  }
+
+  async function startNewFolder() {
+    newName ??= ''
+    await tick()
+    if (list) list.scrollTop = 0
+    newFolderInput?.focus({ preventScroll: true })
+  }
+
+  function cancelNewFolder() {
+    newName = null
+    newFolderButton?.focus()
   }
 
   async function makeDir() {
@@ -420,7 +434,14 @@
         </Button>
       </Tip>
       <Tip text="New folder">
-        <Button variant="ghost" size="icon" disabled={!listing} onclick={() => (newName = '')} aria-label="New folder">
+        <Button
+          variant="ghost"
+          size="icon"
+          disabled={!listing}
+          bind:ref={newFolderButton}
+          onclick={startNewFolder}
+          aria-label="New folder"
+        >
           <FolderPlusIcon />
         </Button>
       </Tip>
@@ -464,22 +485,21 @@
             }}
           >
             <FolderPlusIcon class="size-4 text-primary" />
-            <!-- svelte-ignore a11y_autofocus -->
             <Input
               class="h-7 flex-1"
               aria-label="New folder name"
               placeholder="New folder name"
-              autofocus
+              bind:ref={newFolderInput}
               bind:value={newName}
               onkeydown={(e) => {
                 if (e.key === 'Escape') {
                   e.stopPropagation() // closes this, not the browser
-                  newName = null
+                  cancelNewFolder()
                 }
               }}
             />
             <Button type="submit" size="sm" disabled={busy || !newName.trim()}>Create</Button>
-            <Button variant="ghost" size="sm" onclick={() => (newName = null)}>Cancel</Button>
+            <Button variant="ghost" size="sm" onclick={cancelNewFolder}>Cancel</Button>
           </form>
         {/if}
         {#if dirs.length + shownFiles.length > 1}

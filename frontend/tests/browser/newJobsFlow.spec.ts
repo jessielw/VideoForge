@@ -461,6 +461,28 @@ test('the folder picker offers Delete only on a folder made in it, and asks to d
   expect(errors).toEqual([])
 })
 
+test('New folder reveals and focuses the name field when the list is scrolled', async ({ page }) => {
+  const { folders } = await fixture(page, [])
+  folders.push(...Array.from({ length: 100 }, (_, i) => `D:/Media/Folder ${i}`))
+  await page.goto('/#/new')
+  await page.getByRole('button', { name: 'Browse…' }).first().click()
+  const picker = page.getByRole('dialog', { name: 'Sources' })
+  const contents = picker.getByRole('group', { name: 'Folder contents' })
+  await expect(contents.getByRole('button', { name: 'Folder 99', exact: true })).toBeAttached()
+  const scroll = await contents.evaluate((list) => (list.scrollTop = list.scrollHeight, list.scrollTop))
+  expect(scroll).toBeGreaterThan(0)
+
+  const newFolder = picker.getByRole('button', { name: 'New folder', exact: true })
+  await newFolder.click()
+  const name = picker.getByRole('textbox', { name: 'New folder name' })
+  await expect(name).toBeInViewport({ ratio: 1 })
+  await expect(name).toBeFocused()
+  expect(await contents.evaluate((list) => list.scrollTop)).toBe(0)
+  await name.press('Escape')
+  await expect(name).toHaveCount(0)
+  await expect(newFolder).toBeFocused()
+})
+
 test('the file picker reveals long file and folder names on hover and keyboard focus', async ({ page }) => {
   const { errors, folders, files } = await fixture(page, [])
   const stem = 'A.Very.Long.Video.Name.With.Edition.Information.'.repeat(4)
