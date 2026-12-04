@@ -207,13 +207,13 @@ sha256 = "4f4f2823a6b2644d049561528371bea1dca2022e5611069b5a60e254c954e4ce"
 
 [[tool]]
 name = "truehdd"
-version = "0.7.0"
+version = "0.7.1"
 license = "Apache-2.0"
-source = "https://github.com/truehdd/truehdd/tree/0.7.0"
+source = "https://github.com/truehdd/truehdd/tree/0.7.1"
 purpose = "TrueHD Atmos decoding for DeeZy / DEE"
 [tool.windows]
-url = "https://github.com/truehdd/truehdd/releases/download/0.7.0/truehdd-0.7.0-x86_64-pc-windows-msvc.zip"
-sha256 = "ce4af510c2954f5d33f4b5784c7b4bf6153cafa4a0504cde6ede2eaa7f3633e8"
+url = "https://github.com/truehdd/truehdd/releases/download/0.7.1/truehdd-0.7.1-x86_64-pc-windows-msvc.zip"
+sha256 = "d1bdeef032edeec9db009c56e41c6a127f74f52f1c7f2cef762c8e175b7549c0"
 directory = "truehdd"
 prefix = ""
 include = ["truehdd.exe"]

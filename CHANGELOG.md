@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Matched files** can set one language for all included `und` subtitles before adding jobs. The preview and the new jobs use the assigned language.
 
+### Changed
+
+- Updated `truehdd` to 0.7.1 in the Windows tools bundle and Docker image.
+- Verified the Windows and Docker `dee_shim` 0.6.0 pins against the upstream release and refreshed the local Windows install from 0.3.0 to 0.6.0.
+
 ### Fixed
 
 - **New folder** scrolls the picker to the folder name field and focuses it, even in a long folder listing.
