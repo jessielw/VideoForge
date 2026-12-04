@@ -116,6 +116,7 @@ export interface InputSlots {
   chapters: string[]
   rule_set: string
   assign?: Record<string, string | null> // file -> source (null: no source), matched by hand
+  subtitle_languages?: Record<string, string> // file -> language for matched subtitles tagged und
 }
 
 // A job's files, each replaced when given (a folder adds its files of that kind).

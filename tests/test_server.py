@@ -74,7 +74,7 @@ def fake_probe(spec: JobSpec, _app=None) -> ProbedInputs:
     )
     info.path = spec.inputs.source
     info.video = VideoInfo(1920, 1080, default_duration_ns=41708333)
-    ext, issues = external_tracks(info, spec.inputs.subtitles)
+    ext, issues = external_tracks(info, spec.inputs.subtitles, spec.inputs.subtitle_languages)
     return ProbedInputs(spec.inputs, info, planned_encode(spec, info), ext, issues)
 
 
@@ -198,6 +198,47 @@ def test_match_suggests_sources_and_takes_files_matched_by_hand(tmp_path):
             "/api/jobs", json=body | {"assign": {str(stray): e2, near1: None}, "output_dir": str(tmp_path / "out")}
         ).json()
         assert len(added["added"]) == 2 and added["unmatched"] == []  # set to no source on purpose
+
+
+def test_subtitle_languages_from_matching_survive_add_reprobe_and_edit(tmp_path):
+    make_files(tmp_path, "S01E01", "S01E02")
+    folder = tmp_path / "src"
+    unknown, excluded = (folder / f"Show.S01E0{n}.srt" for n in (1, 2))
+    for sub_path in (unknown, excluded):
+        sub_path.write_text("1\n00:00:01,000 --> 00:00:02,000\nText\n", encoding="utf-8")
+    known = folder / "Show.S01E01.en.srt"
+    body = {
+        "sources": [str(folder)],
+        "subtitles": [str(folder)],
+        "subtitle_languages": {str(unknown): "es-MX", str(excluded): "fr", str(known): "de"},
+        "exclude_subtitles": [str(excluded)],
+    }
+    with make_client(tmp_path) as client:
+        preview = client.post("/api/match", json=body).json()
+        first, second = preview["jobs"]
+        assert {s["path"]: s["language"] for s in first["subtitle_info"]} == {str(unknown): "es-419", str(known): "en"}
+        assert second["subtitle_languages"] == {str(excluded): "fr"}
+        assert client.post("/api/match", json=body | {"subtitle_languages": [str(unknown)]}).status_code == 422
+
+        one, two = add(client, tmp_path, **body, auto_index=False, auto_crop=False)
+        added = wait_for(client, one, "ready", "warn")
+        assert added["spec"]["inputs"]["subtitle_languages"] == {str(unknown): "es-419"}
+        assert any(s["language"] == "es-419" for s in added["plan"]["subs"])
+        other = wait_for(client, two, "ready", "warn")
+        assert other["spec"]["inputs"]["subtitle_languages"] == {}
+        assert str(excluded) not in other["spec"]["inputs"]["subtitles"]
+
+    with make_client(tmp_path) as client:
+        restored = wait_for(client, one, "ready", "warn")
+        assert {s["external_path"]: s["language"] for s in restored["tracks"]["subs"] if s["external_path"]} == {
+            str(unknown): "es-419",
+            str(known): "en",
+        }
+        path = f"/api/jobs/{one}"
+        edited = client.patch(path, json={"inputs": {"subtitles": [str(unknown)]}}).json()
+        assert edited["spec"]["inputs"]["subtitle_languages"] == {str(unknown): "es-419"}
+        edited = client.patch(path, json={"inputs": {"subtitles": []}}).json()
+        assert edited["spec"]["inputs"]["subtitle_languages"] == {}
 
 
 def test_match_timing_flags_subtitles_that_dont_fit_their_source(tmp_path, monkeypatch):

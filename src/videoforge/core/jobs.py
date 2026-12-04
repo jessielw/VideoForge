@@ -6,7 +6,7 @@ any override replans from it without touching the files again.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -64,14 +64,17 @@ class ProbedInputs:
     external_audio: list[AudioTrack] = field(default_factory=list)  # the tracks of added audio files
 
 
-def external_tracks(source: SourceInfo, paths: list[Path]) -> tuple[list[SubTrack], list[Issue]]:
+def external_tracks(
+    source: SourceInfo, paths: list[Path], languages: Mapping[str, str] | None = None
+) -> tuple[list[SubTrack], list[Issue]]:
     """Parse external subtitle files into tracks.
 
-    A file whose name has no language is kept as "und" with a WARN; plan_job drops it
-    unless the rule set has a track editor (where the user sets the language).
+    A file whose name has no language can take one assigned at import. Otherwise it stays "und" with a WARN;
+    plan_job drops it unless the rule set has a track editor (where the user sets the language).
     A file extracted from the source ("_trackN_") inherits that track's title and
     forced/SDH flags, so "English (ASS Foreign)" converted to SRT is still forced.
     """
+    languages = languages or {}
     tracks: list[SubTrack] = []
     issues: list[Issue] = []
     stem = source.path.stem if source.path else source.name.rsplit(".", 1)[0]
@@ -80,6 +83,8 @@ def external_tracks(source: SourceInfo, paths: list[Path]) -> tuple[list[SubTrac
         track = external_sub_track(path, stem, i, keep_unknown=True)
         if track is None:
             continue
+        if track.language == "und" and (assigned := languages.get(str(path))):
+            track = replace(track, language=assigned)
         if track.language == "und":
             issues.append(
                 Issue(
@@ -130,7 +135,7 @@ def probe_inputs(inputs: JobInputs, app: AppConfig) -> ProbedInputs:
     elif v is not None and v.hdr.dv_profile == 7 and "EL" in v.hdr.dv_layers and locate(app.tools.dovi_tool):
         v.hdr.dv_el = hdr.read_el_type(inputs.source, app.tools)  # MediaInfo can't tell FEL from MEL
     encode = probe(inputs.encode, mkvmerge) if inputs.encode else None
-    ext, ext_issues = external_tracks(source, inputs.subtitles)
+    ext, ext_issues = external_tracks(source, inputs.subtitles, inputs.subtitle_languages)
     ext_audio, audio_issues = external_audio_tracks(inputs.audio, mkvmerge)
     return ProbedInputs(inputs, source, encode, ext, ext_issues + audio_issues, ext_audio)
 
