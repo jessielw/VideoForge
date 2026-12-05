@@ -58,7 +58,7 @@ def reuse_offers(
     built = build_steps(spec, plan, rule_set, app, output_path(spec, plan, rule_set, spec.output_dir))
     home = spec.job_dir
     finished = finished_files(home)
-    share = Sharing(spec.work_dir, home, tuple(built.steps))
+    share = Sharing.for_job(spec, tuple(built.steps))
     offers = []
     for sid, label, steps in _sections(built.steps):
         last = steps[-1]
@@ -72,7 +72,7 @@ def reuse_offers(
         if not own and noted is None:
             found = share.find(last)
             if found is not None and found.source(file) != file:
-                file, origin, noted = found.source(file), found.folder.name, found.notes[file.name]
+                file, origin, noted = found.source(file), share.job_name(found.folder), found.notes[file.name]
         if not own and noted is None:
             continue
         try:

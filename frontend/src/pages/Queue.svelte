@@ -652,7 +652,7 @@
     importing = false
   }
 
-  // workDirs: their <source>_tmp folders go too (one another job in the queue shares is kept)
+  // Work-folder cleanup follows each job's storage layout.
   let removal = $state<Awaited<ReturnType<typeof api.removalPreview>> | null>(null)
   let removing = $state(false)
 
@@ -2038,9 +2038,8 @@
     <Dialog.Header>
       <Dialog.Title>Remove the jobs and delete their work folders?</Dialog.Title>
       <Dialog.Description
-        >Each job's records and log are copied to the records folder in VideoForge's data folder first. Then the work
-        folder is deleted for good, with its index, scripts, encodes and job files. A job added again for the same
-        source starts from scratch. Finished files in the output folder are kept.</Dialog.Description
+        >VideoForge archives each job's records and log before deleting the work folders below. Source indexes in the
+        global work folder's shared cache remain available. Finished files in the output folder are kept.</Dialog.Description
       >
     </Dialog.Header>
     <div class="max-h-64 space-y-3 overflow-auto text-sm">

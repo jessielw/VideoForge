@@ -39,7 +39,7 @@ from videoforge.core.video.settings import Encoder
 from videoforge.plugins.loader import describe as describe_plugins
 from videoforge.rule_sets import default_rule_set_id
 from videoforge.server.concurrency import Concurrency
-from videoforge.server.settings import MAX_PARALLEL_AUDIO, X265_AVX512, SavedSettings
+from videoforge.server.settings import MAX_PARALLEL_AUDIO, WORK_ROOT, X265_AVX512, SavedSettings
 
 router = APIRouter(prefix="/api/config")
 RESTART_FOR: dict[str, str] = {  # setting -> why VideoForge needs a restart for it
@@ -89,6 +89,7 @@ def _state(request: Request) -> dict[str, Any]:
         "parallel_audio_default": s.base_config.parallel_audio,
         "delete_work_dir": s.config.delete_work_dir,
         "delete_work_dir_default": s.base_config.delete_work_dir,
+        WORK_ROOT: s.store.get_global(WORK_ROOT),
         "encoder_priority": s.config.encoder_priority,
         "encoder_priority_default": s.base_config.encoder_priority,
         "tool_priority": s.config.tool_priority,
@@ -124,6 +125,7 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
     takes with a template or its rule set's defaults; the whole map),
     parallel_audio (audio encodes at once beside the video, 0 to MAX_PARALLEL_AUDIO; null for videoforge.toml's),
     delete_work_dir (bool: delete a done job's work folder; null for videoforge.toml's),
+    work_root (absolute folder for new jobs and batch indexes, shared by profiles, or null),
     encoder_priority / tool_priority (a Priority; null for videoforge.toml's),
     notifications (the whole list: [{name, url, enabled, events}]), actions (the whole list:
     [{name, kind, target, enabled, events, overwrite}]), disabled_plugins (plugin ids)."""
@@ -137,6 +139,7 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
             raise HTTPException(422, str(ex)) from None
     if X265_AVX512 in body and not isinstance(body[X265_AVX512], bool):
         raise HTTPException(422, "x265_avx512: true or false")
+    work_root = _work_root(body[WORK_ROOT]) if WORK_ROOT in body else None
     tools = dict(saved.tools)
     for name, path in (body.get("tools") or {}).items():
         if name not in TOOL_NAMES:
@@ -224,8 +227,27 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
         s.queue.set_concurrency(concurrency)
     if X265_AVX512 in body:
         s.store.set_global(X265_AVX512, body[X265_AVX512])
+    if WORK_ROOT in body:
+        s.store.set_global(WORK_ROOT, work_root)
     apply_settings(request, new)
     return _state(request)
+
+
+def _work_root(value: Any) -> str | None:
+    if value is None or isinstance(value, str) and not value.strip():
+        return None
+    if not isinstance(value, str):
+        raise HTTPException(422, "Enter an absolute work folder path")
+    try:
+        path = Path(value.strip()).expanduser()
+        if not path.is_absolute():
+            raise ValueError("Enter an absolute work folder path")
+        path = path.resolve()
+        if path.exists() and not path.is_dir():
+            raise ValueError("The work folder path points to a file")
+    except (OSError, RuntimeError, ValueError) as ex:
+        raise HTTPException(422, str(ex)) from None
+    return str(path)
 
 
 def _naming(value: Any) -> dict[str, NamePolicy]:

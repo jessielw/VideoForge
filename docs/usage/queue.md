@@ -17,7 +17,7 @@ Each job gets its own settings. Changing one job does not silently change the ot
 
 To make a second output from the same source with a few settings changed, select the job and use **Duplicate** (the copy icon on the Queue toolbar). The copy appears right after the original with the same settings and a label of its own (`v2`, `v3`, and so on, or `dubbed-2` for a job labeled `dubbed`), so it writes its own file. Change what you need in its tabs; the label and output name are on the **Output** tab. Duplicating several selected jobs copies each one.
 
-Each job keeps its files in its own folder in the source's work folder, named by its label, so set the label before the first run. The copy's run reuses what the two jobs share: the source index, and any video or audio encode whose settings did not change, linked into its folder. The log says `made by the job in dubbed/, reused` for those. Jobs on one source share the index, so one is never indexed while another runs; the second waits and its log says so.
+Each job keeps its files in a work folder named by its label, so set the label before the first run. The copy's run shares the source index and links any matching video or audio encodes into its folder. The log names the folder where the files were made. VideoForge coordinates access to the shared index across jobs.
 
 Adding the same source again keeps the existing job instead of making another; use Duplicate.
 
@@ -92,13 +92,13 @@ A 2-pass encode can be stopped between its passes. **Pause after pass 1** on the
 
 ## Job files
 
-Every job's whole setup (source, tracks, video and encoder settings, mux and output options) is saved as `videoforge-job.json` in the job's folder in the source's `_tmp` folder when it runs. **Save job files** in **More actions** (**⋯** on the Queue toolbar) writes it for the selected jobs at any time. **Add jobs from job files…**, also in **More actions**, takes the file, a job's folder, or a source's `_tmp` folder (every job in it), pasted or picked with **Browse…**, and adds each job exactly as it was saved: no template or profile default is applied. A job whose source already has a job with that label is left out. The work folder is where it was, so the run reuses the steps it already finished.
+Every job's whole setup (source, tracks, video and encoder settings, mux and output options) is saved as `videoforge-job.json` in its work folder when it runs. **Save job files** in **More actions** (**⋯** on the Queue toolbar) writes it for the selected jobs at any time. **Add jobs from job files…**, also in **More actions**, takes the file, a job's folder, or a source's `_tmp` folder (every job in it), pasted or picked with **Browse…**. It restores each job's saved settings and work location, so the job can reuse the steps it already finished. A job with the same source, label, and work location is left out.
 
 ## Reuse completed work
 
 Before rerunning a job, **Start queue** and **Run selected** show the available completed video and audio encodes. Choose which to reuse and which to create again. Reuse depends on the saved step fingerprint and the finished output files; changed inputs or settings can invalidate it.
 
-Intermediate files and `finished-steps.json` live in the job's folder in the source's work folder ([layout](../configuration/storage.md#per-source-work-folders)). Keep that folder to retain reuse. Files another job on the source made the same way are offered too, marked with that job's folder. A process interrupted halfway through an encode restarts that encode rather than continuing inside its bitstream.
+Intermediate files and `finished-steps.json` live in each job's [work folder](../configuration/storage.md#per-source-work-folders). Keep that folder to retain reuse. VideoForge offers matching files kept by other jobs in the same workspace and shows which job folder they came from. An interrupted encode restarts from the beginning of that step.
 
 ## Read the result
 

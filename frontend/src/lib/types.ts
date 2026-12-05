@@ -704,6 +704,7 @@ export interface Template {
   field_mode?: FieldMode // missing: 'manual'
   audio: TemplateAudio | null // null: the template leaves each job's audio alone
   subs?: TemplateSubs | null // null (or missing, from before subtitle rules): ... and its subtitles
+  work_subfolder?: string
 }
 export interface TemplateBundle {
   format: 'videoforge.templates'
@@ -1004,7 +1005,8 @@ export interface ConfigState {
   naming: Record<string, NamePolicy> // rule set id -> the name template's switches; left out = as templates say
   parallel_audio: number // audio encodes at once beside a job's video; 0 = one by one
   parallel_audio_default: number // videoforge.toml's
-  delete_work_dir: boolean // delete a done job's <source>_tmp/ (records and log copied to records_dir first)
+  work_root?: string | null // shared by all profiles
+  delete_work_dir: boolean // delete a done job's work files (records and log copied to records_dir first)
   delete_work_dir_default: boolean // videoforge.toml's
   encoder_priority: Priority // the video encode's (the encoder and the vspipe feeding it)
   encoder_priority_default: Priority // videoforge.toml's

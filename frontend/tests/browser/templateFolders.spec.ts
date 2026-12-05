@@ -160,7 +160,7 @@ test('templates show as a folder tree; the folder box moves one', async ({ page 
   expect(errors).toEqual([])
 })
 
-test("a template's Field: Auto is saved with it", async ({ page }, testInfo) => {
+test('a template saves field detection and its work subfolder', async ({ page }, testInfo) => {
   const { errors, calls, bodies } = await fixture(page)
   await expect(page.getByText('Every job gets the Field steps in the filters below, if any.')).toBeVisible()
   await page.getByRole('radio', { name: 'Scan per job' }).click()
@@ -168,8 +168,10 @@ test("a template's Field: Auto is saved with it", async ({ page }, testInfo) => 
   await expect(page.getByText('Unsaved changes')).toBeVisible()
   await page.getByText('Each interlaced or pulldown-flagged source').scrollIntoViewIfNeeded()
   await page.screenshot({ path: testInfo.outputPath('template-field.png'), animations: 'disabled' })
+  await page.getByRole('textbox', { name: 'Work subfolder' }).fill('Hallowed')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(() => calls).toContain('PUT /api/presets/template/Group / 1080p / Film')
   expect((bodies.at(-1) as Template).field_mode).toBe('auto')
+  expect((bodies.at(-1) as Template).work_subfolder).toBe('Hallowed')
   expect(errors).toEqual([])
 })

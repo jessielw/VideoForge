@@ -13,7 +13,7 @@ from videoforge.core.job import JobState, JobStatus
 from videoforge.core.pipeline.reuse import reuse_offers
 from videoforge.core.pipeline.run import run_job
 from videoforge.core.video.settings import Crop
-from videoforge.core.workdir import FINISHED_NAME, finished_files, note_finished
+from videoforge.core.workdir import FINISHED_NAME, WorkLocation, finished_files, note_finished
 
 
 @pytest.mark.parametrize("keep", [False, True])
@@ -193,6 +193,27 @@ def test_jobs_on_one_source_keep_their_own_folders_and_link_identical_encodes(ru
     assert "x264" in tools and "qaac64" not in tools  # the audio is the same: linked
     assert not os.path.samefile(small.video_output, dubbed.video_output)
     assert run_logged(dubbed, dubbed_plan, rule_set, dubbed_state)[0] == []  # dubbed's files are intact
+
+
+def test_organized_profiles_share_the_index_and_matching_encodes(rule_set, tmp_path):
+    plan = make_plan(tmp_path)
+    root = tmp_path / "work"
+    hallowed, first = variant(
+        video_job(plan, tmp_path), plan, "hallowed", work_location=WorkLocation(root, "Hallowed", "1080p")
+    )
+    assert "x264" in run_logged(hallowed, first, rule_set, JobState())[0]
+    (hallowed.work_dir / f"{hallowed.inputs.source.name}.ffindex").write_bytes(b"index")
+
+    bhd, second = variant(hallowed, first, "bhd", work_location=WorkLocation(root, "BHDStudio"))
+    assert hallowed.work_dir == bhd.work_dir
+    assert hallowed.job_dir.relative_to(root).parts[:2] == ("Hallowed", "1080p")
+    assert bhd.job_dir.relative_to(root).parts[0] == "BHDStudio"
+    assert bhd.job_dir != hallowed.job_dir
+    assert hallowed.work_dir.parent.name == "_shared"
+    tools, lines = run_logged(bhd, second, rule_set, JobState())
+    assert tools == ["mkvmerge"]
+    assert any("Hallowed/1080p/hallowed" in line and "reused" in line for line in lines)
+    assert bhd.video_output.read_bytes() == hallowed.video_output.read_bytes()
 
 
 def test_a_section_made_again_is_not_taken_from_another_job(rule_set, tmp_path):

@@ -115,6 +115,7 @@ export interface InputSlots {
   subtitles: string[]
   chapters: string[]
   rule_set: string
+  work_subfolder?: string
   assign?: Record<string, string | null> // file -> source (null: no source), matched by hand
   subtitle_languages?: Record<string, string> // file -> language for matched subtitles tagged und
 }
@@ -245,6 +246,7 @@ export const api = {
     naming?: Record<string, NamePolicy>
     parallel_audio?: number | null
     delete_work_dir?: boolean | null
+    work_root?: string | null
     encoder_priority?: Priority | null
     tool_priority?: Priority | null
     notifications?: NotificationDestination[]

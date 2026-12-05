@@ -18,6 +18,8 @@ On a window narrower than 640 CSS pixels, the list and the editor take turns. Op
 
 Applying a template copies settings into each job. Verify one episode from a batch before running the rest, especially when the sources differ in resolution, languages, or channel layouts.
 
+Set **Work subfolder** in the template's **Output** card to put new jobs under an extra folder inside the active profile's work folder. Leave it blank to use the profile folder directly. This setting takes effect when the [global work folder](../configuration/storage.md#global-work-folder) is set. Jobs already in the queue keep their work locations when you apply a template to them.
+
 ## Folders
 
 Put a template in a folder with the box before its name: `Group / 1080p` puts `Film` in `1080p` inside `Group` (use `/` for nested folders; leave it empty for none). The template list shows the folders as a tree you can fold, the New jobs picker groups them, and moving a template is editing its folder and saving. The folder is part of the template's name (`Group / 1080p / Film`), so a starred default, an export, or an import keeps it.

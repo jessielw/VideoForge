@@ -26,13 +26,13 @@ EXTENSIONS = (".mkv", ".mp4", ".m4v", ".m2ts", ".mts", ".ts")
 LABELS = {SourceFilter.FFMS2: "FFMS2", SourceFilter.BESTSOURCE: "BestSource", SourceFilter.LSMASH: "L-SMASH Works"}
 
 
-def indexed(source: Path, source_filter: SourceFilter) -> bool:
-    return index_exists(source, source_filter, work_dir(source))
+def indexed(source: Path, source_filter: SourceFilter, work: Path | None = None) -> bool:
+    return index_exists(source, source_filter, work or work_dir(source))
 
 
-def index_files(source: Path, source_filter: SourceFilter) -> list[Path]:
+def index_files(source: Path, source_filter: SourceFilter, work: Path | None = None) -> list[Path]:
     """The source filter's index files for the source, as they are now."""
-    work = work_dir(source)
+    work = work or work_dir(source)
     if source_filter is SourceFilter.BESTSOURCE:
         return [Path(p) for p in glob.glob(str(work / f"{glob.escape(source.name)}.*.bsindex"))]
     if source_filter is SourceFilter.LSMASH:
@@ -42,32 +42,33 @@ def index_files(source: Path, source_filter: SourceFilter) -> list[Path]:
     return [p for p in files if p.is_file()]
 
 
-def remove(source: Path, source_filter: SourceFilter) -> None:
+def remove(source: Path, source_filter: SourceFilter, work: Path | None = None) -> None:
     """Delete the source filter's index (to build it again). Raises OSError."""
-    for p in index_files(source, source_filter):
+    work = work or work_dir(source)
+    for p in index_files(source, source_filter, work):
         p.unlink()
-    marker = work_dir(source) / f".{source_filter.value}.indexed"  # a job's index step's: it runs again
+    marker = work / f".{source_filter.value}.indexed"  # a job's index step's: it runs again
     marker.unlink(missing_ok=True)
 
 
-def script_path(source: Path, source_filter: SourceFilter) -> Path:
+def script_path(source: Path, source_filter: SourceFilter, work: Path | None = None) -> Path:
     """The script BestSource's index is built through (deleted once it's done)."""
-    return work_dir(source) / f".batch-index.{source_filter.value}.vpy"
+    return (work or work_dir(source)) / f".batch-index.{source_filter.value}.vpy"
 
 
-def script(source: Path, source_filter: SourceFilter) -> str:
+def script(source: Path, source_filter: SourceFilter, work: Path | None = None) -> str:
     lines = [
         "import vapoursynth as vs",
         "core = vs.core",
-        source_line(source, source_filter, work_dir(source)),
+        source_line(source, source_filter, work or work_dir(source)),
         "src.set_output()",
     ]
     return "\n".join(lines) + "\n"
 
 
-def step(source: Path, source_filter: SourceFilter, vspipe: str) -> Step:
+def step(source: Path, source_filter: SourceFilter, vspipe: str, work: Path | None = None) -> Step:
     """The step that builds the index. For BestSource, script(...) must be written to script_path(...) first."""
-    work = work_dir(source)
+    work = work or work_dir(source)
     if source_filter is SourceFilter.FFMS2:
         argv: tuple[str, ...] = (
             sys.executable,
@@ -79,7 +80,7 @@ def step(source: Path, source_filter: SourceFilter, vspipe: str) -> Step:
     elif source_filter is SourceFilter.LSMASH:
         argv = (sys.executable, "-m", "videoforge.core.video.lwindex", str(source), str(work / (source.name + ".lwi")))
     else:
-        argv = (vspipe, "--info", str(script_path(source, source_filter)), "-")
+        argv = (vspipe, "--info", str(script_path(source, source_filter, work)), "-")
     return Step(
         f"index.{source_filter.value}",
         f"Index with {LABELS[source_filter]}",

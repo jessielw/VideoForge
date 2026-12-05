@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Settings → Files & folders → Global work folder** organizes new jobs by profile, with an optional **Work subfolder** on each template. Jobs can share source indexes and reuse matching encodes across profiles. Cleanup removes the selected job's work files and keeps the shared source cache. Existing jobs keep their saved locations.
+
 ### Fixed
 
 - Clipped bottom border on HDR badges in queue.

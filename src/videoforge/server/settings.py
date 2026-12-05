@@ -17,6 +17,7 @@ from videoforge.core.plan_io import from_json, to_json
 
 MAX_PARALLEL_AUDIO = 8  # the Settings page's limit on audio encodes at once
 X265_AVX512 = "x265_avx512"  # Store's installation-wide setting
+WORK_ROOT = "work_root"  # Store's installation-wide work folder
 
 
 def default_roots() -> list[Path]:

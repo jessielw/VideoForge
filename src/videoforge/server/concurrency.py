@@ -83,6 +83,6 @@ class RunPaths:
         return (
             self.home == other.home
             or bool(self.outputs & (other.inputs | other.outputs) or other.outputs & self.inputs)
-            or any(p.is_relative_to(other.work) for p in self.inputs | self.outputs)
-            or any(p.is_relative_to(self.work) for p in other.inputs | other.outputs)
+            or any(p.is_relative_to(other.work) or p.is_relative_to(other.home) for p in self.inputs | self.outputs)
+            or any(p.is_relative_to(self.work) or p.is_relative_to(self.home) for p in other.inputs | other.outputs)
         )

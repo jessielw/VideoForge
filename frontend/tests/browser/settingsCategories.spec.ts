@@ -211,6 +211,28 @@ test('concurrent job limits survive a settings reload', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
+test('the global work folder saves and can be cleared', async ({ page }) => {
+  const errors = await fixture(page, { work_root: null })
+  await page.goto('/#/settings')
+  await open(page, 'Files & folders')
+  const field = page.getByRole('textbox', { name: 'Global work folder' })
+  const saved = (value: string | null) =>
+    page.waitForResponse(
+      (r) =>
+        r.url().endsWith('/api/config') &&
+        r.request().method() === 'PUT' &&
+        r.request().postDataJSON().work_root === value,
+    )
+  const path = 'T:\\VideoForge'
+  await field.fill(path)
+  await Promise.all([saved(path), field.press('Tab')])
+  await page.reload()
+  await expect(field).toHaveValue(path)
+  await Promise.all([saved(null), page.getByRole('button', { name: 'Clear', exact: true }).click()])
+  await expect(field).toHaveValue('')
+  expect(errors).toEqual([])
+})
+
 test('Settings lists ten categories in order, with the version and Shut down below', async ({ page }) => {
   const errors = await fixture(page)
   await page.goto('/#/settings')
@@ -380,7 +402,7 @@ const ABOUT: [string, string][] = [
   ['Presets', 'Saved encoder and audio settings you can pick in any job or template. Templates have their own page.'],
   [
     'Files & folders',
-    "Saved output folders, work folder cleanup, what the folder browser can open, and VideoForge's data folder.",
+    "Saved output folders, work folder location and cleanup, what the folder browser can open, and VideoForge's data folder.",
   ],
   ['Tools', 'The programs VideoForge uses for each step, and where each one is installed.'],
   ['Plugins', 'A plugin can add rule sets, templates and presets, and can run its own code when jobs start or finish.'],

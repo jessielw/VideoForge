@@ -1,4 +1,4 @@
-"""A job's file (StaxRip's project file): its whole spec, saved in its folder in the source's work folder, so
+"""A job's file (StaxRip's project file): its whole spec, saved in its work folder, so
 the job can be added again exactly as it was. Written when a run starts (and on request), read back by an
 import, which takes the file itself, a job folder, or a source's work folder (every job in it).
 
@@ -24,7 +24,7 @@ VERSION = 1
 def write(spec: JobSpec) -> Path:
     """The job's file in its own folder (made if it isn't there yet). Raises OSError."""
     path = spec.job_dir / FILE_NAME
-    path.parent.mkdir(parents=True, exist_ok=True)
+    spec.prepare_work_dirs()
     doc = {"videoforge_job": VERSION, "saved": datetime.now().astimezone().isoformat(timespec="seconds")}
     doc["job"] = to_json(spec)
     tmp = path.with_name(path.name + ".tmp")

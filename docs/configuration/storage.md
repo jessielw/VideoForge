@@ -45,11 +45,28 @@ Show.S01E01.mkv_tmp/
 
 When two jobs on one source would make the same encode (dubbed and subbed usually differ only in the mux), the second links the first one's file into its own folder instead of encoding again: a hard link, so it takes no extra space, or a copy where the drive can't link. Renaming a label later starts a new folder; the old one stays until the work folder is removed.
 
-The source directory must be writable. Allow space for intermediate video and audio in addition to the final output.
+With this layout, the source directory must be writable. Allow space for intermediate video and audio in addition to the final output.
+
+## Global work folder
+
+Set **Settings → Files & folders → Global work folder** to put the work for new jobs on one drive. VideoForge saves that location with each job. Existing jobs continue to use their saved folders. Clearing the setting puts new jobs beside their sources again.
+
+VideoForge arranges new jobs by profile. A template can add a **Work subfolder** under the profile. For example, Hallowed might use `1080p` and BHDStudio might use its profile folder directly.
+
+```text
+VideoForge/
+  _shared/Movie.mkv-<source key>_tmp/            indexes, HDR metadata, source extracts
+  Hallowed/1080p/Movie.mkv-<source key>_tmp/main/ scripts, encodes, log, job files
+  BHDStudio/Movie.mkv-<source key>_tmp/main/      scripts, encodes, log, job files
+```
+
+The source key includes the full source path, so files with the same name from different folders have their own caches. Batch Index uses the current global work folder. Use **Index** on the Queue for jobs saved to a previous location. Jobs on the same source and source filter share the index, and jobs in different profiles or template subfolders can reuse matching intermediate encodes. Add the source from each profile or choose a different template work subfolder to keep both jobs in the queue. If both jobs produce the same filename, give them distinct output folders or names.
 
 ## Cleanup
 
-**Settings → Work folders** can delete a done job's working files automatically, once no other job in the queue uses the source. Records and the text logs are copied to the data folder's `records/` first. Per-output `.jsonl` files are not archived there; the queue-wide event stream still has the same events until it rotates.
+**Settings → Files & folders → Work folders** can delete a done job's working files automatically. When jobs work beside their source, cleanup waits until no other job in the queue uses that folder. VideoForge copies records and text logs to the data folder's `records/` first. The queue-wide event stream keeps the same events until it rotates.
+
+With a global work folder, cleanup removes the selected job's folder and keeps the shared source files under `_shared/` for future jobs. To clear those files as well, stop VideoForge and delete the corresponding source folder under `_shared/`. VideoForge will rebuild its index and other source files when it needs them.
 
 The Queue's **Remove → Remove and delete work folders** shows the folders and their sizes for confirmation, then archives the same records and log before removing working files. A job that is queued, running, indexing, or running a test encode or CRF search is kept with its folder, and the dialog marks it. If archiving fails, the folder is kept and the error is shown. Keep a work folder if you expect to reuse its encodes. Removing intermediate files means the affected steps must run again. Queue-only removal offers **Undo** while this server session remains open (the latest 100 removed jobs are retained).
 
@@ -67,7 +84,7 @@ For a configuration-only backup, open **Settings → Configuration backup → Ex
 
 Use **Import configuration…** in the same panel to preview the libraries and included scripts and actions, then choose where the backup goes: **A new profile** (named after the profile it was exported from, or the file for older backups) or an existing profile, whose configuration it replaces; other profiles stay as they are. Export a profile's configuration first if you want to keep it. Importing into a profile other than the active one applies nothing until you switch to it; **Switch to it after importing** does that at once (the queue must be stopped). The restore is atomic and preserves template default references. Empty libraries in a backup clear that library. Existing jobs keep their own settings. Unavailable rule sets and browser roots are reported; install missing rule sets and check paths when moving between machines. Plugin configuration changes require a restart. New exports use configuration format version 6, including the profile's name, saved plugin form values, the default subtitle rules and the test encode's quality score setting. Version 5 and older backups carry no profile name. Version 4 and older backups name the default rule set `profile`; it restores as the rule set. Version 3 and older backups restore that setting off; version 2 backups restore no default subtitle rules; version 1 backups also restore an empty set of plugin UI overrides. Plugin staging and the startup permission to manage plugins are not transferred. The template editor and New jobs preset selections reset to the imported defaults; selected source files in the New jobs form are kept.
 
-Configuration files support up to 20 MiB and 5,000 presets in each library. They can contain credentials embedded in notification URLs, action targets, or plugin settings, plus scripts and command actions; keep backups private and review files before importing them. Exporting and previewing never execute included code. The file excludes jobs, logs, media, work folders, installed tools, plugin code and plugin-owned files, browser-local drafts, and server launch options such as host, port, and data directory.
+Configuration files support up to 20 MiB and 5,000 presets in each library. They can contain credentials embedded in notification URLs, action targets, or plugin settings, plus scripts and command actions; keep backups private and review files before importing them. Exporting and previewing never execute included code. The file excludes jobs, logs, media, work folders and the global work folder setting, installed tools, plugin code and plugin-owned files, browser-local drafts, and server launch options such as host, port, and data directory.
 
 To back up the queue and all application files as well:
 

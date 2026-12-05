@@ -239,7 +239,7 @@ def _run(
         state.run = [s.to_run() for s in built.steps] + [validate]
         for r in state.run:
             on_step(r)
-        spec.job_dir.mkdir(parents=True, exist_ok=True)
+        spec.prepare_work_dirs()
         output.parent.mkdir(parents=True, exist_ok=True)
 
         keep, state.keep = state.keep, []
@@ -257,7 +257,7 @@ def _run(
             step_log=step_log,
             parallel=app.parallel_audio,
             keep=keep,
-            share=Sharing(spec.work_dir, spec.job_dir),
+            share=Sharing.for_job(spec),
             redo=redo,
             hold=lambda step: state.pause_after_pass1 and step.id == PASS1,
         )

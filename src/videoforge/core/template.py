@@ -44,6 +44,7 @@ from videoforge.core.models import (
 )
 from videoforge.core.rule_set import RuleSet
 from videoforge.core.video.settings import EncoderSettings, FilterCategory, VideoSettings
+from videoforge.core.workdir import work_subfolder
 
 
 class CropMode(StrEnum):
@@ -67,6 +68,10 @@ class Template:
     field_mode: FieldMode = FieldMode.MANUAL
     audio: TemplateAudio | None = None  # None: the template leaves each job's audio alone
     subs: TemplateSubs | None = None  # None: ... and its subtitles
+    work_subfolder: str = ""
+
+    def __post_init__(self) -> None:
+        self.work_subfolder = work_subfolder(self.work_subfolder)
 
     @classmethod
     def defaults(cls, rule_set: RuleSet) -> Template:

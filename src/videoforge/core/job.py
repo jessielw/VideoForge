@@ -44,7 +44,7 @@ from videoforge.core.video import encoders, fieldscan, filters, hdr, options, ta
 from videoforge.core.video.qpf import qpf_paths
 from videoforge.core.video.script import SOURCE_PLUGINS
 from videoforge.core.video.settings import EncoderSettings, VideoSettings
-from videoforge.core.workdir import job_dir, work_dir
+from videoforge.core.workdir import WorkLocation, job_dir, plain_work_path, work_dir
 
 if TYPE_CHECKING:
     from videoforge.core.rule_set import RuleSet
@@ -107,6 +107,7 @@ class JobSpec:
     label: str = ""
     output_policy: OutputPolicy = OutputPolicy.STOP
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    work_location: WorkLocation | None = None
 
     @staticmethod
     def upgrade_json(data: dict[str, Any]) -> dict[str, Any]:
@@ -124,12 +125,23 @@ class JobSpec:
     @property
     def work_dir(self) -> Path:
         """The source's work folder, shared by every job on it (what comes from the source alone)."""
-        return work_dir(self.inputs.source)
+        return work_dir(self.inputs.source, self.work_location.root if self.work_location else None)
 
     @property
     def job_dir(self) -> Path:
-        """The job's own folder in it: its script, encodes, log and records (workdir.job_dir)."""
-        return job_dir(self.inputs.source, self.label)
+        """The job's own folder for its script, encodes, log and records."""
+        return job_dir(self.inputs.source, self.label, self.work_location)
+
+    @property
+    def cleanup_dir(self) -> Path:
+        return self.job_dir if self.work_location else self.work_dir
+
+    def prepare_work_dirs(self) -> None:
+        work, home = self.work_dir, self.job_dir
+        if self.work_location and not all(plain_work_path(self.work_location.root, p) for p in (work, home)):
+            raise OSError("A work folder is linked to another location")
+        home.mkdir(parents=True, exist_ok=True)
+        work.mkdir(parents=True, exist_ok=True)
 
     @property
     def video_output(self) -> Path:

@@ -31,7 +31,7 @@ from videoforge.core.plan_io import from_json, to_json
 from videoforge.core.probe import mediainfo_report
 from videoforge.core.template import Template
 from videoforge.core.video.settings import Crop, EncoderSettings, VideoSettings
-from videoforge.core.workdir import work_dir_size
+from videoforge.core.workdir import plain_work_path, work_dir_size, work_subfolder
 from videoforge.server import match_patterns, output_folders
 from videoforge.server.queue import LOG_LINES, Busy, JobQueue, clean_group_name
 from videoforge.server.routes.presets import default_template, subs_default
@@ -109,6 +109,15 @@ def match(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     result = _match(request, body)
     q = queue_of(request)
     unmatched = _unmatched(result)
+    try:
+        if "work_subfolder" in body:
+            subfolder = work_subfolder(body["work_subfolder"])
+        else:
+            template = _template(body) or _default_template(request, body)
+            subfolder = template.work_subfolder if template else ""
+    except ValueError as ex:
+        raise HTTPException(422, str(ex)) from None
+    location = q.new_work_location(subfolder)
 
     def files(j: JobInputs) -> list[Path]:
         return [f for f in (j.encode, j.chapters) if f] + j.subtitles
@@ -117,7 +126,7 @@ def match(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         "jobs": [
             to_json(j)
             | {
-                "existing_id": existing.id if (existing := q._find_source(j.source)) else None,
+                "existing_id": existing.id if (existing := q._find_source(j.source, location)) else None,
                 "existing_status": existing.status if existing else None,
                 "subtitle_info": [
                     subtitle_label(p, j.source, result.how.get(p), assigned_language=j.subtitle_languages.get(str(p)))
@@ -209,6 +218,8 @@ def add_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, An
             group_name = clean_group_name(group_name)
         except ValueError as ex:
             raise HTTPException(422, str(ex)) from None
+    template = _template(body) or _default_template(request, body)
+    location = q.new_work_location(template.work_subfolder if template else "")
     out_dir = Path(body["output_dir"]) if body.get("output_dir") else None
     if out_dir is not None:
         store = request.app.state.store
@@ -224,12 +235,13 @@ def add_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, An
         output_dir=out_dir,
         video=from_json(VideoSettings, body["video"]) if body.get("video") else None,
         encoder=from_json(EncoderSettings, body["encoder"]) if body.get("encoder") else None,
-        template=_template(body) or _default_template(request, body),
+        template=template,
         replace_existing=body.get("replace_existing") or [],
         subs_default=subs_default(request.app.state.store),
         auto_index=_optional_bool(body, "auto_index"),
         auto_crop=_optional_bool(body, "auto_crop"),
         group_name=group_name,
+        work_location=location,
     )
     if added:  # sets the user matched by hand teach later batches
         match_patterns.remember(request.app.state.store, learn_patterns(_assign(body), [j.source for j in result.jobs]))
@@ -238,7 +250,7 @@ def add_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, An
     for inputs in result.jobs:
         if inputs.source in added_sources:
             continue
-        existing = q._find_source(inputs.source)
+        existing = q._find_source(inputs.source, location)
         kept.append(
             {
                 "source": str(inputs.source),
@@ -279,7 +291,10 @@ def get_job(request: Request, job_id: str) -> dict[str, Any]:
 
 def _template(body: dict[str, Any]) -> Template | None:
     """A template's settings, sent whole (the UI has the user's and each rule set's defaults)."""
-    return from_json(Template, body["template"]) if body.get("template") else None
+    try:
+        return from_json(Template, body["template"]) if body.get("template") else None
+    except (TypeError, ValueError) as ex:
+        raise HTTPException(422, str(ex)) from None
 
 
 def _default_template(request: Request, body: dict[str, Any]) -> Template | None:
@@ -406,9 +421,9 @@ def remove_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[str,
     """{ids, work_dirs}: remove jobs (queued, running, indexing or sampling ones stay); with work_dirs, also delete
     their work folders (queue.delete_work_dirs). Returns {removed, deleted, kept}."""
     q = queue_of(request)
-    sources = {e.id: e.spec.inputs.source for e in q.entries()}
+    entries = {e.id: e for e in q.entries()}
     removed = q.remove(body.get("ids") or [])
-    deleted, kept = q.delete_work_dirs(sources[i] for i in removed) if body.get("work_dirs") else ([], {})
+    deleted, kept = q.delete_work_dirs(entries[i] for i in removed) if body.get("work_dirs") else ([], {})
     return {"removed": removed, "deleted": deleted, "kept": kept}
 
 
@@ -424,11 +439,14 @@ def removal_preview(request: Request, body: dict[str, Any] = Body(...)) -> dict[
             else ""
         )
         size = None
+        folder = e.spec.cleanup_dir
         try:
-            size = work_dir_size(e.spec.inputs.source)
+            if e.spec.work_location and not plain_work_path(e.spec.work_location.root, folder):
+                raise OSError("The work folder is linked to another location")
+            size = work_dir_size(e.spec.inputs.source, folder=folder)
         except OSError as ex:
             error = str(ex)
-        folders.append({"id": e.id, "path": str(e.spec.work_dir), "bytes": size, "error": error})
+        folders.append({"id": e.id, "path": str(folder), "bytes": size, "error": error})
     return {"folders": folders}
 
 
