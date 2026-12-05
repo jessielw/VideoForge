@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.6] - 2026-12-4
+
+### Added
+
+- The Windows tray can enable access from other devices on a trusted network. Network-enabled tray instances accept the computer's hostname and show the network URL in the tray menu.
+- **Matched files** can set one language for all included `und` subtitles before adding jobs. The preview and the new jobs use the assigned language.
+
+### Changed
+
+- Updated `truehdd` to 0.7.1 in the Windows tools bundle and Docker image.
+- Verified the Windows and Docker `dee_shim` 0.6.0 pins against the upstream release and refreshed the local Windows install from 0.3.0 to 0.6.0.
+- Updated FastAPI and uvicorn.
+
+### Fixed
+
+- **New folder** scrolls the picker to the folder name field and focuses it, even in a long folder listing.
+
 ## [0.2.5] - 2026-12-1
 
 ### Changed
@@ -710,7 +727,7 @@ The first beta: an encode and mux job queue in the browser, for one user: on Win
 - **Bundled VapourSynth plugins.** Source filters (BestSource, L-SMASH-Works, FFMS2, d2vsource) and common filters (EdgeFixer, FillBorders, MVTools, znedi3, dfttest2, BM3D, zsmooth, vszip, fmtconv, descale, ...) plus havsfunc, mvsfunc and awsmfunc, from one list (`vsplugins/manifest.toml`): built from source in the Docker image, downloaded (pinned, checked) for the portable build or a source install (`scripts/fetch_plugins.py`).
 - **Profiles.** The built-in `manual` profile; other profiles (a release group's rules) install as separate packages under the `videoforge.profiles` entry point group.
 
-[Unreleased]: https://github.com/jessielw/VideoForge/compare/0.1.17...HEAD
+[Unreleased]: https://github.com/jessielw/VideoForge/compare/0.2.5...HEAD
 [0.1.9]: https://github.com/jessielw/VideoForge/releases/tag/0.1.9
 [0.1.8]: https://github.com/jessielw/VideoForge/releases/tag/0.1.8
 [0.1.7]: https://github.com/jessielw/VideoForge/releases/tag/0.1.7

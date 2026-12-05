@@ -4,15 +4,29 @@ from __future__ import annotations
 
 from test_server import make_client
 
-from videoforge.tray import app_icon
+from videoforge import tray
 
 
 def test_app_icon_is_the_favicon_shape():
-    img = app_icon(64)
+    img = tray.app_icon(64)
     assert img.size == (64, 64) and img.mode == "RGBA"
     assert img.getpixel((0, 0))[3] == 0  # transparent corner
     assert img.getpixel((8, 32))[:3] == (0xB3, 0x97, 0x70)  # gold frame
     assert img.getpixel((32, 32))[:3] == (0x1C, 0x19, 0x17)  # play triangle
+
+
+def test_network_access_preference_requires_confirmation_to_enable(tmp_path, monkeypatch):
+    preference = tmp_path / "tray-lan-enabled"
+    monkeypatch.setattr(tray, "_message_box", lambda *args, **kwargs: False)
+    tray._toggle_network_access(preference)
+    assert not preference.exists()
+
+    monkeypatch.setattr(tray, "_message_box", lambda *args, **kwargs: True)
+    tray._toggle_network_access(preference)
+    assert preference.is_file()
+
+    tray._toggle_network_access(preference)
+    assert not preference.exists()
 
 
 def test_shutdown_route(tmp_path):
@@ -45,3 +59,4 @@ def test_find_free_port_skips_a_taken_one():
         taken.listen()
         assert find_free_port("127.0.0.1", port) != port
     assert find_free_port("127.0.0.1", port) == port  # free again
+    assert find_free_port("127.0.0.1", 0) > 0  # the tray can show the assigned port

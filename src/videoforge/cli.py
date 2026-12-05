@@ -7,7 +7,9 @@ from collections import Counter
 import os
 from pathlib import Path
 import re
+import socket
 import sys
+from typing import TYPE_CHECKING
 
 from rich.console import Console
 from rich.markup import escape
@@ -17,6 +19,9 @@ from videoforge.core.config import load_app_config
 from videoforge.core.models import Issue, Plan, Severity, SourceInfo
 from videoforge.core.rule_set import RuleSet
 from videoforge.rule_sets import default_rule_set_id, get_rule_set
+
+if TYPE_CHECKING:
+    from videoforge.server.settings import ServerSettings
 
 console = Console()
 
@@ -238,9 +243,26 @@ def _env_list(name: str) -> list[str]:
 
 
 _ENV_BOOL = {"1": True, "true": True, "yes": True, "on": True, "0": False, "false": False, "no": False, "off": False}
+_WILDCARD_HOSTS = {"0.0.0.0": "127.0.0.1", "::": "::1"}  # noqa: S104 (local browser targets for wildcard binds)
 
 
-def _serve_tray(args: argparse.Namespace, settings, url: str) -> int:
+def _server_url(host: str, port: int) -> str:
+    return f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
+
+
+def _machine_hostnames() -> list[str]:
+    """Read the machine's name from the OS without trusting names returned by DNS lookups."""
+    try:
+        name = socket.gethostname().rstrip(".").encode("idna").decode("ascii").lower()
+    except (OSError, UnicodeError):
+        return []
+    labels = name.split(".")
+    if len(name) > 253 or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels):
+        return []
+    return [labels[0], name] if len(labels) > 1 else [name]
+
+
+def _serve_tray(settings: ServerSettings, url: str, *, open_browser: bool, lan_preference: Path | None) -> int:
     """The tray: one per data folder (a second launch opens the first one's page), on the next free port when
     the default is taken by something else."""
     import time
@@ -259,18 +281,34 @@ def _serve_tray(args: argparse.Namespace, settings, url: str) -> int:
             time.sleep(0.5)
         console.print("VideoForge is already running (starting up); open it from its tray icon")
         return 0
-    port = find_free_port(args.host, args.port)
-    if port != args.port:
-        settings.port = port
-        url = url.rsplit(":", 1)[0] + f":{port}"
-    applog.setup(settings.data_dir)
-    if port != args.port:
-        import logging
-
-        logging.getLogger("videoforge").info("Port %d is taken; using %d", args.port, port)
-    console.print(f"VideoForge on [bold]{url}[/], in the tray (Open there for the page; Quit or Ctrl+C here to stop)")
     try:
-        return run_tray(create_app(settings), args.host, port, url, open_browser=not args.no_browser)
+        port = find_free_port(settings.host, settings.port)
+        applog.setup(settings.data_dir)
+        if port != settings.port:
+            import logging
+
+            logging.getLogger("videoforge").info("Requested port %d; using %d", settings.port, port)
+            settings.port = port
+            url = _server_url(_WILDCARD_HOSTS.get(settings.host, settings.host), port)
+        network_url = None
+        if not settings.is_loopback:
+            names = _machine_hostnames()
+            settings.allowed_hosts.extend(names)
+            network_host = next(iter(names), None) if settings.host in _WILDCARD_HOSTS else settings.host
+            if network_host:
+                network_url = _server_url(network_host, port)
+        console.print(
+            f"VideoForge on [bold]{url}[/], in the tray (Open there for the page; Quit or Ctrl+C here to stop)"
+        )
+        return run_tray(
+            create_app(settings),
+            settings.host,
+            port,
+            url,
+            open_browser=open_browser,
+            lan_preference=lan_preference,
+            network_url=network_url,
+        )
     finally:
         lock.release()
 
@@ -291,7 +329,6 @@ def cmd_serve(args: argparse.Namespace) -> int:
             return 2
         plugin_management = _ENV_BOOL[value.lower()]
     settings = ServerSettings(
-        host=args.host,
         port=args.port,
         allowed_hosts=[*_env_list("ALLOW_HOST"), *args.allow_host],
         allowed_origins=[*_env_list("ALLOW_ORIGIN"), *args.allow_origin],
@@ -299,23 +336,35 @@ def cmd_serve(args: argparse.Namespace) -> int:
     )
     if args.data_dir:
         settings.data_dir = args.data_dir
-    url = f"http://{'127.0.0.1' if args.host in ('0.0.0.0', '::') else args.host}:{args.port}"  # noqa: S104 (a comparison)
+    lan_preference = None
+    if args.host is not None:
+        settings.host = args.host
+    elif args.tray and sys.platform == "win32":
+        lan_preference = settings.data_dir / "tray-lan-enabled"
+        if lan_preference.is_file():
+            settings.host = "0.0.0.0"  # noqa: S104 (explicitly enabled in the tray)
+    url = _server_url(_WILDCARD_HOSTS.get(settings.host, settings.host), settings.port)
     if _bring_up_running(url, open_browser=args.tray or not args.no_browser):
         return 0
     if args.tray:
-        return _serve_tray(args, settings, url)
+        return _serve_tray(settings, url, open_browser=not args.no_browser, lan_preference=lan_preference)
     from videoforge import applog
 
     applog.setup(settings.data_dir)
     if not args.no_browser:
         threading.Timer(1.5, webbrowser.open, (url,)).start()
-    everywhere = ", listening on all addresses" if args.host in ("0.0.0.0", "::") else ""  # noqa: S104 (a comparison)
+    everywhere = ", listening on all addresses" if settings.host in _WILDCARD_HOSTS else ""
     console.print(f"VideoForge on [bold]{url}[/]{everywhere} (Ctrl+C to stop)")
     app = create_app(settings)
     # Open connections get 5 s to close before the app's shutdown runs (it cancels a running job: up to 10 s).
     server = uvicorn.Server(
         uvicorn.Config(
-            app, host=args.host, port=args.port, log_level="warning", log_config=None, timeout_graceful_shutdown=5
+            app,
+            host=settings.host,
+            port=settings.port,
+            log_level="warning",
+            log_config=None,
+            timeout_graceful_shutdown=5,
         )
     )
     app.state.shutdown = lambda: setattr(server, "should_exit", True)  # the page's Shut down
@@ -368,7 +417,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("serve", help="start the web app (http://127.0.0.1:8765) and open it in the browser")
     # Each has a VIDEOFORGE_<NAME> variable too (a string default goes through the option's type).
     p.add_argument(
-        "--host", default=_env("HOST", "127.0.0.1"), help="interface to listen on (default: this machine only)"
+        "--host", default=_env("HOST"), help="interface to listen on (default: 127.0.0.1 or Windows tray preference)"
     )
     p.add_argument("--port", type=int, default=_env("PORT", "8765"))
     p.add_argument(

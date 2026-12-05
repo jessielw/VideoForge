@@ -294,6 +294,7 @@ export interface JobInputs {
   source: string
   encode: string | null
   subtitles: string[]
+  subtitle_languages?: Record<string, string>
   chapters: string | null
   encode_state: string
   audio: string[]
@@ -901,7 +902,7 @@ export interface MatchedJob {
   source: string
   encode: string | null
   subtitles: string[]
-  subtitle_info: SubtitleLabel[] // the same files, described from their names
+  subtitle_info: SubtitleLabel[] // the same files, described from their names and assigned languages
   chapters: string | null
   encode_state: string
   matches: Record<string, SubtitleMatch> // how each of its files (encode, chapters, subtitles) matched
@@ -909,10 +910,10 @@ export interface MatchedJob {
   patterns?: Record<string, string> // a file matched by a remembered pattern -> that pattern's shape
 }
 
-/** A matched subtitle file as Matched files shows it, read from its name. */
+/** A matched subtitle file as Matched files shows it, with any language assigned at import. */
 export interface SubtitleLabel {
   path: string
-  language: string // "und" when the name has none
+  language: string // "und" when no language was detected or assigned
   language_name: string
   format: string // its extension: srt, ass, sup, idx
   tags: string[] // forced, sdh, dub, synced

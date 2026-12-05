@@ -461,6 +461,28 @@ test('the folder picker offers Delete only on a folder made in it, and asks to d
   expect(errors).toEqual([])
 })
 
+test('New folder reveals and focuses the name field when the list is scrolled', async ({ page }) => {
+  const { folders } = await fixture(page, [])
+  folders.push(...Array.from({ length: 100 }, (_, i) => `D:/Media/Folder ${i}`))
+  await page.goto('/#/new')
+  await page.getByRole('button', { name: 'Browse…' }).first().click()
+  const picker = page.getByRole('dialog', { name: 'Sources' })
+  const contents = picker.getByRole('group', { name: 'Folder contents' })
+  await expect(contents.getByRole('button', { name: 'Folder 99', exact: true })).toBeAttached()
+  const scroll = await contents.evaluate((list) => (list.scrollTop = list.scrollHeight, list.scrollTop))
+  expect(scroll).toBeGreaterThan(0)
+
+  const newFolder = picker.getByRole('button', { name: 'New folder', exact: true })
+  await newFolder.click()
+  const name = picker.getByRole('textbox', { name: 'New folder name' })
+  await expect(name).toBeInViewport({ ratio: 1 })
+  await expect(name).toBeFocused()
+  expect(await contents.evaluate((list) => list.scrollTop)).toBe(0)
+  await name.press('Escape')
+  await expect(name).toHaveCount(0)
+  await expect(newFolder).toBeFocused()
+})
+
 test('the file picker reveals long file and folder names on hover and keyboard focus', async ({ page }) => {
   const { errors, folders, files } = await fixture(page, [])
   const stem = 'A.Very.Long.Video.Name.With.Edition.Information.'.repeat(4)
@@ -879,6 +901,68 @@ test('Matched files tags each subtitle, flags odd rows, lists unmatched files fi
   await expect.poll(() => posted.length).toBe(1)
   expect(posted[0].exclude_subtitles).toEqual([extracted])
   expect(errors).toEqual([])
+})
+
+test('Matched files sets and resets languages for included und subtitles before Add', async ({ page }) => {
+  const posted: Record<string, unknown>[] = []
+  const { sources } = await fixture(page, posted)
+  const subs = sources.map((p) => p.replace('.mkv', '.srt'))
+  const off = sources[0].replace('.mkv', '.forced.srt')
+  const named = sources[0].replace('.mkv', '.en.srt')
+  const names: Record<string, string> = { en: 'English', fr: 'French', und: 'Unknown' }
+  await page.route('**/api/match', (route) => {
+    const body = route.request().postDataJSON()
+    const labels: Record<string, string> = body.subtitle_languages ?? {}
+    return route.fulfill({
+      json: {
+        jobs: (body.sources as string[]).map((source) => {
+          const subtitles = source === sources[0] ? [subs[0], off, named] : [subs[1]]
+          return {
+            source,
+            encode: null,
+            encode_state: null,
+            subtitles,
+            subtitle_info: subtitles.map((path) => {
+              const language = labels[path] ?? (path === named ? 'en' : 'und')
+              return {
+                path,
+                language,
+                language_name: names[language] ?? language,
+                format: 'srt',
+                tags: path === off ? ['forced'] : [],
+                track: null,
+                match: 'name',
+              }
+            }),
+            chapters: null,
+            existing_id: null,
+            existing_status: null,
+          }
+        }),
+        unmatched: [],
+      },
+    })
+  })
+  await paste(page, sources.join('\n'))
+  const card = page.locator('[data-slot=card]').filter({ has: page.getByRole('heading', { name: 'Matched files' }) })
+  const excluded = card.getByRole('button', { name: 'und · srt · forced: Show.S01E01.forced.srt' })
+  await excluded.click()
+  await expect(excluded).toHaveAttribute('aria-pressed', 'false')
+  const picker = card.getByRole('combobox', { name: 'Language for und subtitles' })
+  await picker.fill('French')
+  await picker.press('Tab')
+  const apply = card.getByRole('button', { name: 'Set language for 2 und subtitles' })
+  await apply.click()
+  await expect(card.getByRole('button', { name: /^fr · srt:/ })).toHaveCount(2)
+  await expect(apply).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'en · srt: Show.S01E01.en.srt' })).toBeVisible()
+  await expect(excluded).toHaveAttribute('aria-pressed', 'false')
+
+  await card.getByRole('button', { name: 'Reset subtitle languages' }).click()
+  await expect(card.getByRole('button', { name: /^und · srt:/ })).toHaveCount(2)
+  await apply.click()
+  await page.getByRole('button', { name: /Add 2 jobs/ }).click()
+  await expect.poll(() => posted[0]?.subtitle_languages).toEqual({ [subs[0]]: 'fr', [subs[1]]: 'fr' })
 })
 
 test('files are matched by hand in Matched files and in Review matches, sent with Add, and can be undone', async ({

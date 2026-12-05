@@ -39,15 +39,17 @@ class ServerSettings:
     plugin_management: bool | None = None  # None: enable only for a loopback binding; never part of a backup
 
     @property
-    def can_manage_plugins(self) -> bool:
-        if self.plugin_management is not None:
-            return self.plugin_management
+    def is_loopback(self) -> bool:
         if self.host == "localhost":
             return True
         try:
             return ipaddress.ip_address(self.host).is_loopback
         except ValueError:
             return False
+
+    @property
+    def can_manage_plugins(self) -> bool:
+        return self.is_loopback if self.plugin_management is None else self.plugin_management
 
     @property
     def db_path(self) -> Path:

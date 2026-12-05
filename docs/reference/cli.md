@@ -15,7 +15,7 @@ uv run videoforge serve --no-browser --port 8765
 
 | Option | Meaning |
 | --- | --- |
-| `--host` | Listening interface; default `127.0.0.1` |
+| `--host` | Listening interface. Defaults to `127.0.0.1` or the saved [Windows tray preference](../getting-started/windows.md#access-from-another-device) |
 | `--port` | Listening port; default `8765` |
 | `--allow-host` | Additional exact UI hostname or IP, without port; repeatable |
 | `--allow-origin` | Additional browser origin such as `https://video.example`; repeatable |
@@ -28,7 +28,7 @@ Each option except `--no-browser` and `--tray` also reads a variable: `VIDEOFORG
 
 The server has no login. Changing the host to `0.0.0.0` makes it listen beyond loopback; provide your own access control if remote users can reach it.
 
-Requests must use an IP address (`127.0.0.1`, a LAN address and so on, which cannot be DNS-rebound), `localhost`, or an explicit `--allow-host` hostname. Wildcard listening addresses do not allow arbitrary Host headers. Browser mutations and WebSockets must be same-origin, or use an explicit `--allow-origin`. Originless CLI/desktop requests remain supported. These checks do not add authentication.
+Requests can use IP addresses, `localhost`, the configured bind hostname, and exact names added with `--allow-host`. Tray instances listening on the network also accept the machine's hostname. Browser mutations and WebSockets must be same-origin, or use an explicit `--allow-origin`. Originless CLI and desktop requests remain supported.
 
 Vite's default proxy preserves Host, so `http://localhost:5173` works without extra flags. For an authenticated reverse proxy, allow its public hostname and, if it rewrites Host or terminates TLS, its browser origin:
 

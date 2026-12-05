@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import re
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Request
@@ -21,6 +22,7 @@ from videoforge.core.pairing import (
     learn_patterns,
     match_files,
     match_reason,
+    name_language,
     slot_files,
     subtitle_label,
 )
@@ -53,7 +55,7 @@ def _paths(body: dict[str, Any], key: str) -> list[Path]:
     return [Path(p) for p in body.get(key) or []]
 
 
-def _match(request: Request, body: dict[str, Any]):
+def _match(request: Request, body: dict[str, Any]) -> MatchResult:
     q = queue_of(request)
     rule_set = q.rule_sets(body.get("rule_set") or request.app.state.default_rule_set)
     rules = q.app.matching
@@ -64,7 +66,13 @@ def _match(request: Request, body: dict[str, Any]):
         _paths(body, "chapters"),
         rules,
     )
-    return match_files(sets, rules, _assign(body), match_patterns.load(request.app.state.store))
+    result = match_files(sets, rules, _assign(body), match_patterns.load(request.app.state.store))
+    if rule_set.external_subtitles and (languages := _subtitle_languages(body)):
+        for job in result.jobs:
+            job.subtitle_languages = {
+                str(p): languages[p] for p in job.subtitles if p in languages and name_language(p.stem) is None
+            }
+    return result
 
 
 def _assign(body: dict[str, Any]) -> dict[Path, Path | None]:
@@ -75,6 +83,16 @@ def _assign(body: dict[str, Any]) -> dict[Path, Path | None]:
     ):
         raise HTTPException(422, "assign must map file paths to source paths or null")
     return {Path(k): Path(v) if v else None for k, v in assign.items()}
+
+
+def _subtitle_languages(body: dict[str, Any]) -> dict[Path, str]:
+    languages = body.get("subtitle_languages", {})
+    if not isinstance(languages, dict) or not all(
+        isinstance(path, str) and isinstance(tag, str) and re.fullmatch(r"[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*", tag)
+        for path, tag in languages.items()
+    ):
+        raise HTTPException(422, "subtitle_languages must map file paths to language tags")
+    return {Path(path): normalized for path, tag in languages.items() if (normalized := lang.normalize(tag)) != "und"}
 
 
 def _unmatched(result: MatchResult) -> list[Path]:
@@ -101,7 +119,10 @@ def match(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
             | {
                 "existing_id": existing.id if (existing := q._find_source(j.source)) else None,
                 "existing_status": existing.status if existing else None,
-                "subtitle_info": [subtitle_label(p, j.source, result.how.get(p)) for p in j.subtitles],
+                "subtitle_info": [
+                    subtitle_label(p, j.source, result.how.get(p), assigned_language=j.subtitle_languages.get(str(p)))
+                    for p in j.subtitles
+                ],
                 "matches": {str(f): result.how.get(f) or match_reason(f, j.source) for f in files(j)},
                 "details": {str(f): result.detail[f] for f in files(j) if f in result.detail},
                 # the remembered pattern each "learned" file went by, to forget it
@@ -181,6 +202,7 @@ def add_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, An
     drop = set(excluded)  # subtitles unticked in Matched files
     for inputs in result.jobs:
         inputs.subtitles = [p for p in inputs.subtitles if str(p) not in drop]
+        inputs.subtitle_languages = {p: tag for p, tag in inputs.subtitle_languages.items() if p not in drop}
     group_name = body.get("group_name") or None  # a queue group for the new jobs, when there are two or more
     if group_name is not None:
         try:
@@ -333,6 +355,9 @@ def _inputs(current: JobInputs, body: dict[str, Any]) -> JobInputs:
         chapters=one("chapters", current.chapters),
         encode_state=current.encode_state,
         audio=audio,
+        subtitle_languages={
+            str(p): current.subtitle_languages[str(p)] for p in subs if str(p) in current.subtitle_languages
+        },
     )
 
 

@@ -591,16 +591,18 @@ def match_reason(path: Path, source: Path) -> str:
     return "other_episode" if mine and theirs else "only_source"
 
 
-def subtitle_label(path: Path, source: Path | None = None, how: str | None = None) -> dict[str, Any]:
-    """What Matched files shows for a subtitle file, read from its name alone (nothing is opened):
-    language, format, forced/sdh/dub and synced words, the source track it was extracted from, and
+def subtitle_label(
+    path: Path, source: Path | None = None, how: str | None = None, *, assigned_language: str | None = None
+) -> dict[str, Any]:
+    """What Matched files shows for a subtitle file (nothing is opened):
+    language from its name or an assignment, format, forced/sdh/dub and synced words, the track it came from, and
     (given the source it matched) why it matched: how (MatchResult.how) or else as match_reason says."""
     stem = path.stem
     words = {w.lower() for w in re.split(r"[.\s_\[\]()-]+", stem)}
     tags = sorted({_TAG_ALIASES[w] for w in words if w in _TAG_ALIASES})
     if words & {"synced", "sync"}:
         tags.append("synced")
-    language = _language_with_region(stem) or _language_from_name(stem) or "und"
+    language = name_language(stem) or assigned_language or "und"
     m = _TRACK_NO_RE.search(stem)
     return {
         "path": str(path),

@@ -260,6 +260,7 @@ class JobInputs:
     chapters: Path | None = None
     encode_state: EncodeState = EncodeState.UNKNOWN
     audio: list[Path] = field(default_factory=list)  # added audio files; their tracks join the source's
+    subtitle_languages: dict[str, str] = field(default_factory=dict)  # file path -> language set at import
 
     def files(self) -> tuple[Path, ...]:
         paths = (self.source, self.encode, self.chapters, *self.subtitles, *self.audio)

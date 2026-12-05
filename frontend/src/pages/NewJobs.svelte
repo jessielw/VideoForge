@@ -46,6 +46,7 @@
     autoCrop?: boolean
     completion?: ImportResult | null
     assign?: Record<string, string | null>
+    subtitleLanguages?: Record<string, string>
   }
   const restored = drafts.read<Draft>('new-jobs')
   let ruleSet = $state(restored?.ruleSet ?? '')
@@ -62,6 +63,8 @@
   let replacements = $state<string[]>([])
   let excluded = $state<string[]>([]) // subtitles unticked in Matched files
   let assign = $state<Record<string, string | null>>(restored?.assign ?? {}) // file -> source (null: none), by hand
+  let subtitleLanguages = $state<Record<string, string>>(restored?.subtitleLanguages ?? {})
+  let subtitleLanguage = $state('')
   // Review matches: open, on which file, and the last match result, shown while the batch matches again.
   let reviewing = $state(false)
   let rematch = $state(0)
@@ -118,6 +121,23 @@
   }
   const odd = $derived(result ? oddSubtitleRows(result.jobs, excluded) : new Map())
   const wrongEpisode = $derived(result ? wrongEpisodeCount(result.jobs, excluded) : 0)
+  const languageTargets = $derived.by(() => {
+    const off = new Set(excluded)
+    return new Set(
+      shownResult?.jobs.flatMap((j) =>
+        j.subtitle_info.filter((s) => s.language === 'und' && !off.has(s.path)).map((s) => s.path),
+      ),
+    )
+  })
+  const hasAssignedLanguages = $derived(Object.keys(subtitleLanguages).length > 0)
+
+  function setSubtitleLanguages() {
+    if (!result || !subtitleLanguage || subtitleLanguage === 'und') return
+    subtitleLanguages = {
+      ...subtitleLanguages,
+      ...Object.fromEntries([...languageTargets].map((path) => [path, subtitleLanguage])),
+    }
+  }
   let completion = $state<ImportResult | null>(restored?.completion ?? null)
   // The template (by name; the rule set's starred one first) and the container it sets, which can
   // be changed here.
@@ -154,6 +174,7 @@
         autoCrop,
         completion,
         assign,
+        subtitleLanguages,
       }),
     )
   }
@@ -214,6 +235,7 @@
     chapters,
     rule_set: ruleSet,
     assign,
+    subtitle_languages: takesSubs && hasAssignedLanguages ? subtitleLanguages : undefined,
     rematch, // bumped to match again with the same inputs (remembered patterns changed)
   })
 
@@ -332,6 +354,8 @@
     replacements = []
     excluded = []
     assign = {}
+    subtitleLanguages = {}
+    subtitleLanguage = ''
     completion = null
     error = ''
   }
@@ -408,6 +432,8 @@
         result = null
         excluded = []
         assign = {}
+        subtitleLanguages = {}
+        subtitleLanguage = ''
       }
       replacements = []
       completionKey = inputKey
@@ -636,6 +662,30 @@
             >
           {/if}
         </div>
+        {#if takesSubs && shownResult && (languageTargets.size || hasAssignedLanguages)}
+          <div class="flex flex-wrap items-center gap-2 border-t px-4 py-2">
+            {#if languageTargets.size}
+              <LanguagePicker
+                class="w-48"
+                aria-label="Language for und subtitles"
+                placeholder="Choose a language"
+                value={subtitleLanguage}
+                onchange={(v: string) => (subtitleLanguage = v)}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!result || !subtitleLanguage || subtitleLanguage === 'und'}
+                onclick={setSubtitleLanguages}
+              >Set language for {plural(languageTargets.size, 'und subtitle')}</Button>
+            {/if}
+            {#if hasAssignedLanguages}
+              <Button size="sm" variant="ghost" onclick={() => (subtitleLanguages = {})}
+                >Reset subtitle languages</Button
+              >
+            {/if}
+          </div>
+        {/if}
         {#if result}
           <div class="min-h-0 flex-1 overflow-auto border-t" bind:this={matchList}>
             <MatchTable

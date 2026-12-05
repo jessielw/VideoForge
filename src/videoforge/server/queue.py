@@ -928,7 +928,7 @@ class JobQueue:
                 reprobe = e.probed is None or inputs.encode != s.inputs.encode or inputs.audio != s.inputs.audio
                 s.inputs = inputs
                 if not reprobe and e.probed is not None:
-                    ext, issues = external_tracks(e.probed.source, inputs.subtitles)
+                    ext, issues = external_tracks(e.probed.source, inputs.subtitles, inputs.subtitle_languages)
                     e.probed = replace(e.probed, external_subs=ext, issues=issues)
             if rule_set is not None and rule_set != s.rule_set:
                 self.rule_sets(rule_set)  # unknown -> KeyError

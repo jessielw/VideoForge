@@ -38,6 +38,18 @@ To inspect the command line:
 .\videoforge.cmd --help
 ```
 
+## Access from another device
+
+VideoForge starts with access limited to this PC. To share it on a trusted network:
+
+1. Right-click the VideoForge tray icon, choose **Enable network access…**, and confirm.
+2. Quit and reopen VideoForge when your current jobs finish. If Windows Firewall prompts you about the bundled `pythonw.exe`, allow it on **Private networks** only. See [Windows Firewall network profiles](https://support.microsoft.com/en-us/windows/security/windows-security/firewall-and-network-protection-in-the-windows-security-app).
+3. Open the address shown in the tray, such as `http://desktop-pc:8765`, on the other device. If that device cannot resolve the PC name, run `ipconfig` on the VideoForge PC and use its LAN IPv4 address with the same port.
+
+VideoForge has no login. Anyone who can reach its port can control it and browse files available to it. Keep it on a trusted network and avoid forwarding its port through your router. To return to access from this PC only, choose **Disable network access…** and restart VideoForge.
+
+The tray remembers your choice in the VideoForge data folder. If you already set `VIDEOFORGE_HOST` or launch with `--host`, that setting controls the listening address. The network-enabled tray accepts the PC's hostname automatically. For other names such as a custom DNS alias, use `VIDEOFORGE_ALLOW_HOST` or `--allow-host`.
+
 ## Update
 
 Stop VideoForge before updating. Extract a new release into a new folder and transfer your tool user-supplied files (DEE, its license, Apple runtime, custom plugins) and `videoforge.local.toml` if you use one. Keep the new release's bundled tools and notices. The queue, templates, and saved settings normally live separately in `%APPDATA%\VideoForge`.
