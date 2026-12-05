@@ -22,7 +22,7 @@ from videoforge.core.execute import process
 from videoforge.core.pipeline.steps import StepProgress, run_steps
 from videoforge.core.video import batch_index
 from videoforge.core.video.settings import SourceFilter
-from videoforge.core.workdir import work_dir
+from videoforge.core.workdir import plain_work_path, work_dir
 from videoforge.server.events import EventHub
 
 if TYPE_CHECKING:
@@ -36,6 +36,7 @@ PROGRESS_S = 0.25
 @dataclass(slots=True)
 class FileRun:
     path: Path
+    work: Path
     status: str = "queued"  # queued, running, done, skipped (a job is on it), failed, canceled
     fraction: float = 0.0
     built: list[SourceFilter] = field(default_factory=list)
@@ -80,12 +81,13 @@ class IndexRunner:
         with self._lock:
             if self.running:
                 raise RuntimeError("A batch index is running already")
-            self._files = [FileRun(p) for p in files]
+            root = self._queue.work_root
+            self._files = [FileRun(p, work_dir(p, root)) for p in files]
             self._filters = list(dict.fromkeys(filters))
             app = self._queue.app  # the Settings' priorities, as the index lane's tools get them
             self._cancel = process.CancelToken(encoder_priority=app.encoder_priority, tool_priority=app.tool_priority)
             self._thread = threading.Thread(
-                target=self._run, args=(replace, tools.vspipe), name="batch-index", daemon=True
+                target=self._run, args=(replace, tools.vspipe, root), name="batch-index", daemon=True
             )
             self._thread.start()
         self._send(force=True)
@@ -130,7 +132,7 @@ class IndexRunner:
         self._last_sent = now
         self._events.publish("batch-index", state=self.snapshot())
 
-    def _run(self, replace: bool, vspipe: str) -> None:
+    def _run(self, replace: bool, vspipe: str, root: Path | None) -> None:
         cancel = self._cancel or process.CancelToken()
         while (f := self._take()) is not None:
             if cancel.cancelled:
@@ -140,12 +142,14 @@ class IndexRunner:
                 f.status, f.error = "failed", "Not found"
                 self._send(force=True)
                 continue
-            if reason := self._queue.claim_source(f.path):
+            if reason := self._queue.claim_source(f.work):
                 f.status, f.error = "skipped", f"{reason}. Index it once that's done"
                 self._send(force=True)
                 continue
             self._send(force=True)
             try:
+                if root is not None and not plain_work_path(root, f.work):
+                    raise OSError("The work folder is linked to another location")
                 self._index(f, replace, vspipe, cancel)
                 f.status, f.fraction = "done", 1.0
             except process.Cancelled:
@@ -157,7 +161,7 @@ class IndexRunner:
                 f.status, f.error = "failed", f"{type(ex).__name__}: {ex}"
                 logger.exception("Batch index %s failed", f.path.name)
             finally:
-                self._queue.release_source(f.path)
+                self._queue.release_source(f.work)
             self._send(force=True)
         with self._lock:
             self._thread = None
@@ -165,28 +169,28 @@ class IndexRunner:
 
     def _index(self, f: FileRun, replace: bool, vspipe: str, cancel: process.CancelToken) -> None:
         n = len(self._filters)
-        work_dir(f.path).mkdir(exist_ok=True)
+        f.work.mkdir(parents=True, exist_ok=True)
 
         def log(line: str) -> None:
             logger.debug("Batch index %s: %s", f.path.name, line)
 
         for i, flt in enumerate(self._filters):
-            if batch_index.indexed(f.path, flt) and not replace:
+            if batch_index.indexed(f.path, flt, f.work) and not replace:
                 f.kept.append(flt)
                 continue
-            batch_index.remove(f.path, flt)
+            batch_index.remove(f.path, flt, f.work)
 
             def progress(p: StepProgress, i: int = i) -> None:
                 f.fraction = (i + p.fraction) / n
                 self._send()
 
-            script = batch_index.script_path(f.path, flt)
+            script = batch_index.script_path(f.path, flt, f.work)
             if flt is SourceFilter.BESTSOURCE:
-                script.write_text(batch_index.script(f.path, flt), encoding="utf-8")
+                script.write_text(batch_index.script(f.path, flt, f.work), encoding="utf-8")
             try:
                 logger.info("Batch index %s: %s", f.path.name, batch_index.LABELS[flt])
                 run_steps(
-                    [batch_index.step(f.path, flt, vspipe)],
+                    [batch_index.step(f.path, flt, vspipe, f.work)],
                     {},
                     log=log,
                     cancel=cancel,
@@ -195,7 +199,7 @@ class IndexRunner:
                 )
             finally:
                 script.unlink(missing_ok=True)
-            if not batch_index.indexed(f.path, flt):
+            if not batch_index.indexed(f.path, flt, f.work):
                 raise process.ToolError(f"{batch_index.LABELS[flt]} wrote no index")
             f.built.append(flt)
             f.fraction = (i + 1) / n

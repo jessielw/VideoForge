@@ -18,7 +18,7 @@ from videoforge.core import extract, matroska, mkvheader
 from videoforge.core.execute import process
 from videoforge.core.video import batch_index
 from videoforge.core.video.settings import SourceFilter
-from videoforge.core.workdir import SUFFIX
+from videoforge.core.workdir import SUFFIX, work_dir
 from videoforge.server.routes.system import _under
 
 router = APIRouter(prefix="/api/tools")
@@ -233,15 +233,17 @@ def _video_files(request: Request, paths: list[str]) -> tuple[list[Path], list[d
     return list({os.path.normcase(str(p)): p for p in files}.values()), left
 
 
-def _index_view(p: Path) -> dict[str, Any]:
-    return {"path": str(p), "indexed": [f.value for f in SourceFilter if batch_index.indexed(p, f)]}
+def _index_view(p: Path, root: Path | None) -> dict[str, Any]:
+    work = work_dir(p, root)
+    return {"path": str(p), "indexed": [f.value for f in SourceFilter if batch_index.indexed(p, f, work)]}
 
 
 @router.post("/index/list")
 def index_list(request: Request, paths: list[str] = Body(..., embed=True)) -> dict[str, Any]:  # noqa: B008
     """The sources the paths name, each with the source filters it has an index for already."""
     files, left = _video_files(request, paths)
-    return {"files": [_index_view(p) for p in files], "left": left}
+    root = request.app.state.queue.work_root
+    return {"files": [_index_view(p, root) for p in files], "left": left}
 
 
 @router.get("/index")

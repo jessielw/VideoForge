@@ -234,6 +234,7 @@
     subtitles: takesSubs ? subtitles : [],
     chapters,
     rule_set: ruleSet,
+    work_subfolder: template?.data.work_subfolder ?? '',
     assign,
     subtitle_languages: takesSubs && hasAssignedLanguages ? subtitleLanguages : undefined,
     rematch, // bumped to match again with the same inputs (remembered patterns changed)

@@ -1,21 +1,23 @@
-"""Working folders: `<source>_tmp/` next to the source, with a folder per job in it.
+"""Working folders: beside the source or under a global work folder shared by all profiles.
 
 StaxRip's folder is `<source>_temp/`; ours has its own name so neither tool
 touches the other's files. Its top holds what comes from the source alone (the
 index, an enhancement layer, HDR metadata, burn-in extracts), which every job on
 the source shares. Each job's own files are in `<label>/` (`main/` without a
-label): its script, encodes, chapters, log and records, so the jobs of one source
-(dubbed, subbed, 720p) keep theirs apart. The folder is kept after the job until
-the user removes it (or a finished job's
-is deleted: AppConfig.delete_work_dir; its records are kept first, keep_records).
+label): its script, encodes, chapters, log and records. In a global work folder,
+the shared source files live under `_shared/` and the job files under their
+profile and optional template subfolder. Cleanup archives the records first.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from glob import escape
+from hashlib import sha256
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+import re
 import shutil
 import threading
 import time
@@ -27,15 +29,107 @@ FINISHED_NAME = "finished-steps.json"  # finished files, for any job on the sour
 RECORD_GLOB = "*.videoforge.json"  # record.RECORD_SUFFIX
 KEPT_LOG_SUFFIX = ".videoforge.log"
 KEEP_RECORDS = 100  # of each kind (records, logs) in the folder keep_records copies to
+SHARED = "_shared"
+FOLDER_NAME_LIMIT = 80
+_INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
-def work_dir(source: Path) -> Path:
-    return source.with_name(source.name + SUFFIX)
+def _valid_folder(name: str) -> bool:
+    return bool(
+        name and name == name.strip(" .") and not _INVALID.search(name) and not PureWindowsPath(name).is_reserved()
+    )
 
 
-def job_dir(source: Path, label: str) -> Path:
-    """A job's own folder in its source's work folder: by its label (a file name already: clean_label)."""
-    return work_dir(source) / (label or MAIN)
+def work_subfolder(value: str) -> str:
+    """A template's optional single folder name, portable with the template."""
+    if not isinstance(value, str):
+        raise ValueError("Work subfolder must be a folder name")
+    name = value.strip()
+    if name and (len(name) > FOLDER_NAME_LIMIT or not _valid_folder(name) or name.lower().endswith(SUFFIX)):
+        raise ValueError(
+            "Work subfolder must be a folder name of up to 80 characters. Use a single name without a _tmp suffix."
+        )
+    return name
+
+
+@dataclass(frozen=True, slots=True)
+class WorkLocation:
+    """A job's chosen workspace, saved with the job across profile and settings changes."""
+
+    root: Path
+    profile: str
+    subfolder: str = ""
+
+    def __post_init__(self) -> None:
+        if (
+            not self.root.is_absolute()
+            or not isinstance(self.profile, str)
+            or not _valid_folder(self.profile)
+            or self.profile.lower() == SHARED
+            or self.profile.lower().endswith(SUFFIX)
+        ):
+            raise ValueError("Invalid work folder location")
+        object.__setattr__(self, "subfolder", work_subfolder(self.subfolder))
+
+    @classmethod
+    def for_profile(cls, root: Path, profile: str, profile_id: str, subfolder: str) -> WorkLocation:
+        if (
+            not _valid_folder(profile)
+            or profile.lower() == SHARED
+            or profile.lower().endswith(SUFFIX)
+            or "~" in profile
+            or profile.startswith(".")
+        ):
+            stem = _INVALID.sub("_", profile).replace("~", "_").strip(" .") or "Profile"
+            if PureWindowsPath(stem).is_reserved():
+                stem = "_" + stem
+            profile = f"{stem}~{profile_id[:8]}"
+        return cls(root, profile, subfolder)
+
+    @property
+    def group(self) -> Path:
+        return self.root / self.profile / self.subfolder
+
+
+def _source_folder(source: Path) -> str:
+    path = os.path.normcase(os.path.abspath(source))
+    key = sha256(os.fsencode(path)).hexdigest()[:16]
+    name = _INVALID.sub("_", Path(path).name)[:64].strip(" .")
+    return f"{name or 'source'}-{key}{SUFFIX}"
+
+
+def work_dir(source: Path, root: Path | None = None) -> Path:
+    return source.with_name(source.name + SUFFIX) if root is None else root / SHARED / _source_folder(source)
+
+
+def job_dir(source: Path, label: str, location: WorkLocation | None = None) -> Path:
+    """A labeled job folder inside the legacy source folder or in its chosen profile and template."""
+    if location is None:
+        return work_dir(source) / (label or MAIN)
+    # A stored/imported label can predate the current filename checks.
+    if label and not _valid_folder(label):
+        label = f"job-{sha256(label.encode()).hexdigest()[:16]}"
+    return location.group / _source_folder(source) / (label or MAIN)
+
+
+def plain_work_path(root: Path, folder: Path) -> bool:
+    """Never traverse symlinks or junctions inside an organized workspace during reuse or cleanup."""
+    if not folder.is_relative_to(root):
+        return False
+    while folder != root:
+        if folder.is_symlink() or folder.is_junction():
+            return False
+        folder = folder.parent
+    return True
+
+
+def organized_job_dirs(root: Path, work: Path) -> list[Path]:
+    """Find saved variants of this source at either supported depth."""
+    name = escape(work.name)
+    folders = [*root.glob(f"*/{name}/*"), *root.glob(f"*/*/{name}/*")]
+    return sorted(
+        p for p in folders if p.relative_to(root).parts[0].lower() != SHARED and plain_work_path(root, p) and p.is_dir()
+    )
 
 
 def remove_work_dir(source: Path) -> bool:
@@ -56,16 +150,17 @@ def clean_work_dir(source: Path, records_dir: Path | None) -> dict[Path, Path]:
     return kept
 
 
-def work_dir_size(source: Path) -> int:
+def work_dir_size(source: Path, *, folder: Path | None = None) -> int:
     """Size for the cleanup confirmation; never descend into linked folders."""
 
     def failed(error: OSError) -> None:
         raise error
 
-    if not work_dir(source).exists():
+    folder = work_dir(source) if folder is None else folder
+    if not folder.exists():
         return 0
     size = 0
-    for here, dirs, files in os.walk(work_dir(source), onerror=failed):
+    for here, dirs, files in os.walk(folder, onerror=failed):
         dirs[:] = [d for d in dirs if not (p := Path(here, d)).is_symlink() and not p.is_junction()]
         size += sum(Path(here, name).lstat().st_size for name in files)
     return size
@@ -162,18 +257,33 @@ _archive_lock = threading.Lock()
 
 def keep_records(source: Path, dest: Path, keep: int = KEEP_RECORDS) -> dict[Path, Path]:
     with _archive_lock:
-        return _copy_and_prune(source, dest, keep)
+        return _copy_and_prune(source, dest, keep, work_dir(source))
 
 
-def _copy_and_prune(source: Path, dest: Path, keep: int) -> dict[Path, Path]:
+def clean_job_dir(source: Path, folder: Path, records_dir: Path | None) -> dict[Path, Path]:
+    """Archive and remove one organized job's files. Its source cache is kept for reuse."""
+    if records_dir is None:
+        raise OSError("No records folder is set, so the working files were kept")
+    with _archive_lock:
+        kept = _copy_and_prune(source, records_dir, KEEP_RECORDS, folder, job_only=True)
+    if folder.is_dir():
+        shutil.rmtree(folder)
+    return kept
+
+
+def _copy_and_prune(source: Path, dest: Path, keep: int, folder: Path, *, job_only: bool = False) -> dict[Path, Path]:
     """Copy a work folder's job records and logs into dest before the folder is deleted: the records
     by their own names, a job folder's log as `<source name>.<label>.videoforge.log` (`main`'s, and one
     at the top from before job folders, as `<source name>.videoforge.log`). dest keeps the newest `keep`
     of each. Returns {original file: its copy}."""
-    folder = work_dir(source)
-    files = [(p, p.name) for p in sorted([*folder.glob(RECORD_GLOB), *folder.glob("*/" + RECORD_GLOB)])]
-    for log in sorted([*folder.glob(LOG_NAME), *folder.glob("*/" + LOG_NAME)]):
-        label = "" if log.parent in (folder, folder / MAIN) else f".{log.parent.name}"
+    records, logs = list(folder.glob(RECORD_GLOB)), list(folder.glob(LOG_NAME))
+    if not job_only:
+        records.extend(folder.glob("*/" + RECORD_GLOB))
+        logs.extend(folder.glob("*/" + LOG_NAME))
+    files = [(p, p.name) for p in sorted(records)]
+    for log in sorted(logs):
+        main = log.parent.name == MAIN if job_only else log.parent in (folder, folder / MAIN)
+        label = "" if main else f".{log.parent.name}"
         files.append((log, source.name + label + KEPT_LOG_SUFFIX))
     if not files:
         return {}

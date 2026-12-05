@@ -520,7 +520,7 @@ test('checkbox and palette names leave their help text to the description', asyn
     ['Queue & indexing', 'Auto-crop new jobs', /Detects each new job's crop/],
     ['Queue & indexing', 'Wait while an encode reads the same disk', /jobs on other disks go first/],
     ['Queue & indexing', 'Index anyway while it only encodes video', /reads the source slowly/],
-    ['Files & folders', "Delete a job's work folder once it's done", /deleted after the job succeeds/],
+    ['Files & folders', "Delete a job's work folder once it's done", /before deleting its work files/],
     ['Jobs', 'Score its quality', /compares each of its frames/],
   ] as const) {
     await settings.getByRole('button', { name: category, exact: true }).click()

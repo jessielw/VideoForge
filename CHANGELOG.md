@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.6] - 2026-12-5
+
+### Added
+
+- **Settings → Files & folders → Global work folder** organizes new jobs by profile, with an optional **Work subfolder** on each template. Jobs can share source indexes and reuse matching encodes across profiles. Cleanup removes the selected job's work files and keeps the shared source cache. Existing jobs keep their saved locations.
+
+### Changed
+
+- Updated FastAPI.
+
+### Fixed
+
+- Clipped bottom border on HDR badges in queue.
+
 ## [0.2.6] - 2026-12-4
 
 ### Added

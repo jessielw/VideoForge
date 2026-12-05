@@ -1374,6 +1374,13 @@ test('queue rows show sizes with a times sign, and at 390 px the facts stay on o
     .evaluate((el) => [el.scrollWidth, el.clientWidth])
   expect(cut[0]).toBeGreaterThan(cut[1])
   await expect(rows.first().locator('.readout').first()).toContainText('4 subs')
+  const factsLine = rows.first().locator('.readout')
+  const hdrBadge = factsLine.getByText('HDR10', { exact: true })
+  await expect(hdrBadge).toBeVisible()
+  const line = (await factsLine.boundingBox())!
+  const badge = (await hdrBadge.boundingBox())!
+  expect(badge.y).toBeGreaterThanOrEqual(line.y)
+  expect(badge.y + badge.height).toBeLessThanOrEqual(line.y + line.height)
   const status = rows.first().getByText('Ready', { exact: true })
   await expect(status).toHaveText('Ready')
   const statusCut = await status.evaluate((el) => [el.scrollWidth, el.clientWidth])

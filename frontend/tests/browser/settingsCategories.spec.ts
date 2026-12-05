@@ -190,11 +190,26 @@ test('concurrent job limits survive a settings reload', async ({ page }) => {
       encoders: { x264: { cap: 2, run_alone: false }, x265: { cap: 1, run_alone: true } },
     },
   })
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/config', async (route) => {
+    if (route.request().method() === 'PUT') await held
+    await route.fallback()
+  })
   await page.goto('/#/settings')
   await open(page, 'Queue & indexing')
-  await page.getByLabel('Run multiple full jobs at once').check()
-  await page.getByLabel('Total job slots').fill('3')
-  await page.getByLabel('Total job slots').press('Tab')
+  const saving = page.getByText('Saving…', { exact: true })
+  const slots = page.getByLabel('Total job slots')
+  try {
+    await page.getByLabel('Run multiple full jobs at once').check()
+    await expect(saving).toBeVisible()
+    await slots.fill('3')
+  } finally {
+    release()
+  }
+  await expect(saving).toBeHidden()
+  await expect(slots).toHaveValue('3')
+  await slots.press('Tab')
   await page.getByRole('group', { name: 'x265' }).getByLabel('Run alone').uncheck()
   const saved = page.waitForResponse(
     (r) =>
@@ -208,6 +223,28 @@ test('concurrent job limits survive a settings reload', async ({ page }) => {
   await expect(page.getByLabel('Total job slots')).toHaveValue('3')
   await expect(page.getByRole('group', { name: 'x265' }).getByLabel('Run alone')).not.toBeChecked()
   await expect(page.getByLabel('Count samples and CRF searches toward job limits')).toBeChecked()
+  expect(errors).toEqual([])
+})
+
+test('the global work folder saves and can be cleared', async ({ page }) => {
+  const errors = await fixture(page, { work_root: null })
+  await page.goto('/#/settings')
+  await open(page, 'Files & folders')
+  const field = page.getByRole('textbox', { name: 'Global work folder' })
+  const saved = (value: string | null) =>
+    page.waitForResponse(
+      (r) =>
+        r.url().endsWith('/api/config') &&
+        r.request().method() === 'PUT' &&
+        r.request().postDataJSON().work_root === value,
+    )
+  const path = 'T:\\VideoForge'
+  await field.fill(path)
+  await Promise.all([saved(path), field.press('Tab')])
+  await page.reload()
+  await expect(field).toHaveValue(path)
+  await Promise.all([saved(null), page.getByRole('button', { name: 'Clear', exact: true }).click()])
+  await expect(field).toHaveValue('')
   expect(errors).toEqual([])
 })
 
@@ -380,7 +417,7 @@ const ABOUT: [string, string][] = [
   ['Presets', 'Saved encoder and audio settings you can pick in any job or template. Templates have their own page.'],
   [
     'Files & folders',
-    "Saved output folders, work folder cleanup, what the folder browser can open, and VideoForge's data folder.",
+    "Saved output folders, work folder location and cleanup, what the folder browser can open, and VideoForge's data folder.",
   ],
   ['Tools', 'The programs VideoForge uses for each step, and where each one is installed.'],
   ['Plugins', 'A plugin can add rule sets, templates and presets, and can run its own code when jobs start or finish.'],

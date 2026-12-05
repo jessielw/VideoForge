@@ -118,7 +118,7 @@ def script_for(e: Entry, stage: Stage) -> str:
 def _script(spec: JobSpec, stage: BuiltStage, el: Path | None = None, burn: SubTrack | None = None) -> str:
     """The job's script at stage; el is a FEL's enhancement layer it bakes in (stage "source" leaves it out:
     auto crop reads the base layer, the same size), burn a subtitle track it burns in (not at stage "source")."""
-    spec.work_dir.mkdir(parents=True, exist_ok=True)  # the index lives there
+    spec.prepare_work_dirs()
     return build_script(
         spec.video, spec.inputs.source, spec.work_dir, depth=spec.encoder.depth, stage=stage, el=el, burn=burn
     )

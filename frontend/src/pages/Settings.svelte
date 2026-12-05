@@ -68,7 +68,7 @@
   )
   let newRoot = $state('')
   let browse = $state<
-    { kind: 'tool'; tool: ToolSetting } | { kind: 'root' } | { kind: 'action'; index: number | 'draft' } | null
+    { kind: 'tool'; tool: ToolSetting } | { kind: 'root' | 'work' } | { kind: 'action'; index: number | 'draft' } | null
   >(null)
 
   async function checkAll() {
@@ -395,7 +395,7 @@
         id: 'files',
         label: 'Files & folders',
         about:
-          "Saved output folders, work folder cleanup, what the folder browser can open, and VideoForge's data folder.",
+          "Saved output folders, work folder location and cleanup, what the folder browser can open, and VideoForge's data folder.",
       },
     ],
     [
@@ -652,6 +652,7 @@
             <section class="space-y-3">
               {#if config.concurrency}
                 {@const policy = config.concurrency}
+                {@const total = policy.total}
                 <h2 class="font-medium">Concurrent jobs</h2>
                 <div class="flex items-center gap-2">
                   <input
@@ -667,6 +668,7 @@
                   future starts.
                 </p>
                 {#if policy.enabled}
+                  <!-- Keep drafts in the number fields when a save returns the same limits. -->
                   <label class="block" for="total-job-cap">Total job slots</label>
                   <Input
                     id="total-job-cap"
@@ -675,10 +677,11 @@
                     min="1"
                     step="1"
                     class="w-20"
-                    value={policy.total}
+                    value={total}
                     onchange={(e) => setJobLimit(e.currentTarget)}
                   />
                   {#each Object.entries(policy.encoders) as [kind, limit] (kind)}
+                    {@const cap = limit.cap}
                     <fieldset class="flex items-center gap-3">
                       <legend class="font-medium">{kind === 'remux' ? 'Remux / reuse' : kind}</legend>
                       <label for={'cap-' + kind}>Job limit</label>
@@ -689,7 +692,7 @@
                         min="1"
                         step="1"
                         class="w-20"
-                        value={limit.cap}
+                        value={cap}
                         onchange={(e) => setJobLimit(e.currentTarget, kind)}
                       />
                       <input
@@ -876,6 +879,30 @@
 
             <section class="space-y-3">
               <h2 class="font-medium">Work folders</h2>
+              <div class="space-y-1.5">
+                <label for="work-root" class="text-sm font-medium">Global work folder</label>
+                <div class="flex flex-wrap items-center gap-2">
+                  <Input
+                    id="work-root"
+                    name="work_root"
+                    class="min-w-48 flex-1"
+                    aria-describedby="work-root-help"
+                    spellcheck={false}
+                    value={config.work_root ?? ''}
+                    onchange={(e) => change({ work_root: e.currentTarget.value.trim() || null })}
+                  />
+                  <Button variant="outline" onclick={() => (browse = { kind: 'work' })}
+                    ><FolderOpenIcon />Browse…</Button
+                  >
+                  {#if config.work_root}
+                    <Button variant="outline" onclick={() => change({ work_root: null })}>Clear</Button>
+                  {/if}
+                </div>
+                <p id="work-root-help" class="text-xs text-muted-foreground">
+                  New jobs get a folder under their profile, with indexes shared across profiles. Leave blank to work
+                  beside each source. Existing jobs keep their locations.
+                </p>
+              </div>
               <label class="flex items-start gap-3 text-sm">
                 <Checkbox
                   class="mt-0.5"
@@ -887,10 +914,9 @@
                 <span>
                   <span id="delete-work-dir">Delete a job's work folder once it's done</span>
                   <span id="delete-work-dir-help" class="block text-xs text-muted-foreground">
-                    The <code>&lt;source&gt;_tmp</code> folder next to the source (index, encodes, log) is deleted after
-                    the job succeeds; its job records and log are copied to {config.records_dir} first (the newest 100 kept).
-                    A job that fails or is canceled keeps it, to resume from. Default:
-                    {config.delete_work_dir_default ? 'on' : 'off'}
+                    VideoForge saves the job's records and log to {config.records_dir} before deleting its work files. Files
+                    in the global folder's shared source cache stay available for other jobs. Failed or canceled jobs keep
+                    their work. Defaults to {config.delete_work_dir_default ? 'on' : 'off'}.
                   </span>
                 </span>
               </label>
@@ -1413,11 +1439,13 @@
       ? browse.tool.label
       : browse.kind === 'action'
         ? 'Destination folder'
-        : 'Add a folder'}
+        : browse.kind === 'work'
+          ? 'Global work folder'
+          : 'Add a folder'}
     mode={browse.kind !== 'tool' || browse.tool.folder ? 'folder' : 'files'}
     programs={browse.kind === 'tool' && !browse.tool.folder}
     orFolder={browse.kind === 'tool' && browse.tool.name === 'dee'}
-    start={browse.kind === 'tool' ? startFolder(browse.tool) : ''}
+    start={browse.kind === 'tool' ? startFolder(browse.tool) : browse.kind === 'work' ? (config?.work_root ?? '') : ''}
     onpick={(paths) => {
       const b = browse
       browse = null
@@ -1426,7 +1454,8 @@
       else if (b.kind === 'action') {
         if (b.index === 'draft') actionDraft = { ...actionDraft, target: paths[0] }
         else editAction(b.index, { target: paths[0] })
-      } else addRoot(paths[0])
+      } else if (b.kind === 'work') change({ work_root: paths[0] })
+      else addRoot(paths[0])
     }}
     onclose={() => (browse = null)}
   />

@@ -98,6 +98,61 @@ def test_each_filter_is_indexed_where_a_job_looks_and_kept_unless_replaced(tmp_p
         assert client.post("/api/tools/index/run", json=body | {"paths": []}).status_code == 422
 
 
+def test_global_work_folder_shares_batch_indexes_and_cleans_only_the_selected_job(tmp_path):
+    make_files(tmp_path)
+    source = tmp_path / "src" / "Show.S01E01.mkv"
+    root = tmp_path / "workspace"
+    with make_client(tmp_path, runner=FakeIndexer()) as client:
+        assert client.put("/api/config", json={"work_root": "relative"}).status_code == 422
+        profile = client.post("/api/profiles", json={"name": "Hallowed"}).json()["profiles"][-1]["id"]
+        bhd = client.post("/api/profiles", json={"name": "BHDStudio"}).json()["profiles"][-1]["id"]
+        assert client.post(f"/api/profiles/{profile}/activate").status_code == 200
+        assert client.put("/api/config", json={"work_root": str(root)}).json()["work_root"] == str(root)
+
+        body = {"paths": [str(source)], "filters": ["ffms2"]}
+        assert client.post("/api/tools/index/run", json=body).status_code == 200
+        assert wait_idle(client)["files"][0]["built"] == ["ffms2"]
+        assert client.post("/api/tools/index/list", json={"paths": [str(source)]}).json()["files"][0]["indexed"] == [
+            "ffms2"
+        ]
+        cached = work_dir(source, root)
+        assert (cached / f"{source.name}.ffindex").is_file()
+        assert not work_dir(source).exists()
+        assert cached != work_dir(tmp_path / "another source" / source.name, root)
+
+        [first] = add(client, tmp_path, template={"work_subfolder": "1080p"})
+        match = {"sources": [str(source)], "work_subfolder": "1080p"}
+        assert client.post("/api/match", json=match).json()["jobs"][0]["existing_id"] == first
+        saved = client.post("/api/jobs/save-files", json={"ids": [first]})
+        assert saved.status_code == 200, saved.text
+        queue = client.app.state.queue
+        spec = queue.get(first).spec
+        assert spec.job_dir == root / "Hallowed" / "1080p" / cached.name / "main"
+        assert spec.work_dir == cached
+
+        switched = client.post(f"/api/profiles/{bhd}/activate")
+        assert switched.status_code == 200 and switched.json()["config"]["work_root"] == str(root)
+        assert client.post("/api/match", json=match).json()["jobs"][0]["existing_id"] is None
+        [second] = add(client, tmp_path, output_dir=str(tmp_path / "bhd-out"))
+        other = queue.get(second).spec
+        assert other.work_dir == cached
+        assert other.job_dir == root / "BHDStudio" / cached.name / "main"
+        assert client.get(f"/api/jobs/{second}").json()["indexed"]
+        home = spec.job_dir
+        (home / "videoforge.log").write_bytes(b"encode log")
+        confirmation = client.post("/api/jobs/removal-preview", json={"ids": [first]}).json()
+        assert confirmation["folders"][0]["path"] == str(home)
+        removed = client.post("/api/jobs/remove", json={"ids": [first], "work_dirs": True}).json()
+        assert removed == {"removed": [first], "deleted": [str(home)], "kept": {}}
+        assert not home.exists() and (cached / f"{source.name}.ffindex").is_file()
+        assert (tmp_path / "data" / "records" / f"{source.name}.videoforge.log").read_bytes() == b"encode log"
+        assert client.put("/api/config", json={"work_root": None}).json()["work_root"] is None
+
+    with make_client(tmp_path) as client:
+        assert client.app.state.queue.get(second).spec.job_dir == other.job_dir
+        assert client.get(f"/api/jobs/{second}").json()["indexed"]
+
+
 def test_a_queued_job_skips_its_source_and_a_job_waits_while_its_source_is_indexed(tmp_path):
     make_files(tmp_path)
     source = tmp_path / "src" / "Show.S01E01.mkv"

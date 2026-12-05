@@ -1,7 +1,7 @@
 """Finished files shared between the jobs of one source (dubbed, subbed, 720p).
 
-Each job has its own folder in the source's work folder (workdir.job_dir); what comes from the source
-alone sits at the top, shared. A step's fingerprint names its job's paths, so the same encode in two
+Each job has its own folder (workdir.job_dir) and uses a common folder for source-derived files.
+A step's fingerprint names its job's paths, so the same encode in two
 jobs' folders never matches. Its portable fingerprint puts `<job>` in place of the job's folder and
 takes an input from that folder by how it was made (the portable fingerprint it was noted with), or by
 its bytes. Finished files are noted with it (workdir.note_finished), and a step with no record of its
@@ -21,9 +21,10 @@ import shutil
 from typing import TYPE_CHECKING
 
 from videoforge.core.job import StepRecord
-from videoforge.core.workdir import FinishedFile, finished_files, forget_finished, note_finished
+from videoforge.core.workdir import FinishedFile, finished_files, forget_finished, note_finished, organized_job_dirs
 
 if TYPE_CHECKING:
+    from videoforge.core.job import JobSpec
     from videoforge.core.pipeline.steps import Step
 
 HASHED_MAX = 64 * 1024 * 1024  # a job-folder input not noted (nothing made it) is told by its bytes up to this size
@@ -45,8 +46,13 @@ class Found:
 @dataclass(frozen=True, slots=True)
 class Sharing:
     work: Path  # the source's work folder
-    home: Path  # this job's folder in it
+    home: Path  # this job's folder
     makers: tuple[Step, ...] = ()  # the job's steps, for inputs not made yet
+    root: Path | None = None  # organized jobs can share with other profiles' folders
+
+    @classmethod
+    def for_job(cls, spec: JobSpec, makers: tuple[Step, ...] = ()) -> Sharing:
+        return cls(spec.work_dir, spec.job_dir, makers, spec.work_location.root if spec.work_location else None)
 
     def _inside(self, path: Path) -> bool:
         return path.parent in (self.work, self.home)
@@ -158,10 +164,19 @@ class Sharing:
 
     def _job_folders(self) -> list[Path]:
         try:
-            others = sorted(d for d in self.work.iterdir() if d.is_dir() and d != self.home)
+            if self.root is not None:
+                others = organized_job_dirs(self.root, self.work)
+            else:
+                others = sorted(d for d in self.work.iterdir() if d.is_dir())
         except OSError:
             others = []
-        return [self.home, *others]
+        return [self.home, *(d for d in others if d != self.home)]
+
+    def job_name(self, folder: Path) -> str:
+        if self.root is None:
+            return folder.name
+        group = folder.parent.parent.relative_to(self.root)
+        return (group / folder.name).as_posix()
 
     def adopt(self, step: Step) -> tuple[StepRecord, str] | None:
         """Take another job's finished files for the step (find): linked into this job's folder, with a record.
@@ -179,7 +194,7 @@ class Sharing:
         record = StepRecord(step.id, step.fingerprint(), list(step.outputs), seconds)
         record.capture_outputs()
         self.note(step, record)
-        origin = found.folder.name if found.folder not in (self.home, self.work) else ""
+        origin = self.job_name(found.folder) if found.folder not in (self.home, self.work) else ""
         return record, origin
 
 

@@ -98,9 +98,10 @@ from videoforge.core.template import CropMode, Template, apply_audio, apply_subs
 from videoforge.core.tools import versions as tool_versions
 from videoforge.core.video.script import ffms2_index
 from videoforge.core.video.settings import Crop, EncoderSettings, FilterCategory, VideoSettings
-from videoforge.core.workdir import clean_work_dir, work_dir
+from videoforge.core.workdir import WorkLocation, clean_job_dir, clean_work_dir, plain_work_path
 from videoforge.server.concurrency import Concurrency, RunPaths, encoder_type
 from videoforge.server.events import EventHub
+from videoforge.server.settings import WORK_ROOT
 from videoforge.server.store import Store
 
 LOG_LINES = 5000
@@ -429,6 +430,17 @@ class JobQueue:
         folder = _same_file(e.spec.work_dir)
         return [o for o in self._entries.values() if o is not e and _same_file(o.spec.work_dir) == folder]
 
+    @property
+    def work_root(self) -> Path | None:
+        root = self.store.get_global(WORK_ROOT)
+        return Path(root) if root else None
+
+    def new_work_location(self, subfolder: str = "") -> WorkLocation | None:
+        if (root := self.work_root) is not None:
+            pid, name = self.store.active_profile()
+            return WorkLocation.for_profile(root, name, pid, subfolder)
+        return None
+
     # --- loading and adding ----------------------------------------------------------
 
     def load(self) -> None:
@@ -484,6 +496,7 @@ class JobQueue:
         auto_index: bool | None = None,
         auto_crop: bool | None = None,
         group_name: str | None = None,
+        work_location: WorkLocation | None | _Unchanged = _Unchanged.VALUE,
     ) -> tuple[list[Entry], list[str]]:
         """One job per matched source, starting from the rule set's video and mux defaults, or the template,
         then the given settings; subs_default (Settings' subtitle rules) for a job its template sets none for
@@ -498,10 +511,12 @@ class JobQueue:
         index_new = self.auto_index if auto_index is None else auto_index
         crop_new = self.auto_crop if auto_crop is None else auto_crop
         replacements = set(replace_existing)
+        if isinstance(work_location, _Unchanged):
+            work_location = self.new_work_location(template.work_subfolder if template else "")
         added, skipped = [], []
         with self._lock:
             for inputs in found:
-                existing = self._find_source(inputs.source)
+                existing = self._find_source(inputs.source, work_location)
                 if existing is not None:
                     if existing.id not in replacements or existing.busy or existing.indexing or existing.scanning:
                         skipped.append(existing.spec.name)
@@ -518,6 +533,7 @@ class JobQueue:
                     encoder=enc,
                     mux=rule_set.mux_defaults(),
                     output_dir=output_dir,
+                    work_location=work_location,
                 )
                 if template is not None:
                     template.apply(spec)
@@ -588,6 +604,7 @@ class JobQueue:
                             for o in self._entries.values()
                             if _same_file(o.spec.inputs.source) == _same_file(spec.inputs.source)
                             and o.spec.label.lower() == spec.label.lower()
+                            and _same_file(o.spec.job_dir.parent) == _same_file(spec.job_dir.parent)
                         ),
                         None,
                     )
@@ -604,11 +621,19 @@ class JobQueue:
         self.probe([e.id for e in added])
         return added, left
 
-    def _find_source(self, source: Path) -> Entry | None:
-        """The queued job on this source. Compared as text: resolving every queued job's source for every new
-        one cost seconds on a network share."""
+    def _find_source(self, source: Path, location: WorkLocation | None = None) -> Entry | None:
+        """A queued job on this source in the requested workspace."""
         key = _same_file(source)
-        return next((e for e in self.entries() if _same_file(e.spec.inputs.source) == key), None)
+        group = _same_file(location.group if location else None)
+        return next(
+            (
+                e
+                for e in self.entries()
+                if _same_file(e.spec.inputs.source) == key
+                and _same_file(e.spec.work_location.group if e.spec.work_location else None) == group
+            ),
+            None,
+        )
 
     def duplicate(self, ids: Iterable[str]) -> list[Entry]:
         """A copy of each job, right after it: same source and settings, with a label of its own so it writes
@@ -1533,7 +1558,8 @@ class JobQueue:
         if not self.concurrency.enabled:
             self._wait_for_siblings(e, token, log)
         try:
-            if short := low_space([e.spec.work_dir, *filter(None, [e.spec.output_dir])], self.app.min_free_gb):
+            paths = [e.spec.work_dir, e.spec.job_dir, *filter(None, [e.spec.output_dir])]
+            if short := low_space(paths, self.app.min_free_gb):
                 # Before any step: a run that would fill the disk hours in fails now (and the next job is tried).
                 log(short)
                 e.state.run = []
@@ -1652,79 +1678,79 @@ class JobQueue:
 
         return progress
 
-    def _contains_job_files(self, folder: Path) -> bool:
+    def _contains_job_files(self, folder: Path, job: Entry) -> bool:
         """Under the lock: cleanup must preserve declared inputs and reserved or published outputs."""
         folder = folder.resolve()
         if any(path.is_relative_to(folder) for run in self._runs.values() for path in run.paths.outputs):
             return True
-        for entry in self._entries.values():
+        for entry in (job, *self._entries.values()):
             if entry.state.output and entry.state.output.resolve().is_relative_to(folder):
                 return True
             if any(path.resolve().is_relative_to(folder) for path in entry.spec.inputs.files()):
                 return True
         return False
 
+    def _delete_work_dir(self, e: Entry) -> dict[Path, Path]:
+        """Under the queue lock, archive and delete only files belonging to the selected cleanup folder."""
+        spec = e.spec
+        folder = spec.cleanup_dir
+        key = _same_file(folder)
+        for other in self._entries.values():
+            if other is not e and _same_file(other.spec.cleanup_dir) == key:
+                raise OSError(f"{_variant(other)} uses it too")
+        if self._contains_job_files(folder, e):
+            raise OSError("It contains a job input or output")
+        if spec.work_location is not None:
+            if not plain_work_path(spec.work_location.root, folder):
+                raise OSError("The work folder is linked to another location")
+            with claims.finished_lock:  # another job can be linking a completed encode from this folder
+                return clean_job_dir(spec.inputs.source, folder, self.records_dir)
+        if key in self._tool_sources:
+            raise OSError("Batch index is indexing its source")
+        if not e.source_lock.acquire(blocking=False):
+            raise OSError("A preview is reading it")
+        try:
+            return clean_work_dir(spec.inputs.source, self.records_dir)
+        finally:
+            e.source_lock.release()
+
     def _clean_up(self, e: Entry, record: Path | None) -> Path | None:
-        """A done job's work folder, deleted (AppConfig.delete_work_dir) once its records and log are copied
-        to records_dir; kept while a preview is indexing the source or another job on the source needs it.
-        Returns where the job record is now."""
+        """Clean a completed job's work folder and return its archived record's location."""
         with self._lock:
-            sharing = self._siblings(e)
-            if sharing:
-                self._log(e, f"Work folder kept: {_variant(sharing[0])} uses it too")
-                return record
-            if self._contains_job_files(e.spec.work_dir):
-                self._log(e, "Work folder kept: it contains a job input or output")
-                return record
-            if not e.source_lock.acquire(blocking=False):
-                self._log(e, "Work folder kept: a preview is reading it")
-                return record
             try:
-                kept = clean_work_dir(e.spec.inputs.source, self.records_dir)
+                kept = self._delete_work_dir(e)
             except OSError as ex:
-                self._log(e, f"Work folder not deleted: {ex}")
+                self._log(e, f"Work folder kept: {ex}")
                 return record
-            finally:
-                e.source_lock.release()
-        self._log(e, f"Work folder deleted: {e.spec.work_dir}")
+        self._log(e, f"Work folder deleted: {e.spec.cleanup_dir}")
         logger.info("%s: work folder deleted (records kept in %s)", e.spec.name, self.records_dir)
         return kept.get(record) if record is not None else None
 
-    def delete_work_dirs(self, sources: Iterable[Path]) -> tuple[list[str], dict[str, str]]:
-        """Delete the work folders of removed jobs' sources, unless the source is back in the queue (added
-        again meanwhile). Returns (deleted folders, {folder: why it was kept}); a source without one is left out."""
+    def delete_work_dirs(self, entries: Iterable[Entry]) -> tuple[list[str], dict[str, str]]:
+        """Clean removed jobs' folders unless another job still needs the folder or cleanup fails."""
         deleted, kept = [], {}
-        for source in dict.fromkeys(sources):
-            folder = work_dir(source)
-            if not folder.is_dir():
-                continue
-            with self._lock:
-                shared = self._find_source(source)
-                if shared is not None:
-                    kept[str(folder)] = f"{shared.spec.name} uses it too"
-                    continue
-                if self._contains_job_files(folder):
-                    kept[str(folder)] = "It contains a job input or output"
-                    continue
-                if _same_file(folder) in self._tool_sources:
-                    kept[str(folder)] = "Batch index is indexing its source"
+        folders = {_same_file(e.spec.cleanup_dir): e for e in entries}
+        with self._lock:
+            for e in folders.values():
+                folder = e.spec.cleanup_dir
+                if not folder.is_dir():
                     continue
                 try:
-                    clean_work_dir(source, self.records_dir)
+                    self._delete_work_dir(e)
                 except OSError as ex:
                     kept[str(folder)] = str(ex)
                     continue
-            deleted.append(str(folder))
-            logger.info("Work folder deleted: %s", folder)
+                deleted.append(str(folder))
+                logger.info("Work folder deleted: %s", folder)
         return deleted, kept
 
     # --- Tools › Batch index ------------------------------------------------------------
 
-    def claim_source(self, source: Path) -> str:
+    def claim_source(self, work: Path) -> str:
         """Tools › Batch index takes a source to index it: "" once taken, else why it can't (a job on the source is
         queued, running, or in the index lane). Until release_source, the source's jobs can't be queued, and the
         index lane holds them back."""
-        folder = _same_file(work_dir(source))
+        folder = _same_file(work)
         with self._lock:
             for e in self._entries.values():
                 if _same_file(e.spec.work_dir) != folder:
@@ -1737,9 +1763,9 @@ class JobQueue:
         self._queue_changed()
         return ""
 
-    def release_source(self, source: Path) -> None:
+    def release_source(self, work: Path) -> None:
         with self._lock:
-            self._tool_sources.discard(_same_file(work_dir(source)))
+            self._tool_sources.discard(_same_file(work))
         self._index_wake.set()
         self._queue_changed()
 
@@ -1870,7 +1896,9 @@ class JobQueue:
             if self.index_during_video and _video_only(entry):
                 continue
             spec = entry.spec
-            paths.update(filter(None, (spec.inputs.source, spec.inputs.encode, spec.work_dir, spec.output_dir)))
+            paths.update(
+                filter(None, (spec.inputs.source, spec.inputs.encode, spec.work_dir, spec.job_dir, spec.output_dir))
+            )
             paths.update(spec.inputs.audio + spec.inputs.subtitles)
         return frozenset().union(*(disks(p) for p in paths))
 
@@ -1886,8 +1914,10 @@ class JobQueue:
         if e.sample_percent is not None and self.concurrency.limit_samples:
             if reason := self._capacity(encoder_type(e.spec)):
                 return reason
-        if not e.index_now and busy and busy & disks(e.spec.inputs.source):
-            return "Waiting for the encode reading this disk"
+        if not e.index_now and busy:
+            spec = e.spec
+            if busy & (disks(spec.inputs.source) | disks(spec.work_dir) | disks(spec.job_dir)):
+                return "Waiting for the encode using this disk"
         return ""
 
     def _take_index(self) -> tuple[Entry | None, bool, list[Entry]]:
@@ -1981,6 +2011,7 @@ class JobQueue:
                 raise ToolError(f"The job couldn't be probed: {e.probe_error}")
             if missing := missing_inputs(e.spec):
                 raise ToolError("Missing input: " + ", ".join(str(p) for p in missing))
+            e.spec.prepare_work_dirs()
             with self._lock:
                 steps = index_steps(e.spec, self.app, e.source_video, e.burn)
                 scan = field_scan_steps(e.spec, e.source_video)
@@ -2005,7 +2036,7 @@ class JobQueue:
                     progress=progress,
                     on_record=on_record,
                     runner=self.services.runner,
-                    share=Sharing(e.spec.work_dir, e.spec.job_dir),
+                    share=Sharing.for_job(e.spec),
                 )
                 if e.spec.autocrop and self.services.detect_crop is not None:  # a template's auto crop
                     with self._lock:
@@ -2070,7 +2101,7 @@ class JobQueue:
             progress=self._progress(e, cancel),
             on_record=on_record,
             runner=self.services.runner,
-            share=Sharing(e.spec.work_dir, e.spec.job_dir),
+            share=Sharing.for_job(e.spec),
         )
         self._scanned(e)
 
@@ -2280,8 +2311,10 @@ def _now() -> float:
 
 
 def _open_log(e: Entry):
-    """The job's own log, <source>_tmp/<label>/videoforge.log, appended to on every run."""
+    """The job's own log, appended to on every run."""
     try:
+        if e.spec.work_location and not plain_work_path(e.spec.work_location.root, e.spec.job_dir):
+            return None
         e.spec.job_dir.mkdir(parents=True, exist_ok=True)
         return open(e.spec.job_dir / "videoforge.log", "a", encoding="utf-8", buffering=1)
     except OSError:

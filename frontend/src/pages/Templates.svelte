@@ -249,6 +249,7 @@
       return false
     }
     busy = true
+    if (draft.work_subfolder !== undefined) draft.work_subfolder = draft.work_subfolder.trim()
     const saved = copy(draft)
     try {
       if (opened.name && opened.name !== name) app.presets = await api.renamePreset('template', opened.name, name)
@@ -731,6 +732,21 @@
                   ruleSetName={app.ruleSets.find((r) => r.id === ruleSet)?.name}
                   onchange={(mux) => (draft!.mux = mux)}
                 />
+                <label for="template-work-subfolder" class="text-muted-foreground">Work subfolder</label>
+                <div class="space-y-1.5">
+                  <Input
+                    id="template-work-subfolder"
+                    name="work_subfolder"
+                    aria-describedby="template-work-subfolder-help"
+                    maxlength={80}
+                    spellcheck={false}
+                    disabled={readOnly}
+                    bind:value={draft.work_subfolder}
+                  />
+                  <p id="template-work-subfolder-help" class="text-xs text-muted-foreground">
+                    One optional folder name under the active profile for new jobs using the global work folder.
+                  </p>
+                </div>
                 <span class="hidden @min-[26rem]/output:block"></span>
                 <label class="flex items-center gap-2">
                   <Checkbox checked={draft.qpf} disabled={readOnly} onCheckedChange={(v) => (draft!.qpf = v)} />

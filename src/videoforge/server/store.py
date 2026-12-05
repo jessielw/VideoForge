@@ -135,6 +135,11 @@ class Store:
             rows = self._db.execute("SELECT id, name FROM profiles ORDER BY position").fetchall()
         return [{"id": pid, "name": name} for pid, name in rows]
 
+    def active_profile(self) -> tuple[str, str]:
+        with self._lock:
+            (name,) = self._db.execute("SELECT name FROM profiles WHERE id = ?", (self._profile,)).fetchone()
+            return self._profile, name
+
     def _profile_name(self, name: str, pid: str | None = None) -> str:
         name = name.strip() if isinstance(name, str) else ""
         if not 1 <= len(name) <= MAX_PROFILE_NAME:
