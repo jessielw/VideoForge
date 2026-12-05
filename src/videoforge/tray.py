@@ -1,14 +1,15 @@
 """`videoforge serve --tray`: VideoForge as a tray icon that serves the app to the default browser (the `desktop`
 extra, pystray). The way Reclaimerr runs: uvicorn on the main thread, the icon detached.
 
-The icon's menu has Open (the browser tab) and Quit (asks first while a job runs). Quit, the page's Shut down
-and Ctrl+C stop everything; the server's shutdown runs to the end (it cancels a running job, which stays
-cancelled).
+The icon opens the browser page and, on Windows, can save a choice to allow network access at the next launch.
+Quit, the page's Shut down and Ctrl+C stop everything; the server's shutdown runs to the end (it cancels a
+running job, which stays cancelled).
 """
 
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 import sys
 import threading
 from typing import Any
@@ -30,22 +31,46 @@ def app_icon(size: int = 256) -> Image.Image:
     return img
 
 
-def _confirm_quit() -> bool:
-    """Asks before stopping a running job, in front of other windows (Windows). Elsewhere it quits without asking."""
-    if sys.platform != "win32":
-        return True
+def _message_box(title: str, text: str, *, confirm: bool = False) -> bool:
+    """A Windows message box shown in front of other windows after a tray click."""
     import ctypes
 
-    mb_okcancel, mb_iconwarning, mb_setforeground, mb_topmost, idok = 0x1, 0x30, 0x10000, 0x40000, 1
-    return (
-        ctypes.windll.user32.MessageBoxW(
-            None,
-            "A job is running. Stop it and quit?\n\nStarted again, it skips the steps it finished.",
-            "Quit VideoForge",
-            mb_okcancel | mb_iconwarning | mb_setforeground | mb_topmost,
-        )
-        == idok
+    mb_okcancel, mb_iconwarning, mb_iconinformation = 0x1, 0x30, 0x40
+    mb_setforeground, mb_topmost, idok = 0x10000, 0x40000, 1
+    buttons = mb_okcancel | mb_iconwarning if confirm else mb_iconinformation
+    return ctypes.windll.user32.MessageBoxW(None, text, title, buttons | mb_setforeground | mb_topmost) == idok
+
+
+def _confirm_quit() -> bool:
+    return sys.platform != "win32" or _message_box(
+        "Quit VideoForge",
+        "A job is running. Stop it and quit?\n\nStarted again, it skips the steps it finished.",
+        confirm=True,
     )
+
+
+def _toggle_network_access(preference: Path) -> None:
+    title = "VideoForge network access"
+    try:
+        if preference.is_file():
+            preference.unlink(missing_ok=True)
+            message = "Network access will be off the next time you start VideoForge."
+        else:
+            if not _message_box(
+                title,
+                "Allow access from other devices? VideoForge has no login. Anyone who can reach its port "
+                "can control it and browse files available to it. Enable this only on a trusted network.\n\n"
+                "The change takes effect the next time you start VideoForge.",
+                confirm=True,
+            ):
+                return
+            preference.touch()
+            message = "Network access will be on the next time you start VideoForge."
+    except OSError as exc:
+        logger.warning("Could not save the network access setting: %s", exc)
+        _message_box(title, f"Could not save the network access setting.\n\n{exc}")
+        return
+    _message_box(title, f"{message}\n\nQuit and reopen VideoForge when you're ready.")
 
 
 def _steady_tray_menu(tray: Any) -> None:
@@ -86,7 +111,16 @@ def _steady_tray_menu(tray: Any) -> None:
     handlers[pw.WM_NOTIFY] = on_notify
 
 
-def run_tray(app: Any, host: str, port: int, url: str, *, open_browser: bool = True) -> int:
+def run_tray(
+    app: Any,
+    host: str,
+    port: int,
+    url: str,
+    *,
+    open_browser: bool = True,
+    lan_preference: Path | None = None,
+    network_url: str | None = None,
+) -> int:
     """Serve `app` with a tray icon until Quit, the page's Shut down or Ctrl+C. Returns the exit code."""
     try:
         import pystray
@@ -111,12 +145,22 @@ def run_tray(app: Any, host: str, port: int, url: str, *, open_browser: bool = T
             return
         server.should_exit = True
 
+    menu = [pystray.MenuItem("Open VideoForge", open_page, default=True)]
+    if network_url and network_url != url:
+        menu.append(pystray.MenuItem(f"Open {network_url}", lambda: webbrowser.open(network_url)))
+    if lan_preference is not None:
+        menu.append(
+            pystray.MenuItem(
+                lambda _: "Disable network access…" if lan_preference.is_file() else "Enable network access…",
+                lambda: _toggle_network_access(lan_preference),
+            )
+        )
     tray: Any = pystray.Icon(
         "VideoForge",
         app_icon(64),
         "VideoForge",
         pystray.Menu(
-            pystray.MenuItem("Open VideoForge", open_page, default=True),
+            *menu,
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit", quit_app),
         ),

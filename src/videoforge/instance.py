@@ -50,13 +50,15 @@ class InstanceLock:
 
 
 def find_free_port(host: str, start: int, attempts: int = 10) -> int:
-    """The first port from `start` that can be bound on `host`; `start` itself when none of them can (the
-    server then reports its own error)."""
+    """The first port from `start` that can be bound on `host` (0 asks the OS for one).
+
+    Returns `start` when none can be bound so the server can report its own error.
+    """
     for port in range(start, start + attempts):
         with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM) as s:
             try:
                 s.bind((host, port))
             except OSError:
                 continue
-            return port
+            return s.getsockname()[1]
     return start

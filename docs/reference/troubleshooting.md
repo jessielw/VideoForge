@@ -32,7 +32,7 @@ Confirm port **8765** is published. On Unraid, add the port mapping to the templ
 
 ## The page says "Host is not allowed"
 
-The server only answers the addresses it is told about. IP addresses are always accepted; this appears for a hostname. Set `VIDEOFORGE_ALLOW_HOST` to the hostname in your browser's address bar, without the port, such as `tower`. On Unraid, add it as a template **Variable**. See [Docker environment variables](../getting-started/docker.md#environment-variables).
+The [Windows tray](../getting-started/windows.md#access-from-another-device) accepts the PC name when it listens on the network. For an additional hostname or a Docker hostname, set `VIDEOFORGE_ALLOW_HOST` to the name in your browser's address bar, without the port, such as `tower`. On Unraid, add it as a template **Variable**. You can also open VideoForge using the server's IP address and port. See [Docker environment variables](../getting-started/docker.md#environment-variables).
 
 ## DEE or qaac is unavailable in Docker
 

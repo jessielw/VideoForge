@@ -2,8 +2,10 @@
 
 from contextlib import asynccontextmanager
 import signal
+from types import SimpleNamespace
 
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 import pytest
 import uvicorn
 
@@ -105,3 +107,51 @@ def test_serve_refuses_an_unreadable_plugin_management_variable(tmp_path, monkey
     monkeypatch.setattr(cli, "_bring_up_running", lambda *args, **kwargs: False)
 
     assert cli.main(["serve", "--no-browser", "--data-dir", str(tmp_path)]) == 2
+
+
+@pytest.mark.parametrize("mode", ["default", "enabled", "host-override", "legacy-env"])
+def test_windows_tray_network_access(tmp_path, monkeypatch, mode):
+    monkeypatch.setattr(cli, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(cli.socket, "gethostname", lambda: "795S7.home.arpa")
+    monkeypatch.setattr(cli, "_bring_up_running", lambda *args, **kwargs: False)
+    monkeypatch.setattr("videoforge.applog.setup", lambda *args: None)
+    monkeypatch.setattr("videoforge.instance.find_free_port", lambda host, port: port + 1)
+    monkeypatch.delenv("VIDEOFORGE_HOST", raising=False)
+    monkeypatch.delenv("VIDEOFORGE_PLUGIN_MANAGEMENT", raising=False)
+    preference = tmp_path / "tray-lan-enabled"
+    if mode in {"enabled", "host-override"}:
+        preference.touch()
+    if mode == "legacy-env":
+        monkeypatch.setenv("VIDEOFORGE_HOST", "0.0.0.0")  # noqa: S104
+    network = mode in {"enabled", "legacy-env"}
+    seen = []
+
+    def run_tray(app, host, port, url, *, open_browser, lan_preference, network_url):
+        seen.append(host)
+        assert port == 8766 and url == "http://127.0.0.1:8766"
+        assert not open_browser
+        assert lan_preference == (None if mode in {"host-override", "legacy-env"} else preference)
+        assert network_url == ("http://795s7:8766" if network else None)
+        assert app.state.settings.can_manage_plugins == (not network)
+        with TestClient(app, base_url=url) as client:
+            for name in ("795s7", "795s7.home.arpa"):
+                assert client.get("/api/health", headers={"Host": f"{name}:8766"}).status_code == (
+                    200 if network else 400
+                )
+            assert client.get("/api/health", headers={"Host": "foreign.example:8766"}).status_code == 400
+            assert client.get("/api/health").json()["ok"] is True
+            if network:
+                assert (
+                    client.post(
+                        "/api/shutdown", headers={"Host": "795s7:8766", "Origin": "http://foreign.example:8766"}
+                    ).status_code
+                    == 403
+                )
+        return 0
+
+    monkeypatch.setattr("videoforge.tray.run_tray", run_tray)
+    argv = ["serve", "--tray", "--no-browser", "--data-dir", str(tmp_path), "--port", "8765"]
+    if mode == "host-override":
+        argv.extend(["--host", "127.0.0.1"])
+    assert cli.main(argv) == 0
+    assert seen == (["0.0.0.0"] if network else ["127.0.0.1"])  # noqa: S104

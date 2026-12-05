@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The Windows tray can enable access from other devices on a trusted network. Network-enabled tray instances accept the computer's hostname and show the network URL in the tray menu.
 - **Matched files** can set one language for all included `und` subtitles before adding jobs. The preview and the new jobs use the assigned language.
 
 ### Changed
