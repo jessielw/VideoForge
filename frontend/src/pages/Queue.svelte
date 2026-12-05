@@ -1435,7 +1435,7 @@
             text={factsText(facts) + (needsDvNote(facts) ? '\n' + DV7_NOTE : '')}
             >{#each facts as fact, n (fact.key)}{#if n && !fact.tags}{' · '}{/if}{#if fact.tags}{#each fact.tags as name (name)}{' '}<Badge
                     variant="outline"
-                    class="inline-flex px-1 py-0 align-middle text-xs font-normal {name.endsWith('?')
+                    class="inline-flex px-1 py-0 align-top text-xs font-normal {name.endsWith('?')
                       ? 'border-warning/40 text-warning'
                       : ''}">{name}</Badge
                   >{/each}{:else}<span>{fact.text}</span>{/if}{/each}</Tip
