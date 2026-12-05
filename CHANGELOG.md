@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Updated `truehdd` to 0.7.1 in the Windows tools bundle and Docker image.
 - Verified the Windows and Docker `dee_shim` 0.6.0 pins against the upstream release and refreshed the local Windows install from 0.3.0 to 0.6.0.
+- Updated FastAPI and uvicorn.
 
 ### Fixed
 
