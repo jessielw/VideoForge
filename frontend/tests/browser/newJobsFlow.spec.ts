@@ -226,7 +226,7 @@ test('file and folder pickers share the last browsed folder across inputs and re
     await picker.getByRole('checkbox', { name: 'Pick Show.mkv' }).click()
     await picker.getByRole('button', { name: 'Add', exact: true }).click()
 
-    await page.getByText('More inputs: encodes, subtitles, chapters', { exact: true }).click()
+    await page.getByText('More inputs: reuse video, subtitles, chapters', { exact: true }).click()
     await browse.nth(2).click() // Subtitles, while the source folder save is held
     await expect(path).toHaveValue('D:/Media')
     await picker.getByRole('button', { name: 'Subs', exact: true }).click()
@@ -244,6 +244,58 @@ test('file and folder pickers share the last browsed folder across inputs and re
   await page.reload()
   await browse.first().click()
   await expect(path).toHaveValue('D:/Media/Subs')
+  expect(errors).toEqual([])
+})
+
+test('New jobs sends the selected track from a reuse video file', async ({ page }) => {
+  const posted: Record<string, unknown>[] = []
+  const { errors, sources } = await fixture(page, posted)
+  const donor = 'D:/Media/Donor.mp4'
+  await page.route('**/api/match', async (route) => {
+    const body = route.request().postDataJSON()
+    await route.fulfill({
+      json: {
+        jobs: body.sources.map((source: string) => ({
+          source,
+          encode: body.encodes[0] ?? null,
+          subtitles: [],
+          subtitle_info: [],
+          matches: {},
+        })),
+        unmatched: [],
+      },
+    })
+  })
+  let reads = 0
+  await page.route('**/api/video-tracks?*', (route) => {
+    reads++
+    expect(new URL(route.request().url()).searchParams.get('path')).toBe(donor)
+    return route.fulfill({
+      json: [
+        { id: 1, codec: 'AVC', dimensions: '1280x720', title: 'Alternate' },
+        { id: 2, codec: 'HEVC', dimensions: '1920x1080', title: 'Main' },
+      ],
+    })
+  })
+  await paste(page, sources[0])
+  await page.getByText('More inputs: reuse video, subtitles, chapters', { exact: true }).click()
+  await page.getByRole('group', { name: 'Reuse video' }).evaluate((element, path) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', path)
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, donor)
+
+  const open = page.getByText('Choose video track', { exact: true })
+  await expect(open).toBeVisible()
+  expect(reads).toBe(0)
+  await open.focus()
+  await page.keyboard.press('Enter')
+  const tracks = page.getByRole('combobox', { name: 'Video track in Donor.mp4' })
+  await expect(tracks).toHaveValue('')
+  await tracks.selectOption('2')
+  await expect(page.getByText('Video track 2', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: /Add 1 job/ }).click()
+  await expect.poll(() => posted[0]?.encode_tracks).toEqual({ [donor]: 2 })
   expect(errors).toEqual([])
 })
 
@@ -469,7 +521,7 @@ test('New folder reveals and focuses the name field when the list is scrolled', 
   const picker = page.getByRole('dialog', { name: 'Sources' })
   const contents = picker.getByRole('group', { name: 'Folder contents' })
   await expect(contents.getByRole('button', { name: 'Folder 99', exact: true })).toBeAttached()
-  const scroll = await contents.evaluate((list) => (list.scrollTop = list.scrollHeight, list.scrollTop))
+  const scroll = await contents.evaluate((list) => ((list.scrollTop = list.scrollHeight), list.scrollTop))
   expect(scroll).toBeGreaterThan(0)
 
   const newFolder = picker.getByRole('button', { name: 'New folder', exact: true })

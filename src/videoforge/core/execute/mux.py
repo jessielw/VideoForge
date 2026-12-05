@@ -53,6 +53,7 @@ from videoforge.core.models import (
     VideoInfo,
     track_key,
 )
+from videoforge.core.pairing import VIDEO_REUSE_CONTAINERS
 from videoforge.core.video.color import ContainerColor
 
 # Frame durations (ns) of common rates, so a raw stream gets an exact fraction
@@ -161,15 +162,16 @@ def mux_command(
     video = plan.source.video
     start_ms = video.start_ms if video else 0
     external_chapters = plan.chapters_path is not None
+    vid = plan.encode_video.id if plan.encode_video is not None else 0
 
     # An empty --title stops mkvmerge taking an input's; the user's own --title (in extra) still wins.
     argv: list[str] = [mkvmerge, "--output", str(output), "--title", title, *(extra or [])]
-    order: list[str] = ["0:0"]
+    order = [f"0:{vid}"]
 
     # 0: the encode, video only.
     raw = plan.encode_path.suffix.lower() in raw_extensions
     if timestamps is not None:
-        argv += ["--timestamps", f"0:{timestamps}"]
+        argv += ["--timestamps", f"{vid}:{timestamps}"]
     elif raw:
         if fps:
             rate = f"{fps}p"
@@ -177,12 +179,12 @@ def mux_command(
             rate = _frame_rate(video.default_duration_ns)
         else:
             raise MuxError("Raw encode needs the source frame rate, and the source has none")
-        argv += ["--default-duration", f"0:{rate}"]
+        argv += ["--default-duration", f"{vid}:{rate}"]
     if not raw:
         # Chapters come from the qpf file or the source, never the encode.
         argv += [
             "--video-tracks",
-            "0",
+            str(vid),
             "--no-audio",
             "--no-subtitles",
             "--no-chapters",
@@ -190,33 +192,35 @@ def mux_command(
             "--no-global-tags",
             "--no-track-tags",
         ]
+        if plan.encode_path.suffix.lower() == ".mkv" and plan.encode_video is not None:
+            argv += _sync(vid, -plan.encode_video.start_ms)
     if sar is not None and sar != 1:
-        argv += ["--aspect-ratio-factor", f"0:{sar.numerator}/{sar.denominator}"]
+        argv += ["--aspect-ratio-factor", f"{vid}:{sar.numerator}/{sar.denominator}"]
     for flag, code in (
         ("--colour-matrix-coefficients", color.matrix if color else None),
         ("--colour-range", None if color is None or color.full_range is None else 2 if color.full_range else 1),
         ("--colour-transfer-characteristics", color.transfer if color else None),
         ("--colour-primaries", color.primaries if color else None),
     ):
-        argv += [flag, f"0:{code}"] if code is not None else []
+        argv += [flag, f"{vid}:{code}"] if code is not None else []
     if color is not None and (m := color.mastering) is not None:
         argv += [
             "--chromaticity-coordinates",
-            "0:" + ",".join((*m.red, *m.green, *m.blue)),
+            f"{vid}:" + ",".join((*m.red, *m.green, *m.blue)),
             "--white-colour-coordinates",
-            "0:" + ",".join(m.white),
+            f"{vid}:" + ",".join(m.white),
             "--max-luminance",
-            f"0:{m.max_luminance}",
+            f"{vid}:{m.max_luminance}",
             "--min-luminance",
-            f"0:{m.min_luminance}",
+            f"{vid}:{m.min_luminance}",
         ]
     if color is not None and (color.max_cll or color.max_fall):
-        argv += ["--max-content-light", f"0:{color.max_cll}", "--max-frame-light", f"0:{color.max_fall}"]
+        argv += ["--max-content-light", f"{vid}:{color.max_cll}", "--max-frame-light", f"{vid}:{color.max_fall}"]
     argv += [
         "--language",
-        f"0:{video.language if video else 'und'}",
+        f"{vid}:{video.language if video else 'und'}",
         "--default-track-flag",
-        "0:1",
+        f"{vid}:1",
         str(plan.encode_path),
     ]
 
@@ -326,10 +330,9 @@ def _mp4_options(t: PlannedAudio | PlannedSub, group: int, delay_ms: int) -> str
     return ":" + ":".join(opts)
 
 
-def _mp4_track(plan: Plan, t: AudioTrack | SubTrack) -> str:
-    """A source track as MP4Box picks it out of the source."""
-    mkv = plan.source.path is not None and plan.source.path.suffix.lower() == ".mkv"
-    return f"{plan.source.path}#trackID={t.id + 1 if mkv or t.number is None else t.number}"
+def _mp4_track(path: Path, t: AudioTrack | SubTrack | VideoInfo) -> str:
+    """The track selector MP4Box uses for an input."""
+    return f"{path}#trackID={t.id + 1 if path.suffix.lower() == '.mkv' or t.number is None else t.number}"
 
 
 def mp4box_command(
@@ -373,6 +376,8 @@ def mp4box_command(
         opts = f":dvp={dvp}" + opts
     if plan.encode_path.suffix.lower() in raw_extensions:
         argv += ["-add", f"{plan.encode_path}:fps={_raw_rate(video, fps)}{opts}"]
+    elif plan.encode_video is not None and plan.encode_path.suffix.lower() in VIDEO_REUSE_CONTAINERS:
+        argv += ["-add", _mp4_track(plan.encode_path, plan.encode_video) + opts]
     else:
         argv += ["-add", f"{plan.encode_path}#video{opts}"]
 
@@ -380,7 +385,10 @@ def mp4box_command(
         if a.action is AudioAction.COPY:
             # MP4Box starts every track it takes at 0: a copied track gets its delay to the video back here.
             track = f"{a.source.external_path}#trackID={a.source.id + 1}" if a.source.is_external else None
-            argv += ["-add", (track or _mp4_track(plan, a.source)) + _mp4_options(a, 1, a.source.delay_ms + a.sync_ms)]
+            argv += [
+                "-add",
+                (track or _mp4_track(plan.source.path, a.source)) + _mp4_options(a, 1, a.source.delay_ms + a.sync_ms),
+            ]
             continue
         encoded = encoded_audio.get(pos)
         if encoded is None:
@@ -393,7 +401,7 @@ def mp4box_command(
             delay = -start_ms if s.source.extracted_from is not None else 0
             argv += ["-add", str(s.source.external_path) + _mp4_options(s, 2, delay)]
         else:
-            argv += ["-add", _mp4_track(plan, s.source) + _mp4_options(s, 2, -start_ms)]
+            argv += ["-add", _mp4_track(plan.source.path, s.source) + _mp4_options(s, 2, -start_ms)]
 
     if plan.chapters_path is not None:
         argv += ["-chap", str(plan.chapters_path)]

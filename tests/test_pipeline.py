@@ -224,6 +224,15 @@ def test_invalid_output_is_reported(rule_set, tmp_path):
     assert any(i.code == "plan.subs" for i in result.issues)
 
 
+def test_audio_only_output_is_invalid(rule_set, tmp_path):
+    plan = make_plan(tmp_path)
+    bad = replace(simulate_output(plan), video=None)
+    result = run_plan(plan, tmp_path / "out", rule_set, APP, runner=FakeRunner(), prober=lambda *_: bad)
+    assert result.status is JobStatus.INVALID
+    assert [i.code for i in result.issues] == ["video.missing"]
+    assert not (tmp_path / "out" / plan.source.name).exists()
+
+
 def test_blocked_plan_is_skipped(rule_set, tmp_path):
     plan = make_plan(tmp_path)
     plan.issues.append(Issue(Severity.BLOCK, "pair.no_encode", "No encode"))
@@ -1015,6 +1024,65 @@ needs_tools = pytest.mark.skipif(
     or not (TOOLS / "MKVToolNix" / "mkvmerge.exe").exists(),
     reason="needs ffmpeg and tools/ (vs-plugins, x264, MKVToolNix)",
 )
+
+
+@pytest.mark.skipif(FFMPEG is None or shutil.which("mkvmerge") is None, reason="needs ffmpeg and mkvmerge")
+@pytest.mark.parametrize(
+    ("donor_ext", "container", "track"),
+    [("mkv", "mkv", None), ("mkv", "mkv", 2), ("mkv", "mp4", 2), ("mp4", "mp4", 2)],
+)
+def test_reuse_video_from_audio_first_container(rule_set, tmp_path, donor_ext, container, track):
+    from videoforge.core.job import plan_spec, probe_spec
+    from videoforge.core.models import TrackOverride, track_key
+    from videoforge.core.probe import probe
+
+    ffmpeg = FFMPEG
+    mkvmerge = shutil.which("mkvmerge")
+    mp4box = shutil.which("MP4Box")
+    if container == "mp4" and mp4box is None:
+        pytest.skip("needs MP4Box")
+    app = replace(
+        APP, tools=replace(APP.tools, ffmpeg=ffmpeg, mkvmerge=mkvmerge, mp4box=mp4box or "MP4Box"), min_free_gb=0
+    )
+    src = tmp_path / "Movie.mkv"
+    donor = tmp_path / f"Donor.{donor_ext}"
+    subprocess.run(
+        [ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=blue:d=1:s=96x64:r=24",
+         "-f", "lavfi", "-i", "sine=d=1", "-map", "0:v", "-map", "1:a", "-c:v", "libx264",
+         "-c:a", "flac", str(src)],
+        check=True,
+    )  # fmt: skip
+    subprocess.run(
+        [ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=frequency=880:d=1",
+         "-f", "lavfi", "-i", "color=green:d=1:s=112x64:r=24",
+         "-itsoffset", "0.4", "-f", "lavfi", "-i", "color=red:d=1:s=128x64:r=24",
+         "-map", "0:a", "-map", "1:v", "-map", "2:v", "-c:v", "libx264", "-c:a", "aac", str(donor)],
+        check=True,
+    )  # fmt: skip
+    job = JobSpec(
+        inputs=JobInputs(src, encode=donor, encode_track_id=track),
+        rule_set="manual",
+        mux=MuxSettings(container=container),
+        output_dir=tmp_path / "out",
+    )
+    probed = probe_spec(job, app)
+    job.overrides.tracks[track_key(probed.source.audio[0])] = TrackOverride(action=AudioAction.AAC_FFMPEG)
+    plan = plan_spec(job, probed, rule_set, app.tools)
+    assert not plan.blocked, plan.issues
+    assert plan.encode_video.id == (1 if track is None else track)
+
+    state = JobState()
+    result = run_job(job, plan, rule_set, app, state=state)
+    assert result.status is JobStatus.DONE, (result.error, result.issues)
+    assert [step.id for step in state.run] == ["audio.1", "mux", "validate"]
+    found = probe(result.output, mkvmerge)
+    assert found.video.width == (112 if track is None else 128)
+    assert found.video.start_ms == 0
+    assert [a.codec for a in found.audio] == [C.AAC]
+    assert abs(found.audio[0].delay_ms) <= 25  # AAC encoder priming
+
+    wrong = replace(job, inputs=replace(job.inputs, encode_track_id=0))  # donor track 0 is audio
+    assert any(i.code == "input.encode_video" for i in plan_spec(wrong, probe_spec(wrong, app), rule_set).issues)
 
 
 @needs_tools

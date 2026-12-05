@@ -47,6 +47,7 @@ _NOISE_WORDS = {"synced", "sync", "full", "default", "srt", "subs", "sub", "clea
 
 # Containers a source can come in (mkvmerge reads them all): MKV, MP4 and MPEG transport streams.
 SOURCE_EXTENSIONS = (".mkv", ".mp4", ".m4v", ".m2ts", ".mts", ".ts")
+VIDEO_REUSE_CONTAINERS = (".mkv", ".mp4", ".m4v")
 # A VobSub is picked up by its .idx; the .sub beside it goes along.
 SUB_FORMATS = {
     ".srt": SubFormat.SRT,
@@ -180,7 +181,9 @@ def slot_files(
     in_source = expand(sources, (*SOURCE_EXTENSIONS, *raw))
     return FileSets(
         sources=[p for p in in_source if p.suffix.lower() in SOURCE_EXTENSIONS],
-        encodes=_unique([*expand(encodes, (".mkv", *raw)), *(p for p in in_source if p.suffix.lower() in raw)]),
+        encodes=_unique(
+            [*expand(encodes, (*VIDEO_REUSE_CONTAINERS, *raw)), *(p for p in in_source if p.suffix.lower() in raw)]
+        ),
         subtitles=expand(subtitles, SUBTITLE_EXTENSIONS),
         chapters=expand(chapters, CHAPTER_EXTENSIONS),
     )

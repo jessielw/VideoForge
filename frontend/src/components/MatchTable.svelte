@@ -21,12 +21,14 @@
   import { router } from '../lib/router.svelte'
   import type { MatchResult, SubtitleLabel, SubtitleMatch, SubtitleTiming } from '../lib/types'
   import Tip from './Tip.svelte'
+  import VideoReusePicker from './VideoReusePicker.svelte'
 
   let {
     result,
     replacements = $bindable([]),
     excluded = $bindable([]),
     assign = $bindable({}),
+    encodeTracks = $bindable({}),
     odd = new Map(),
     timing = {},
     qpf = true,
@@ -36,6 +38,7 @@
     replacements?: string[]
     excluded?: string[]
     assign?: Record<string, string | null>
+    encodeTracks?: Record<string, number | null>
     odd?: ReadonlyMap<string, OddSubtitles>
     timing?: Record<string, SubtitleTiming> // subtitle timing checks, by timingKey
     qpf?: boolean // the template's AutoQPF
@@ -190,6 +193,16 @@
               ? basename(j.encode) + (j.encode_state === 'in_progress' ? ' (still encoding)' : '')
               : 'new encode'}{#if j.encode && j.matches?.[j.encode] === 'manual'}{@render undo(j.encode)}{/if}</span
           >
+          {#if j.encode}
+            {@const path = j.encode}
+            {#key path}
+              <VideoReusePicker
+                {path}
+                value={encodeTracks[path] ?? null}
+                onpick={(track) => (encodeTracks = { ...encodeTracks, [path]: track })}
+              />
+            {/key}
+          {/if}
         </td>
         <td class="py-1.5 pr-3 text-muted-foreground">
           {#if j.subtitle_info.length}

@@ -789,7 +789,8 @@ def build_steps(
     container = spec.container(rule_set)
     steps = video_steps(spec, plan, app, container, encoded) if spec.encodes_video else []
     video = plan.source.video
-    timestamps = work / vfr.TIMESTAMPS if vfr.carries(video, container) and video is not None else None
+    raw_reuse = spec.inputs.encode is not None and spec.inputs.encode.suffix.lower() in app.matching.encode_extensions
+    timestamps = work / vfr.TIMESTAMPS if (spec.encodes_video or raw_reuse) and vfr.carries(video, container) else None
     if timestamps is not None and video is not None:
         copied, mkv, track = mkvextract_input(
             app, plan.source.path, "video", video.id, timestamps.with_suffix(".mkv"), "timestamps.remux"

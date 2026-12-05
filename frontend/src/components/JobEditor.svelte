@@ -42,6 +42,7 @@
   import JobLog from './JobLog.svelte'
   import MediaInfoDialog from './MediaInfoDialog.svelte'
   import VideoTab from './VideoTab.svelte'
+  import VideoReusePicker from './VideoReusePicker.svelte'
 
   let { jobId }: { jobId: string } = $props()
 
@@ -339,9 +340,16 @@
       {#if tab === 'video'}
         {#if job.spec.inputs.encode}
           <p class="text-muted-foreground">
-            This job uses an existing encode ({basename(job.spec.inputs.encode)}), so VideoForge doesn't encode the
-            video and there's nothing to set here.
+            This job copies video from {basename(job.spec.inputs.encode)}.
           </p>
+          {#key job.spec.inputs.encode}
+            <VideoReusePicker
+              path={job.spec.inputs.encode}
+              value={job.spec.inputs.encode_track_id ?? null}
+              disabled={!editable || job.status === 'probing'}
+              onpick={(track) => save({ inputs: { encode_track_id: track } })}
+            />
+          {/key}
         {:else}
           {#key job.id}<VideoTab {job} {editable} save={(video) => save({ video })} />{/key}
         {/if}

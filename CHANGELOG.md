@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **New jobs → Reuse video** copies video directly from an MKV or MP4 while the job encodes audio from its source. Pick a video track in **Matched files** or on the job's **Video** tab. Raw H.264 and HEVC files still work.
+
+### Fixed
+
+- Reused video can come from a container where audio appears first. Validation marks an output without video invalid.
+
 ## [0.2.7] - 2026-12-5
 
 ### Added
