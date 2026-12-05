@@ -190,11 +190,26 @@ test('concurrent job limits survive a settings reload', async ({ page }) => {
       encoders: { x264: { cap: 2, run_alone: false }, x265: { cap: 1, run_alone: true } },
     },
   })
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/config', async (route) => {
+    if (route.request().method() === 'PUT') await held
+    await route.fallback()
+  })
   await page.goto('/#/settings')
   await open(page, 'Queue & indexing')
-  await page.getByLabel('Run multiple full jobs at once').check()
-  await page.getByLabel('Total job slots').fill('3')
-  await page.getByLabel('Total job slots').press('Tab')
+  const saving = page.getByText('Saving…', { exact: true })
+  const slots = page.getByLabel('Total job slots')
+  try {
+    await page.getByLabel('Run multiple full jobs at once').check()
+    await expect(saving).toBeVisible()
+    await slots.fill('3')
+  } finally {
+    release()
+  }
+  await expect(saving).toBeHidden()
+  await expect(slots).toHaveValue('3')
+  await slots.press('Tab')
   await page.getByRole('group', { name: 'x265' }).getByLabel('Run alone').uncheck()
   const saved = page.waitForResponse(
     (r) =>

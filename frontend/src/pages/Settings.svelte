@@ -652,6 +652,7 @@
             <section class="space-y-3">
               {#if config.concurrency}
                 {@const policy = config.concurrency}
+                {@const total = policy.total}
                 <h2 class="font-medium">Concurrent jobs</h2>
                 <div class="flex items-center gap-2">
                   <input
@@ -667,6 +668,7 @@
                   future starts.
                 </p>
                 {#if policy.enabled}
+                  <!-- Keep drafts in the number fields when a save returns the same limits. -->
                   <label class="block" for="total-job-cap">Total job slots</label>
                   <Input
                     id="total-job-cap"
@@ -675,10 +677,11 @@
                     min="1"
                     step="1"
                     class="w-20"
-                    value={policy.total}
+                    value={total}
                     onchange={(e) => setJobLimit(e.currentTarget)}
                   />
                   {#each Object.entries(policy.encoders) as [kind, limit] (kind)}
+                    {@const cap = limit.cap}
                     <fieldset class="flex items-center gap-3">
                       <legend class="font-medium">{kind === 'remux' ? 'Remux / reuse' : kind}</legend>
                       <label for={'cap-' + kind}>Job limit</label>
@@ -689,7 +692,7 @@
                         min="1"
                         step="1"
                         class="w-20"
-                        value={limit.cap}
+                        value={cap}
                         onchange={(e) => setJobLimit(e.currentTarget, kind)}
                       />
                       <input
