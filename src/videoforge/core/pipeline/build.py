@@ -252,7 +252,7 @@ def mp4_audio_steps(plan: Plan, work: Path, app: AppConfig) -> tuple[list[Step],
                     weight=0.5,
                 )
             )
-        audio[pos] = replace(a, source=replace(track, id=0, external_path=out))
+        audio[pos] = replace(a, source=replace(track, id=0, number=None, external_path=out))
     return steps, replace(plan, audio=audio)
 
 

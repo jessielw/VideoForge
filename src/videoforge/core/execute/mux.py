@@ -55,6 +55,7 @@ from videoforge.core.models import (
 )
 from videoforge.core.pairing import VIDEO_REUSE_CONTAINERS
 from videoforge.core.video.color import ContainerColor
+from videoforge.core.video.remux import MATROSKA
 
 # Frame durations (ns) of common rates, so a raw stream gets an exact fraction
 # instead of a rounded nanosecond value.
@@ -321,8 +322,8 @@ def _mp4_options(t: PlannedAudio | PlannedSub, group: int, delay_ms: int) -> str
     opts = [f"lang={t.language}", f"group={group}"]
     if t.title:
         opts.append(f"name={_mp4_title(t.title)}")
-    if not t.default:
-        opts.append("disable")
+    # MP4Box can inherit the imported track's disabled flag.
+    opts.append("disable=no" if t.default else "disable")
     if delay_ms:
         opts.append(f"delay={delay_ms}")
     if isinstance(t, PlannedSub) and t.forced and t.source.format is SubFormat.SRT:
@@ -332,7 +333,7 @@ def _mp4_options(t: PlannedAudio | PlannedSub, group: int, delay_ms: int) -> str
 
 def _mp4_track(path: Path, t: AudioTrack | SubTrack | VideoInfo) -> str:
     """The track selector MP4Box uses for an input."""
-    return f"{path}#trackID={t.id + 1 if path.suffix.lower() == '.mkv' or t.number is None else t.number}"
+    return f"{path}#trackID={t.id + 1 if path.suffix.lower() in MATROSKA or t.number is None else t.number}"
 
 
 def mp4box_command(
@@ -384,10 +385,10 @@ def mp4box_command(
     for pos, a in enumerate(plan.audio):
         if a.action is AudioAction.COPY:
             # MP4Box starts every track it takes at 0: a copied track gets its delay to the video back here.
-            track = f"{a.source.external_path}#trackID={a.source.id + 1}" if a.source.is_external else None
+            source_path = a.source.external_path or plan.source.path
             argv += [
                 "-add",
-                (track or _mp4_track(plan.source.path, a.source)) + _mp4_options(a, 1, a.source.delay_ms + a.sync_ms),
+                _mp4_track(source_path, a.source) + _mp4_options(a, 1, a.source.delay_ms + a.sync_ms),
             ]
             continue
         encoded = encoded_audio.get(pos)

@@ -667,6 +667,8 @@ AUDIO_EXTENSIONS = (
     ".m4a",
     ".aac",
     ".mka",
+    ".mkv",
+    ".mp4",
     ".opus",
     ".ogg",
     ".mp3",

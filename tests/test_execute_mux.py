@@ -319,6 +319,18 @@ def test_added_audio_files_are_their_own_inputs():
     assert value(argv, "--track-order") == ["0:0,1:1,2:0,3:0"]
 
 
+@pytest.mark.parametrize(("suffix", "number", "selected"), [(".mp4", 47, 47), (".mkv", 7, 3), (".mka", 7, 3)])
+def test_mp4_copy_selects_an_added_audio_track_by_its_container_id(suffix, number, selected):
+    donor = audio(C.AC3, "2.0", index=1)
+    donor.number, donor.external_path = number, Path(f"donor{suffix}")
+    plan = plan_for(source(), source(name="video.mkv"), external_audio=[donor])
+
+    argv = mp4box_command(plan, {}, Path("out.mp4"), "MP4Box", RAW)
+    track = value(argv, "-add")[1]
+    assert track.startswith(f"donor{suffix}#trackID={selected}:")
+    assert track.endswith(":disable=no")
+
+
 def test_added_audio_keys_and_names():
     from videoforge.core.models import track_key
     from videoforge.core.pairing import name_delay_ms, name_language, name_without_delay
