@@ -200,12 +200,20 @@ def _second_hevc(mi_all: list[Any], mi: Any) -> bool:
     return getattr(mi, "format", None) == "HEVC" and any(t is not mi and t.format == "HEVC" for t in videos[1:])
 
 
-def probe(path: Path, mkvmerge: str, ffprobe: str = "") -> SourceInfo:
-    """The source's tracks. With ffprobe, a source that isn't Matroska is timed by it too."""
+def probe(path: Path, mkvmerge: str, ffprobe: str = "", *, video_track_id: int | None = None) -> SourceInfo:
+    """Read the tracks, using the first video unless its mkvmerge id is specified."""
     ident = mkvmerge_identify(path, mkvmerge)
+    tracks = ident.get("tracks", [])
+    video_track = next(
+        (t for t in tracks if t["type"] == "video" and (video_track_id is None or t["id"] == video_track_id)),
+        None,
+    )
     streams = ffprobe_streams(path, ffprobe) if ffprobe and path.suffix.lower() not in MATROSKA else []
     ff_tracks = _by_number(streams)
-    ff_video_start = _start(next((s for s in streams if s.get("codec_type") == "video"), None))
+    video_number = video_track.get("properties", {}).get("number") if video_track else None
+    video_streams = ff_tracks.get(video_number, []) if video_number is not None else []
+    ff_video = video_streams[0] if video_streams else next((s for s in streams if s.get("codec_type") == "video"), None)
+    ff_video_start = _start(ff_video)
     ff_starts = [t for t in (_start(s) for s in streams) if t is not None]
     container = str(ident.get("container", {}).get("type") or "")
 
@@ -224,7 +232,7 @@ def probe(path: Path, mkvmerge: str, ffprobe: str = "") -> SourceInfo:
     audio: list[AudioTrack] = []
     subs: list[SubTrack] = []
 
-    for track in ident.get("tracks", []):
+    for track in tracks:
         props = track.get("properties", {})
         number = props.get("number")
         mi = mi_tracks.get(number)
@@ -240,7 +248,7 @@ def probe(path: Path, mkvmerge: str, ffprobe: str = "") -> SourceInfo:
         # check reads them
         title = props.get("track_name") or (str(getattr(mi, "title", None) or "") if container == MP4 else "")
 
-        if kind == "video" and video is None:
+        if track is video_track:
             dims = (props.get("pixel_dimensions") or "0x0").split("x")
             width, height = int(dims[0]), int(dims[1])
             if mi is None:  # a raw stream: no track ids to pair by
@@ -266,6 +274,7 @@ def probe(path: Path, mkvmerge: str, ffprobe: str = "") -> SourceInfo:
                 scan_order=str(getattr(mi, "scan_order", None) or ""),
                 second_hevc=_second_hevc(mi_all, mi),
                 format=str(getattr(mi, "format", None) or ""),
+                number=number,
             )
         elif kind == "audio":
             if mi is None and len(audio) < len(mi_audio) and mi_audio[len(audio)].track_id is None:

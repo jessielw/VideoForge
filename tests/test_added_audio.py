@@ -10,7 +10,8 @@ import pytest
 
 from videoforge.core.config import PROJECT_ROOT
 from videoforge.core.jobs import external_audio_tracks
-from videoforge.core.models import AudioCodec, Layout
+from videoforge.core.models import AudioCodec, JobInputs, Layout
+from videoforge.server.routes.jobs import _inputs
 
 MKVMERGE = PROJECT_ROOT / "tools" / "MKVToolNix" / "mkvmerge.exe"
 FFMPEG = shutil.which("ffmpeg")
@@ -36,3 +37,33 @@ def test_raw_audio_files(tmp_path):
     # At a glance: rate, depth (lossless only), duration.
     assert [(t.sample_rate, t.bit_depth) for t in tracks] == [(44100, None), (44100, 16)]
     assert all(t.duration_ms and 900 <= t.duration_ms <= 1100 for t in tracks)
+
+
+@pytest.mark.parametrize("suffix", [".mkv", ".mp4"])
+def test_video_containers_supply_all_their_audio_tracks(tmp_path, suffix):
+    source = tmp_path / "source.mkv"
+    donors = tmp_path / "donors"
+    donors.mkdir()
+    donor = donors / f"alternate{suffix}"
+    subprocess.run(
+        [
+            FFMPEG, "-v", "error",
+            "-f", "lavfi", "-i", "color=s=64x64:d=1",
+            "-f", "lavfi", "-i", "sine=frequency=440:d=1",
+            "-f", "lavfi", "-i", "sine=frequency=880:d=1",
+            "-map", "0:v", "-map", "1:a", "-map", "2:a",
+            "-c:v", "mpeg4", "-c:a", "aac",
+            "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=jpn",
+            str(donor),
+        ],
+        check=True,
+    )  # fmt: skip
+
+    inputs = _inputs(JobInputs(source), {"audio": [str(donors)]})
+    assert inputs.audio == [donor]
+    tracks, issues = external_audio_tracks(inputs.audio, str(MKVMERGE))
+    assert not issues
+    assert [(t.external_path, t.id, t.index, t.language, t.codec) for t in tracks] == [
+        (donor, 1, 0, "en", AudioCodec.AAC),
+        (donor, 2, 1, "ja", AudioCodec.AAC),
+    ]

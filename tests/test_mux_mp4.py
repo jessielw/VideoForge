@@ -94,7 +94,7 @@ def test_mp4box_command():
         # the source's exact rate and language; no GPAC handler name; no HDR boxes (the stream carries them)
         "enc.h264:fps=24000/1001:hdr=none:lang=en-US:name=",
         # copied from the source: mkvmerge id + 1, its delay to the video (MP4Box starts it at 0); no ':' in a name
-        "Movie.mkv#trackID=2:lang=en:group=1:name=Main - 5.1:delay=-40",
+        "Movie.mkv#trackID=2:lang=en:group=1:name=Main - 5.1:disable=no:delay=-40",
         # encoded: ffmpeg's AAC doesn't keep the delay, so the mux applies it
         f"{Path('tmp/audio1_ja.m4a')}:lang=ja:group=1:disable:delay=25",
         "Movie.mkv#trackID=11:lang=en:group=2:name=English:disable:delay=-40:txtflags=C0000000",
@@ -152,6 +152,7 @@ def test_mp4_extracts_a_copied_truehd_from_matroska(tmp_path):
     plan.audio.append(replace(plan.audio[0], source=replace(plan.audio[0].source, copy=1)))  # a second copy
     mka = tmp_path / "commentary.mka"
     plan.audio[1].source.external_path, plan.audio[1].source.id = mka, 0
+    plan.audio[0].source.number, plan.audio[1].source.number = 4, 7
 
     steps, prepared = mp4_audio_steps(plan, tmp_path, app)
     first, second = tmp_path / "truehd.1.thd", tmp_path / "truehd.2.thd"
@@ -163,9 +164,9 @@ def test_mp4_extracts_a_copied_truehd_from_matroska(tmp_path):
     assert not plan.audio[0].source.is_external  # the UI/validation plan keeps the source's track
     argv = mp4box_command(prepared, {}, Path("out.mp4.partial"), "MP4Box", RAW)
     assert adds(argv)[1:4] == [
-        f"{first}#trackID=1:lang=en:group=1:name=Main - 5.1:delay=-40",
+        f"{first}#trackID=1:lang=en:group=1:name=Main - 5.1:disable=no:delay=-40",
         f"{second}#trackID=1:lang=ja:group=1:disable:delay=25",
-        f"{first}#trackID=1:lang=en:group=1:name=Main - 5.1:delay=-40",
+        f"{first}#trackID=1:lang=en:group=1:name=Main - 5.1:disable=no:delay=-40",
     ]
 
     # the job: extracted before the mux, which reads the .thd
