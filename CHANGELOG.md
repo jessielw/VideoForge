@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.9] - 2026-12-13
+
+### Added
+
+- **Edges** in the Video tab's crop view shows all four crop edges at once, laid out like the frame and at the same zoom, with the whole frame in the middle as a map of where each panel looks. Each panel stays on its own crop line, the wheel, a drag or the − / + on its label moves that side, and × resets it. Press **E** to switch between the edges and the whole frame. Turning it on expands the video editor, and turning it off restores it. Each panel reads out the brightness of its first five kept rows or columns and marks a dim or bright border line in red.
+- Edge filters in the filter chain (FillBorders, EdgeFixer, EdgeFixer Reference, bbmod) have Left, Top, Right and Bottom boxes that write their widths into the script, so you no longer edit the Python by hand. Each row reads out the sides it fixes (`L2 R2`) instead of its category, and an arrow on each filter shows that clicking it opens its settings. With a mouse, a row's move and remove buttons show only while you point at it, tab into it or have it open, so the chain reads as a list. Drag a row by its grip to reorder the chain, and click Crop or Resize to go to its section.
+- **rektlvls** filter (Restoration) brightens or darkens single edge rows and columns. Open it to set each line's side, how far in it is and how much to adjust it, without editing the script. Its row reads out the lines it changes (`T1+8 R1-4`).
+- **Gamma fix (0.88)** filter (Restoration) undoes the gamma bug, for a release that's brighter than another of the same film: awsmfunc's `fixlvls`, luma only, in 32-bit float.
+
+### Changed
+
+- Updated backend deps.
+
+### Fixed
+
+- Dragging a crop line slowly no longer saves the crop and renders the frame again before you let go.
+- Moving or removing a filter no longer opens a different filter's script in its place.
+- The Video tab no longer jumps while a change saves: the preview's spinner shows the save instead of a line above it.
+- On Windows, the tray's **Enable network access…** box closes on OK, Cancel or the X. Clicking the tray while a box was open stacked an identical box on it, and OK opened a second box with the same title, so the box seemed to stay. Now only one box opens at a time and a second click brings it to the front. Enabling needs one OK, and the box says to restart VideoForge and allow it through Windows Firewall.
+
 ## [0.2.8] - 2026-12-5
 
 ### Added
@@ -39,7 +59,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Updated `truehdd` to 0.7.1 in the Windows tools bundle and Docker image.
+- Updated `truehdd` to 0.8.0 in the Windows tools bundle and Docker image.
 - Verified the Windows and Docker `dee_shim` 0.6.0 pins against the upstream release and refreshed the local Windows install from 0.3.0 to 0.6.0.
 - Updated FastAPI and uvicorn.
 

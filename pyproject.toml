@@ -1,6 +1,6 @@
 [project]
 name = "videoforge"
-version = "0.2.8"
+version = "0.2.9"
 description = "Encode and mux job queue in the browser: VapourSynth, x264/x265, audio, subtitles, MKV / MP4"
 authors = [
     { name = "jessielw", email = "jessielw4049@gmail.com" }
@@ -10,16 +10,16 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
-    "apprise>=2.3.0",
+    "apprise>=2.4.0",
     "autoqpf>=0.2.5",
-    "fastapi>=0.165.2",
+    "fastapi>=0.168.0",
     "guessit>=4.5.5",
-    "niquests>=3.21.3",
+    "niquests>=3.21.5",
     "numpy>=2.5.5",
     "pillow>=13.0.0",
     "pymediainfo>=7.0.1",
     "rich>=15.0.0",
-    "uvicorn[standard]>=0.55.0",
+    "uvicorn[standard]>=0.56.0",
     "vapoursynth>=82",
 ]
 

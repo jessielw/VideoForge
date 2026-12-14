@@ -63,7 +63,7 @@
   const shape = $derived(input ? outputShape(resize, input) : 1) // the encode's pixels
 </script>
 
-<section class="space-y-2">
+<section class="space-y-2 rounded-md" data-filter-section="resize">
   <div class="flex items-center justify-between">
     <label class="flex items-center gap-2">
       <Checkbox checked={!!resize} {disabled} onCheckedChange={toggle} />

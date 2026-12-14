@@ -6,7 +6,7 @@ import type { JobDetail, JobSummary } from '../../src/lib/types.ts'
 const FRAMES = 240
 const COLOURS: Record<string, string> = { crop: '#204060', output: '#204060', unfiltered: '#a03020' }
 
-async function fixture(page: Page) {
+async function fixture(page: Page, extraFilters: JobDetail['spec']['video']['filters'] = []) {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const frames: string[] = [] // each frame request's stage:n
@@ -63,6 +63,7 @@ async function fixture(page: Page) {
         filters: [
           { category: 'crop', name: 'Crop', script: '', enabled: true },
           { category: 'deband', name: 'Deband', script: 'clip = deband(clip)', enabled: true },
+          ...extraFilters,
           { category: 'resize', name: 'Resize', script: '', enabled: true },
         ],
         custom: null,
@@ -113,8 +114,18 @@ async function fixture(page: Page) {
     const stage = url.searchParams.get('stage') ?? 'output'
     if (path.endsWith('/video/frame')) {
       frames.push(`${stage}:${url.searchParams.get('n')}`)
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="36"><rect width="64" height="36" fill="${COLOURS[stage]}"/></svg>`
-      return route.fulfill({ body: svg, contentType: 'image/svg+xml', headers: { 'X-Frame-Type': 'I' } })
+      // The crop stage's top row is black: a dirty border line for the edge readout.
+      const dirty = stage === 'crop' ? '<rect width="64" height="1" fill="#000"/>' : ''
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="36"><rect width="64" height="36" fill="${COLOURS[stage]}"/>${dirty}</svg>`
+      const headers: Record<string, string> = { 'X-Frame-Type': 'I' }
+      if (stage === 'crop') headers['X-Crop-View'] = '1' // the margins are on: the crop lines are drawn
+      return route.fulfill({ body: svg, contentType: 'image/svg+xml', headers })
+    }
+    if (route.request().method() !== 'GET' && path === '/api/jobs/job-0') {
+      // A save: the job as changed, a moment later (long enough to see what shows meanwhile).
+      detail.spec = { ...detail.spec, ...route.request().postDataJSON() }
+      await new Promise((r) => setTimeout(r, 300))
+      return route.fulfill({ json: detail })
     }
     let json: unknown
     if (path === '/api/jobs') json = [job]
@@ -182,6 +193,142 @@ test("the filters' compare flips and splits the frame before and after them", as
   expect(errors).toEqual([])
 })
 
+test("Edges shows the four crop edges at once, at a close zoom; the wheel moves a panel's line, E goes back", async ({
+  page,
+}) => {
+  const { errors } = await fixture(page)
+  const edges = page.getByRole('button', { name: 'Edges', exact: true })
+  await edges.click()
+  await expect(edges).toHaveAttribute('aria-pressed', 'true')
+  const view = page.locator('[data-edges]')
+  // It expands the editor for room, and turning it off restores it.
+  await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible()
+  for (const side of ['Top', 'Left', 'Right', 'Bottom'])
+    await expect(view.getByRole('group', { name: `${side} edge`, exact: true })).toBeVisible()
+  // On at Fit, it opens at a close look; zooming out stops at 100%, and Fit can't be picked.
+  const zoom = page.getByRole('combobox', { name: 'Zoom', exact: true })
+  await expect(zoom).not.toHaveValue('0')
+  for (let i = 0; i < 12; i++) await page.getByRole('button', { name: 'Zoom out', exact: true }).click()
+  await expect(zoom).toHaveValue('100')
+  await expect(zoom.locator('option[value="0"]')).toBeDisabled()
+  await expect(zoom.locator('option[value="50"]')).toBeDisabled()
+
+  // The middle shows the whole frame with a box where each panel looks.
+  await expect(view.locator('[data-edge-map]')).toBeVisible()
+  await expect(view.locator('[data-seen]')).toHaveCount(4)
+  // Ctrl+wheel over the middle zooms the panels (not the page).
+  await view.locator('[data-edge-map]').hover()
+  await page.keyboard.down('Control')
+  await page.mouse.wheel(0, -100)
+  await page.keyboard.up('Control')
+  await expect(zoom).toHaveValue('150')
+
+  // The wheel on the top panel crops the top: 2 px a notch.
+  const top = view.getByRole('group', { name: 'Top edge', exact: true })
+  await top.hover()
+  await page.mouse.wheel(0, 100)
+  await expect(top.locator('[data-edge-label]')).toHaveText('Top 2')
+  await expect(view.locator('[data-edge-label="bottom"]')).toHaveText('Bottom 0')
+  // Its box on the map stands out while the pointer is on it; the label's × puts the side back to 0.
+  await expect(view.locator('[data-seen="top"]')).toHaveAttribute('data-hover', 'true')
+  await expect(view.getByRole('button', { name: 'Reset the bottom crop to 0' })).toHaveCount(0)
+  await top.getByRole('button', { name: 'Reset the top crop to 0' }).click()
+  await expect(top.locator('[data-edge-label]')).toHaveText('Top 0')
+  await expect(top.getByRole('button', { name: 'Reset the top crop to 0' })).toHaveCount(0)
+  // − and + on a chip nudge its side 2 px; − is off at 0.
+  const right = view.getByRole('group', { name: 'Right edge', exact: true })
+  await expect(right.getByRole('button', { name: 'Crop 2 px less from the right' })).toBeDisabled()
+  await right.getByRole('button', { name: 'Crop 2 px more from the right' }).click()
+  await expect(right.locator('[data-edge-label]')).toHaveText('Right 2')
+  await right.getByRole('button', { name: 'Crop 2 px less from the right' }).click()
+  await expect(right.locator('[data-edge-label]')).toHaveText('Right 0')
+
+  // E (with the view focused) goes back to the whole frame.
+  await view.focus()
+  await page.keyboard.press('e')
+  await expect(view).toHaveCount(0)
+  await expect(edges).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: 'Expand', exact: true })).toBeVisible()
+  // Expanded beforehand, it stays expanded when the edges go.
+  await page.getByRole('button', { name: 'Expand', exact: true }).click()
+  await edges.click()
+  await edges.click()
+  await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Frame 0', exact: true })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('a dragged crop line saves once, when it is let go, however slow the drag', async ({ page }) => {
+  const { errors } = await fixture(page)
+  const saves: string[] = []
+  page.on('request', (r) => r.method() !== 'GET' && r.url().includes('/api/jobs/job-0') && saves.push(r.url()))
+  await page.getByRole('button', { name: 'Edges', exact: true }).click()
+  const top = page.locator('[data-edge="top"]')
+  const box = (await top.boundingBox())!
+  // The frame's edge sits 24 px in from the panel's outer side: with nothing cropped, so does the line.
+  const x = box.x + box.width / 2
+  await page.mouse.move(x, box.y + 24)
+  await page.mouse.down()
+  for (let i = 1; i <= 3; i++) {
+    await page.mouse.move(x, box.y + 24 + i * 4)
+    await page.waitForTimeout(450) // past the editor's save delay
+  }
+  expect(saves).toEqual([])
+  await expect(top.locator('[data-edge-label]')).not.toHaveText('Top 0')
+  await page.mouse.up()
+  await expect.poll(() => saves.length).toBe(1)
+  expect(errors).toEqual([])
+})
+
+test("a crop change saves without moving the page: the edges keep their size while it's saved", async ({ page }) => {
+  const { errors } = await fixture(page)
+  await page.getByRole('button', { name: 'Edges', exact: true }).click()
+  const view = page.locator('[data-edges]')
+  await expect(view).toBeVisible()
+  // The view's height on every frame drawn from the click on.
+  await page.evaluate(() => {
+    const w = window as unknown as { heights: number[] }
+    w.heights = []
+    const tick = () => {
+      const el = document.querySelector('[data-edges]')
+      w.heights.push(el ? Math.round(el.getBoundingClientRect().height) : -1)
+      requestAnimationFrame(tick)
+    }
+    tick()
+  })
+  await page.getByRole('button', { name: 'Crop 2 px more from the left' }).click()
+  await expect(page.getByRole('status', { name: 'Saving the change' })).toBeVisible()
+  await expect(page.getByRole('status', { name: 'Saving the change' })).toHaveCount(0)
+  const heights = await page.evaluate(() => (window as unknown as { heights: number[] }).heights)
+  expect(new Set(heights).size).toBe(1)
+  expect(errors).toEqual([])
+})
+
+test("each edge panel reads its first kept lines' brightness and flags a dirty one", async ({ page }) => {
+  const { errors } = await fixture(page)
+  await page.getByRole('button', { name: 'Edges', exact: true }).click()
+  const top = page.locator('[data-edge-read="top"]')
+  // #204060 is luma 60; the black first row is 0, and off the steady level.
+  await expect(top.locator('[data-v]')).toHaveText(['0', '60', '60', '60', '60'])
+  await expect(top.locator('[data-off]')).toHaveText('0')
+  await expect(page.locator('[data-edge-read="bottom"] [data-v]')).toHaveText(['60', '60', '60', '60', '60'])
+  await expect(page.locator('[data-edge-read="bottom"] [data-off]')).toHaveCount(0)
+  // Cropped off, the black row leaves the readout: it starts at the first kept row.
+  await page.getByRole('button', { name: 'Crop 2 px more from the top' }).click()
+  await expect(top.locator('[data-v]')).toHaveText(['60', '60', '60', '60', '60'])
+  await expect(top.locator('[data-off]')).toHaveCount(0)
+  // Each chip stays inside its panel, the narrow side ones too.
+  for (const side of ['top', 'left', 'right', 'bottom']) {
+    const panel = (await page.locator(`[data-edge="${side}"]`).boundingBox())!
+    const chip = (await page
+      .getByRole('group', { name: `${side[0].toUpperCase()}${side.slice(1)} crop` })
+      .boundingBox())!
+    expect(chip.x).toBeGreaterThanOrEqual(panel.x)
+    expect(chip.x + chip.width).toBeLessThanOrEqual(panel.x + panel.width + 0.5)
+  }
+  expect(errors).toEqual([])
+})
+
 test('bookmarks mark frames on the scrub bar, and [ and ] go between them; a time goes to its frame', async ({
   page,
 }) => {
@@ -245,7 +392,7 @@ test('the preview and the script check show their figures in the code font', asy
   await page.route('**/api/jobs/job-0/video/check', (route) => route.fulfill({ json: { ok: true, info } }))
   await page.reload()
   const mono = /^"?Cascadia Mono/
-  const sizeLine = page.getByText(/^64×36 · \d+%/)
+  const sizeLine = page.getByText(/^64×36 → 64×36 · \d+%/)
   await expect(sizeLine).toHaveCSS('font-family', mono) // the frame's size and zoom
   // The wider code font still fits the preview's toolbar at 1280 px.
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -301,5 +448,147 @@ test('the preview and the script check show their figures in the code font', asy
   await expect(size.locator('.readout')).toHaveText('64×36')
   await expect(size.locator('.readout')).toHaveCSS('font-family', mono)
   await expect(label).not.toHaveCSS('font-family', mono)
+  expect(errors).toEqual([])
+})
+
+test("an edge filter's sides are boxes that write its lines; its row reads out the sides set", async ({ page }) => {
+  const { errors } = await fixture(page, [
+    {
+      category: 'restoration',
+      name: 'FillBorders',
+      script: "clip = core.fb.FillBorders(clip, left=2, top=0, right=2, bottom=0, mode='fillmargins')",
+      enabled: true,
+    },
+  ])
+  const row = page.getByRole('button', { name: /^FillBorders/ })
+  await expect(row).toContainText('L2 R2')
+  await expect(page.getByRole('button', { name: /^Deband/ })).toContainText('Deband') // no sides: its category
+  await expect(row).toHaveAttribute('aria-expanded', 'false')
+  await row.click()
+  await expect(row).toHaveAttribute('aria-expanded', 'true')
+  const top = page.getByRole('listitem').filter({ has: row }).getByLabel('top', { exact: true })
+  await expect(top).toHaveValue('0')
+  await top.fill('1')
+  await top.press('Tab')
+  await expect(page.getByLabel('FillBorders lines')).toHaveValue(/left=2, top=1, right=2, bottom=0/)
+  await expect(row).toContainText('L2 T1 R2')
+  await page
+    .locator('section', { has: page.getByText('Filters', { exact: true }) })
+    .last()
+    .screenshot({
+      path: '../build/queue-browser-results/filter-chain.png',
+    })
+  expect(errors).toEqual([])
+})
+
+test("rektlvls' lines are boxes that write its lists; its row reads out the lines changed", async ({ page }) => {
+  const { errors } = await fixture(page, [
+    {
+      category: 'restoration',
+      name: 'rektlvls',
+      script: 'import rekt\nclip = rekt.rektlvls(clip, rownum=[0, -1], rowval=[0, 0], colnum=[0, -1], colval=[0, 0])',
+      enabled: true,
+    },
+  ])
+  const row = page.getByRole('button', { name: /^rektlvls/ })
+  await expect(row).toContainText('none')
+  await row.click()
+  const item = page.getByRole('listitem').filter({ has: row })
+  const lines = page.getByLabel('rektlvls lines', { exact: true })
+  await item.getByLabel('Line 2 adjust').fill('-4')
+  await item.getByLabel('Line 2 adjust').press('Tab')
+  await expect(lines).toHaveValue(/rownum=\[0, -1\], rowval=\[0, -4\]/)
+  await expect(row).toContainText('B1-4')
+  await item.getByLabel('Line 4 side').selectOption('top')
+  await expect(lines).toHaveValue(/rownum=\[0, -1, 0\], rowval=\[0, -4, 0\], colnum=\[0\], colval=\[0\]/)
+  await item.getByRole('button', { name: 'Remove line 1' }).click()
+  await item.getByRole('button', { name: 'Line', exact: true }).click() // the next line in from the last one's side (left)
+  await expect(lines).toHaveValue(/rownum=\[-1, 0\], rowval=\[-4, 0\], colnum=\[0, 1\], colval=\[0, 0\]/)
+  await page
+    .locator('section', { has: page.getByText('Filters', { exact: true }) })
+    .last()
+    .screenshot({ path: '../build/queue-browser-results/filter-chain-rektlvls.png' })
+  expect(errors).toEqual([])
+})
+
+test("a filter row's move and remove buttons show on the row pointed at, tabbed into or open", async ({ page }) => {
+  const { errors } = await fixture(page)
+  const item = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Deband/ }) })
+  const remove = item.getByRole('button', { name: 'Remove Deband' })
+  const shown = () => remove.evaluate((el) => getComputedStyle(el.parentElement!).opacity)
+  await expect.poll(shown).toBe('0')
+  await item.hover()
+  await expect.poll(shown).toBe('1')
+  await page.mouse.move(0, 0)
+  await expect.poll(shown).toBe('0')
+  await item.getByRole('checkbox').focus() // tabbing in
+  await expect.poll(shown).toBe('1')
+  await item.getByRole('button', { name: /^Deband/ }).click()
+  await page.mouse.move(0, 0)
+  await page.locator('body').click({ position: { x: 0, y: 0 } })
+  await expect.poll(shown).toBe('1') // open
+  await page
+    .locator('section', { has: page.getByText('Filters', { exact: true }) })
+    .last()
+    .screenshot({
+      path: '../build/queue-browser-results/filter-chain-quiet.png',
+    })
+  expect(errors).toEqual([])
+})
+
+const FILL = {
+  category: 'restoration' as const,
+  name: 'FillBorders',
+  script: "clip = core.fb.FillBorders(clip, left=2, top=0, right=2, bottom=0, mode='fillmargins')",
+  enabled: true,
+}
+const order = (page: Page) =>
+  page.locator('li[data-step]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-step')))
+
+test('a step dragged by its grip drops in the gap the line shows; the open step stays open as it moves', async ({
+  page,
+}) => {
+  const { errors } = await fixture(page, [FILL])
+  await expect.poll(() => order(page)).toEqual(['Crop', 'Deband', 'FillBorders', 'Resize'])
+  await page.getByRole('button', { name: /^Deband/ }).click() // open
+  const grip = page.locator('li[data-step="Deband"] [data-grip]')
+  const resize = (await page.locator('li[data-step="Resize"]').boundingBox())!
+  await grip.hover()
+  await page.mouse.down()
+  await page.mouse.move(resize.x + 40, resize.y + 2, { steps: 5 }) // upper half of Resize: the gap above it
+  await expect(page.locator('li[data-step="Resize"]')).toHaveClass(/inset_0_2px/)
+  await page
+    .locator('section', { has: page.getByText('Filters', { exact: true }) })
+    .last()
+    .screenshot({
+      path: '../build/queue-browser-results/filter-chain-drag.png',
+    })
+  await page.mouse.up()
+  await expect.poll(() => order(page)).toEqual(['Crop', 'FillBorders', 'Deband', 'Resize'])
+  await expect(page.getByRole('button', { name: /^Deband/ })).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('button', { name: /^FillBorders/ })).toHaveAttribute('aria-expanded', 'false')
+
+  // Escape mid-drag leaves the chain as it was; the arrows move the open step too.
+  await page.locator('li[data-step="Deband"] [data-grip]').hover()
+  await page.mouse.down()
+  await page.mouse.move(resize.x + 40, 0, { steps: 5 })
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect.poll(() => order(page)).toEqual(['Crop', 'FillBorders', 'Deband', 'Resize'])
+  await page.getByRole('button', { name: 'Move Deband up' }).click()
+  await expect.poll(() => order(page)).toEqual(['Crop', 'Deband', 'FillBorders', 'Resize'])
+  await expect(page.getByRole('button', { name: /^Deband/ })).toHaveAttribute('aria-expanded', 'true')
+  expect(errors).toEqual([])
+})
+
+test('the Crop and Resize steps go to their sections', async ({ page }) => {
+  const { errors } = await fixture(page)
+  await page.locator('li[data-step="Crop"]').getByRole('button', { name: /^Crop/ }).click()
+  await expect(page.locator('[data-filter-section="crop"] input').first()).toBeFocused()
+  await page
+    .locator('li[data-step="Resize"]')
+    .getByRole('button', { name: /^Resize/ })
+    .click()
+  await expect(page.locator('[data-filter-section="resize"] button').first()).toBeFocused()
   expect(errors).toEqual([])
 })

@@ -28,6 +28,8 @@
   // (prefetch) right of it, same frame and zoom; boost applies to both. Two sides of different sizes don't split.
   // `marks` are bookmarked frames (the caller keeps them): ticks on the scrub bar, M marks or unmarks the frame
   // (onmark), [ and ] go to the previous and next mark.
+  // `edges` (the Edges toggle, E) shows the crop stage's four edges at once (EdgeView), each panel on its crop line
+  // at the zoom, never under 100% (EDGES_MIN): a smaller zoom goes to 200% there, and zooming out stops at 100%.
   import { tick, untrack, type Snippet } from 'svelte'
   import { api } from '../lib/api'
   import { frameFilename, parseSeek, timecode } from '../lib/format'
@@ -49,6 +51,7 @@
   import { NativeSelect } from '$lib/components/ui/native-select'
   import { Toggle } from '$lib/components/ui/toggle'
   import Tip from './Tip.svelte'
+  import EdgeView from './EdgeView.svelte'
 
   let {
     jobId,
@@ -65,6 +68,7 @@
     boost = $bindable(false),
     scroll = $bindable({ left: 0, top: 0 }),
     notice = null,
+    saving = false,
     sar = 1,
     oncrop,
     tools,
@@ -73,6 +77,7 @@
     splitAt = $bindable(0.5),
     marks = null,
     onmark,
+    edges = $bindable(false),
   }: {
     jobId: string
     source?: string // the source's path, for a saved frame's name
@@ -88,6 +93,7 @@
     boost?: boolean
     scroll?: { left: number; top: number }
     notice?: { text: string; tone: 'muted' | 'bad' } | null
+    saving?: boolean // a change is being saved: the spinner shows (over the frame, so nothing moves)
     sar?: number // the frame's pixel aspect ratio (width / height of one pixel)
     oncrop?: (crop: Crop) => void // set: the wheel and the crop lines edit the crop (crop stage only)
     tools?: Snippet // more toolbar controls, after Matte
@@ -96,6 +102,7 @@
     splitAt?: number // the line, 0..1 of the frame's width
     marks?: readonly number[] | null // bookmarked frames, in this clip's numbers; null: no bookmarks here
     onmark?: (n: number) => void // mark or unmark frame n (M)
+    edges?: boolean // the crop stage shows its four edges at once (EdgeView), at the zoom
   } = $props()
 
   const ZOOMS = [25, 50, 75, 100, 150, 200, 300, 400, 600, 800]
@@ -296,6 +303,7 @@
     else if (e.key === '-') zoomBy(-1)
     else if ((e.key === 's' || e.key === 'S') && !e.ctrlKey && !e.metaKey && !e.altKey) saveFrame()
     else if (marks && onmark && (e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey) onmark(frame)
+    else if (lined && (e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey) toggleEdges()
     else if (marks && e.key === '[') toMark(prevMark(marks, frame))
     else if (marks && e.key === ']') toMark(nextMark(marks, frame))
     else return
@@ -308,11 +316,12 @@
   const marked = $derived(!!marks?.includes(frame))
 
   // Back to the scroll position the view was left at (zoom and boost come back through their props).
-  let restored = false
+  // Again each time the viewport comes back (the Edges view takes its place).
+  let restored: HTMLDivElement | null = null
   $effect(() => {
     const v = viewport
-    if (v && !restored) {
-      restored = true
+    if (v && v !== restored) {
+      restored = v
       untrack(() => {
         v.scrollLeft = scroll.left
         v.scrollTop = scroll.top
@@ -399,6 +408,9 @@
     if (dir > 0) {
       const next = ZOOMS.find((z) => z > cur + 0.5)
       if (next) setZoom(next, cx, cy)
+    } else if (edging) {
+      const next = ZOOMS.findLast((z) => z < cur - 0.5 && z >= EDGES_MIN)
+      if (next) setZoom(next)
     } else if (zoom) {
       const next = ZOOMS.findLast((z) => z < cur - 0.5)
       setZoom(next && next > fitScale * 100 + 0.5 ? next : 0, cx, cy)
@@ -469,6 +481,16 @@
   const OPPOSITE = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' } as const
   const lined = $derived(!!crop && stage === 'crop' && cropView) // the lines go on the shown frame
   const cropping = $derived(!!oncrop && lined)
+  const edging = $derived(edges && lined && !!crop)
+
+  // Under 100% each panel holds most of the frame, so the edges view goes to a close look (200%) from there.
+  const EDGES_MIN = 100
+  $effect(() => {
+    if (edging && zoom < EDGES_MIN) zoom = 200
+  })
+  function toggleEdges() {
+    edges = !edges
+  }
   let armed = $state<keyof Crop | null>(null) // the side the wheel moves: the line nearest the pointer
   let onLine = $state(false) // the pointer is on that line, so a press drags it
   let cropDrag = $state<{ side: keyof Crop; id: number } | null>(null)
@@ -499,12 +521,28 @@
     return { side, near: Math.abs(d[side]) <= HIT }
   }
 
-  // Even, and never past the opposite side (MIN_OUT left between them).
-  function setSide(side: keyof Crop, v: number) {
-    const c = crop!
+  // A line being dragged moves a draft: the lines follow it, and the crop is saved (and the frame rendered again)
+  // once, when it's let go (commitDraft).
+  let draft = $state<Crop | null>(null)
+  const shownCrop = $derived(draft ?? crop)
+
+  // Even, and never past the opposite side (MIN_OUT left between them). live: into the draft, not saved yet.
+  function setSide(side: keyof Crop, v: number, live = false) {
+    const c = draft ?? crop!
     const max = Math.floor(((side === 'left' || side === 'right' ? W : H) - c[OPPOSITE[side]] - MIN_OUT) / 2) * 2
     v = Math.max(0, Math.min(max, Math.round(v / 2) * 2))
-    if (v !== c[side]) oncrop!({ ...c, [side]: v })
+    if (live) {
+      if (v !== c[side]) draft = { ...c, [side]: v }
+      return
+    }
+    draft = null
+    if (v !== crop![side] || c !== crop) oncrop!({ ...c, [side]: v })
+  }
+
+  function commitDraft() {
+    const d = draft
+    draft = null
+    if (d && crop && (Object.keys(d) as (keyof Crop)[]).some((k) => d[k] !== crop[k])) oncrop!(d)
   }
 
   // The top and bottom lines follow the wheel (down moves them down); down crops the left and right in.
@@ -526,7 +564,7 @@
     if (cropDrag) {
       const { x, y } = framePoint(e)
       const s = cropDrag.side
-      setSide(s, s === 'left' ? x : s === 'right' ? W - x : s === 'top' ? y : H - y)
+      setSide(s, s === 'left' ? x : s === 'right' ? W - x : s === 'top' ? y : H - y, true)
     } else if (!panning) {
       const n = nearestLine(e)
       armed = n.side
@@ -584,6 +622,7 @@
   function onpointerup(e: PointerEvent) {
     if (cropDrag && e.pointerId === cropDrag.id) {
       cropDrag = null
+      commitDraft()
       viewport?.releasePointerCapture(e.pointerId)
     }
     if (e.pointerId === drag.id) {
@@ -717,8 +756,8 @@
     e.stopPropagation()
     splitAt = Math.max(0, Math.min(1, splitAt + d * (e.shiftKey ? 0.1 : 0.01)))
   }
-  const outW = $derived(crop ? W - crop.left - crop.right : W)
-  const outH = $derived(crop ? H - crop.top - crop.bottom : H)
+  const outW = $derived(shownCrop ? W - shownCrop.left - shownCrop.right : W)
+  const outH = $derived(shownCrop ? H - shownCrop.top - shownCrop.bottom : H)
   // The crop stage's frame came back without its margins: a filter after the crop changes the frame.
   const unlined = $derived(!!src && !loading && stage === 'crop' && !cropView)
 </script>
@@ -730,8 +769,8 @@
         <Button variant="ghost" size="icon" onclick={() => zoomBy(-1)} aria-label="Zoom out"><ZoomOutIcon /></Button>
       </Tip>
       <NativeSelect value={zoom} aria-label="Zoom" onchange={(e) => setZoom(+e.currentTarget.value)}>
-        <option value={0}>Fit ({Math.round(fitScale * 100)}%)</option>
-        {#each ZOOMS as z (z)}<option value={z}>{z}%</option>{/each}
+        <option value={0} disabled={edging}>Fit ({Math.round(fitScale * 100)}%)</option>
+        {#each ZOOMS as z (z)}<option value={z} disabled={edging && z < EDGES_MIN}>{z}%</option>{/each}
       </NativeSelect>
       <Tip text="Zoom in (+)">
         <Button variant="ghost" size="icon" onclick={() => zoomBy(1)} aria-label="Zoom in"><ZoomInIcon /></Button>
@@ -751,6 +790,17 @@
         <span class="inline-block size-3.5 border" style="background:{MATTES[matte]}"></span>Matte
       </Button>
     </Tip>
+    {#if lined}
+      <Tip text="Show the four crop edges at once, each panel on its line at the zoom (E)">
+        <Toggle
+          pressed={edges}
+          onPressedChange={toggleEdges}
+          class="data-[state=on]:bg-primary/15 data-[state=on]:text-foreground"
+        >
+          Edges
+        </Toggle>
+      </Tip>
+    {/if}
     {#if anamorphic}
       <Tip
         text="Anamorphic frame ({+sar.toFixed(
@@ -781,126 +831,151 @@
   </div>
 
   <div class="relative min-h-0 flex-1">
-    <!-- A focusable viewport: arrow keys step frames, the wheel zooms, a drag pans. -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-    <div
-      bind:this={viewport}
-      class="absolute inset-0 overflow-auto border border-border outline-none focus:border-primary/60 {cursor}"
-      style="background:{MATTES[matte]}"
-      tabindex="0"
-      role="application"
-      aria-label="Frame {frame}: arrow keys step, Ctrl+wheel zooms, {cropping
-        ? 'the wheel crops the nearest side, a drag on a crop line moves it, Shift+wheel scrolls'
-        : 'drag pans'}"
-      onkeydown={onkey}
-      {onwheel}
-      {ondblclick}
-      {onpointerdown}
-      {onpointermove}
-      {onpointerup}
-      onpointercancel={onpointerup}
-      {onpointerleave}
-      {onscroll}
-    >
-      <!-- At least the viewport's size (100%, not its rounded client size: a fraction of a pixel over
+    {#if edging && shown && crop}
+      <EdgeView
+        src={shown}
+        raw={src!}
+        {frame}
+        {W}
+        {H}
+        {ax}
+        {scale}
+        {dpr}
+        crop={shownCrop!}
+        background={MATTES[matte]}
+        editable={cropping}
+        {setSide}
+        oncommit={commitDraft}
+        onzoom={(d) => zoomBy(d)}
+        {onkey}
+      />
+    {:else}
+      <!-- A focusable viewport: arrow keys step frames, the wheel zooms, a drag pans. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+      <div
+        bind:this={viewport}
+        class="absolute inset-0 overflow-auto border border-border outline-none focus:border-primary/60 {cursor}"
+        style="background:{MATTES[matte]}"
+        tabindex="0"
+        role="application"
+        aria-label="Frame {frame}: arrow keys step, Ctrl+wheel zooms, {cropping
+          ? 'the wheel crops the nearest side, a drag on a crop line moves it, Shift+wheel scrolls'
+          : 'drag pans'}"
+        onkeydown={onkey}
+        {onwheel}
+        {ondblclick}
+        {onpointerdown}
+        {onpointermove}
+        {onpointerup}
+        onpointercancel={onpointerup}
+        {onpointerleave}
+        {onscroll}
+      >
+        <!-- At least the viewport's size (100%, not its rounded client size: a fraction of a pixel over
            would bring a scrollbar, which shrinks the fit, which drops the scrollbar, round and round);
            bigger when the frame plus its margin is. The frame sits on a whole device pixel, its size in
            whole device pixels, so its pixels and the lines line up. -->
-      <div class="relative min-h-full min-w-full" style="width:{dispW + 2 * PAD}px;height:{dispH + 2 * PAD}px">
-        <div
-          bind:this={frameEl}
-          class="absolute"
-          style="left:{frameX}px;top:{frameY}px;width:{dispW}px;height:{dispH}px"
-        >
-          {#if shown}
-            <img
-              src={shown}
-              alt="Frame {frame}"
-              draggable="false"
-              class="block h-full w-full select-none"
-              style="image-rendering: {scale >= 1 ? 'pixelated' : 'auto'}"
-            />
-            {#if otherShown}
+        <div class="relative min-h-full min-w-full" style="width:{dispW + 2 * PAD}px;height:{dispH + 2 * PAD}px">
+          <div
+            bind:this={frameEl}
+            class="absolute"
+            style="left:{frameX}px;top:{frameY}px;width:{dispW}px;height:{dispH}px"
+          >
+            {#if shown}
               <img
-                src={otherShown}
-                alt="The other side of frame {frame}"
+                src={shown}
+                alt="Frame {frame}"
                 draggable="false"
-                class="pointer-events-none absolute inset-0 block h-full w-full select-none"
-                style="clip-path: inset(0 0 0 {splitAt * 100}%); image-rendering: {scale >= 1 ? 'pixelated' : 'auto'}"
+                class="block h-full w-full select-none"
+                style="image-rendering: {scale >= 1 ? 'pixelated' : 'auto'}"
               />
-              <!-- The line: dragged, or ←/→ (Shift 10%) once focused. -->
-              <div
-                role="slider"
-                tabindex="0"
-                aria-label="Split line"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(splitAt * 100)}
-                aria-valuetext="{Math.round(splitAt * 100)}% from the left"
-                class="group absolute inset-y-0 z-10 w-4 -translate-x-1/2 cursor-ew-resize touch-none outline-none"
-                style="left:{splitAt * 100}%"
-                onpointerdown={splitDown}
-                onpointermove={splitMove}
-                onpointerup={splitUp}
-                onpointercancel={splitUp}
-                ondblclick={(e) => e.stopPropagation()}
-                onkeydown={splitKey}
-              >
+              {#if otherShown}
+                <img
+                  src={otherShown}
+                  alt="The other side of frame {frame}"
+                  draggable="false"
+                  class="pointer-events-none absolute inset-0 block h-full w-full select-none"
+                  style="clip-path: inset(0 0 0 {splitAt * 100}%); image-rendering: {scale >= 1 ? 'pixelated' : 'auto'}"
+                />
+                <!-- The line: dragged, or ←/→ (Shift 10%) once focused. -->
                 <div
-                  class="mx-auto h-full w-0.5 shadow-[0_0_0_1px_rgb(0_0_0/0.6)] group-focus-visible:bg-primary {splitting
-                    ? 'bg-primary'
-                    : 'bg-white'}"
-                ></div>
-              </div>
-            {/if}
-            {#if lined && crop}
-              {@const band = (side: keyof Crop) => (armed === side ? 'bg-destructive/55' : 'bg-destructive/35')}
-              {@const line = (side: keyof Crop) => (armed === side ? 'var(--primary)' : 'var(--destructive)')}
-              {@const t = snap(crop.top)}
-              {@const b = snap(crop.bottom)}
-              {@const px = 1 / dpr}
-              <div class="pointer-events-none absolute inset-0">
-                <!-- The cropped-off margins, tinted. -->
-                <div class="absolute inset-x-0 top-0 {band('top')}" style="height:{t}px"></div>
-                <div class="absolute inset-x-0 bottom-0 {band('bottom')}" style="height:{b}px"></div>
-                <div
-                  class="absolute left-0 {band('left')}"
-                  style="top:{t}px;bottom:{b}px;width:{snapX(crop.left)}px"
-                ></div>
-                <div
-                  class="absolute right-0 {band('right')}"
-                  style="top:{t}px;bottom:{b}px;width:{snapX(crop.right)}px"
-                ></div>
-                <!-- The lines: one screen pixel just outside the kept picture, so none of its pixels is covered. -->
-                <div
-                  class="absolute box-border"
-                  style="left:{snapX(crop.left) - px}px;top:{t - px}px;right:{snapX(crop.right) - px}px;bottom:{b -
-                    px}px;border:{px}px solid;border-color:{line('top')} {line('right')} {line('bottom')} {line(
-                    'left',
-                  )}"
-                ></div>
-                <!-- The side the wheel moves is marked on the matte too, just outside the frame. -->
-                {#if cropping && armed}
+                  role="slider"
+                  tabindex="0"
+                  aria-label="Split line"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(splitAt * 100)}
+                  aria-valuetext="{Math.round(splitAt * 100)}% from the left"
+                  class="group absolute inset-y-0 z-10 w-4 -translate-x-1/2 cursor-ew-resize touch-none outline-none"
+                  style="left:{splitAt * 100}%"
+                  onpointerdown={splitDown}
+                  onpointermove={splitMove}
+                  onpointerup={splitUp}
+                  onpointercancel={splitUp}
+                  ondblclick={(e) => e.stopPropagation()}
+                  onkeydown={splitKey}
+                >
                   <div
-                    class="absolute bg-primary {armed === 'top' || armed === 'bottom'
-                      ? 'inset-x-0 h-1'
-                      : 'inset-y-0 w-1'}"
-                    style="{armed}:-8px"
-                    data-armed={armed}
+                    class="mx-auto h-full w-0.5 shadow-[0_0_0_1px_rgb(0_0_0/0.6)] group-focus-visible:bg-primary {splitting
+                      ? 'bg-primary'
+                      : 'bg-white'}"
                   ></div>
-                {/if}
-              </div>
+                </div>
+              {/if}
+              {#if lined && shownCrop}
+                {@const band = (side: keyof Crop) => (armed === side ? 'bg-destructive/55' : 'bg-destructive/35')}
+                {@const line = (side: keyof Crop) => (armed === side ? 'var(--primary)' : 'var(--destructive)')}
+                {@const t = snap(shownCrop.top)}
+                {@const b = snap(shownCrop.bottom)}
+                {@const px = 1 / dpr}
+                <div class="pointer-events-none absolute inset-0">
+                  <!-- The cropped-off margins, tinted. -->
+                  <div class="absolute inset-x-0 top-0 {band('top')}" style="height:{t}px"></div>
+                  <div class="absolute inset-x-0 bottom-0 {band('bottom')}" style="height:{b}px"></div>
+                  <div
+                    class="absolute left-0 {band('left')}"
+                    style="top:{t}px;bottom:{b}px;width:{snapX(shownCrop.left)}px"
+                  ></div>
+                  <div
+                    class="absolute right-0 {band('right')}"
+                    style="top:{t}px;bottom:{b}px;width:{snapX(shownCrop.right)}px"
+                  ></div>
+                  <!-- The lines: one screen pixel just outside the kept picture, so none of its pixels is covered. -->
+                  <div
+                    class="absolute box-border"
+                    style="left:{snapX(shownCrop.left) - px}px;top:{t - px}px;right:{snapX(shownCrop.right) -
+                      px}px;bottom:{b - px}px;border:{px}px solid;border-color:{line('top')} {line('right')} {line(
+                      'bottom',
+                    )} {line('left')}"
+                  ></div>
+                  <!-- The side the wheel moves is marked on the matte too, just outside the frame. -->
+                  {#if cropping && armed}
+                    <div
+                      class="absolute bg-primary {armed === 'top' || armed === 'bottom'
+                        ? 'inset-x-0 h-1'
+                        : 'inset-y-0 w-1'}"
+                      style="{armed}:-8px"
+                      data-armed={armed}
+                    ></div>
+                  {/if}
+                </div>
+              {/if}
             {/if}
-          {/if}
+          </div>
         </div>
       </div>
-    </div>
+    {/if}
 
-    {#if src && slow}
+    <!-- Over the frame, never beside it: a save or a load doesn't move the page. In the edges view it sits
+         bottom right, clear of the panels' chips. -->
+    {#if src && (slow || saving)}
       <div
-        class="pointer-events-none absolute top-3 right-3 rounded-full bg-black/60 p-1.5 text-white"
+        class="pointer-events-none absolute {edging
+          ? 'right-3 bottom-3'
+          : 'top-3 right-3'} rounded-full bg-black/60 p-1.5 text-white"
         role="status"
-        aria-label="Loading the frame"
+        aria-label={saving ? 'Saving the change' : 'Loading the frame'}
+        data-busy
       >
         <LoaderCircleIcon class="size-4 animate-spin" />
       </div>
@@ -941,7 +1016,7 @@
       </div>
     {/if}
 
-    {#if pannable && (panning || showMap) && shown}
+    {#if pannable && !edging && (panning || showMap) && shown}
       <div
         class="pointer-events-none absolute right-3 bottom-3 w-48 overflow-hidden rounded-md border bg-black/80 shadow-lg"
       >

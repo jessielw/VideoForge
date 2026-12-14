@@ -48,7 +48,7 @@ VideoForge starts with access limited to this PC. To share it on a trusted netwo
 
 VideoForge has no login. Anyone who can reach its port can control it and browse files available to it. Keep it on a trusted network and avoid forwarding its port through your router. To return to access from this PC only, choose **Disable network access…** and restart VideoForge.
 
-The tray remembers your choice in the VideoForge data folder. If you already set `VIDEOFORGE_HOST` or launch with `--host`, that setting controls the listening address. The network-enabled tray accepts the PC's hostname automatically. For other names such as a custom DNS alias, use `VIDEOFORGE_ALLOW_HOST` or `--allow-host`.
+The tray remembers your choice as an empty file named `tray-lan-enabled` in the VideoForge data folder (`%APPDATA%\VideoForge` unless you moved it with `--data-dir`). Creating or deleting that file while VideoForge is closed does the same as the menu. If you already set `VIDEOFORGE_HOST` or launch with `--host`, that setting controls the listening address. The network-enabled tray accepts the PC's hostname automatically. For other names such as a custom DNS alias, use `VIDEOFORGE_ALLOW_HOST` or `--allow-host`.
 
 ## Update
 

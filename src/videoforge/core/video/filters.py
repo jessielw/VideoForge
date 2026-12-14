@@ -335,6 +335,26 @@ PRESETS: list[FilterPreset] = [
         {"1 px": "1", "2 px": "2", "Empty": "0"},
         "Replace broken edge rows and columns",
     ),
+    FilterPreset(
+        C.RESTORATION,
+        "rektlvls",
+        "",
+        "import rekt\n"
+        "clip = rekt.rektlvls(clip, rownum=[0, -1], rowval=[0, 0], colnum=[0, -1], colval=[0, 0])\n"
+        "# rownum: rows from the top (0, 1, ...) or the bottom (-1, -2, ...); colnum: columns from the left or right\n"
+        "# rowval / colval: one per line, -100 (darker) to 100 (brighter); 0 leaves the line alone",
+        "Brighten or darken single edge rows and columns that are too dark or bright (after the crop)",
+        fill_in=True,
+    ),
+    FilterPreset(
+        C.RESTORATION,
+        "Gamma fix (0.88)",
+        "",
+        "import awsmfunc\nclip = awsmfunc.fixlvls(clip, gamma=0.88)"
+        "  # luma only, in 32-bit float; undoes the gamma bug (2.2 / 2.5) some Apple software leaves",
+        "Darken a source that's brighter than another release of it because of the 0.88 gamma bug. Lossy: use it "
+        "only on a source that has the bug",
+    ),
     *_variants(
         C.RESTORATION,
         "Deblock",
