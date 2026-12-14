@@ -110,6 +110,10 @@ _PROGRESS_INTERVAL = 0.25  # seconds between progress events per job
 _ETA_AFTER = (0.01, 5.0)  # a job's time left is guessed once this run moved overall this far, for this long
 logger = logging.getLogger(__name__)
 LANE_SETTING = "index_lane"  # the store's record of the lane: job ids in order, the one being indexed first
+SCHEDULE_SETTING = "scheduled_start"  # the store's record of Start at: epoch seconds, or None
+# A scheduled start found this late (the computer slept through it) is dropped, not run: a queue starting
+# out of the blue hours later is worse than one that didn't start. One found past at launch is always dropped.
+SCHEDULE_GRACE = 600.0
 MAX_GROUP_NAME = 80
 
 
@@ -347,6 +351,11 @@ class JobQueue:
         self._stop_after_current = False
         self._closing = False  # shutdown() began: a job starting now is cancelled at once
         self._paused = False  # pause(): the running job's and the index lane's tools are suspended
+        self._scheduled: float | None = None  # schedule_start(): when the queue starts, epoch seconds
+        self._missed_start: float | None = None  # a scheduled start that was dropped, until the user's seen it
+        self._scheduler: threading.Thread | None = None
+        self._schedule_wake = threading.Event()
+        self.schedule_tick = 15.0  # seconds between the scheduler's looks at the clock (it may sleep, or change)
         self._indexer: threading.Thread | None = None
         self._index_active = False  # the lane's thread is working; cleared (under the lock) when it decides to stop
         self._index_order: list[str] = []  # the lane's jobs, in the order they're indexed
@@ -388,6 +397,8 @@ class JobQueue:
                 "waiting": dict(self._waiting),
                 "current": next(iter(self._runs), None),
                 "stop_after_current": self._stop_after_current,
+                "scheduled_start": self._scheduled,  # epoch seconds, or None
+                "missed_start": self._missed_start,  # a scheduled start that was dropped (dismiss_missed_start)
                 "paused": self._paused,
                 "priority": next((t.priority for t in self._tokens()), None),  # the Queue's choice, while running
                 "queued": sum(e.queued for e in self.entries()),
@@ -480,6 +491,15 @@ class JobQueue:
                     i for i in self._index_order if i not in lane
                 ]
                 self._save_lane()
+        if (at := self.store.get_global(SCHEDULE_SETTING)) is not None:
+            if at > time.time():
+                logger.info("Queue scheduled to start at %s", _clock(at))
+                self._arm_schedule(at)
+            else:  # the app wasn't running then: dropped, and the user is told
+                logger.warning("Scheduled start at %s passed while VideoForge was closed: not started", _clock(at))
+                with self._lock:
+                    self._missed_start = at
+                    self.store.set_global(SCHEDULE_SETTING, None)
 
     def add(
         self,
@@ -1277,11 +1297,95 @@ class JobQueue:
                 [o.id for o in offers if o.id not in wanted] or "nothing",
             )
 
+    # --- scheduled start ----------------------------------------------------------
+
+    def schedule_start(self, at: float | None) -> None:
+        """Start the queue at `at` (epoch seconds), with whatever is queued then; None takes the schedule
+        back. Kept in the store: one that passes while the app is closed is dropped on the next launch
+        (missed_start). ValueError for a time already past, or with the queue running."""
+        with self._lock:
+            if self._closing:
+                return
+            if at is not None:
+                if at <= time.time():
+                    raise ValueError("That time has already passed")
+                if self._active:
+                    raise ValueError("The queue is already running")
+            self._missed_start = None
+            if at is None:
+                self._clear_schedule()
+            else:
+                self._arm_schedule(at)
+        if at is None:
+            logger.info("Scheduled start taken back")
+        else:
+            logger.info("Queue scheduled to start at %s", _clock(at))
+        self._queue_changed()
+
+    def dismiss_missed_start(self) -> None:
+        with self._lock:
+            self._missed_start = None
+        self._queue_changed()
+
+    def _arm_schedule(self, at: float) -> None:
+        with self._lock:
+            self._scheduled = at
+            self.store.set_global(SCHEDULE_SETTING, at)
+            self._schedule_wake.set()
+            if self._scheduler is None:
+                self._scheduler = threading.Thread(target=self._schedule_loop, name="queue-schedule", daemon=True)
+                self._scheduler.start()
+
+    def _clear_schedule(self) -> None:
+        """Under the lock: no scheduled start (the store's either)."""
+        if self._scheduled is not None:
+            self._scheduled = None
+            self.store.set_global(SCHEDULE_SETTING, None)
+            self._schedule_wake.set()
+
+    def _schedule_loop(self) -> None:
+        """Looks at the wall clock every schedule_tick seconds, not one long sleep: a computer that sleeps, or
+        whose clock changes, is still on time (or found late, then SCHEDULE_GRACE decides)."""
+        while True:
+            with self._lock:
+                at = self._scheduled
+                if at is None or self._closing:
+                    self._scheduler = None
+                    return
+                self._schedule_wake.clear()
+            late = time.time() - at
+            if late < 0:
+                self._schedule_wake.wait(min(-late, self.schedule_tick))
+            else:
+                self._fire_schedule(at, late)
+
+    def _fire_schedule(self, at: float, late: float) -> None:
+        with self._lock:
+            if self._scheduled != at or self._closing:
+                return
+            self._clear_schedule()
+            if late > SCHEDULE_GRACE:
+                self._missed_start = at
+            queued = sum(e.queued for e in self.entries())
+            running = self._active
+        if late > SCHEDULE_GRACE:
+            logger.warning("Scheduled start at %s found %d min late (asleep?): not started", _clock(at), late // 60)
+        elif running:
+            logger.info("Scheduled start at %s: the queue was already running", _clock(at))
+        elif not queued:
+            logger.info("Scheduled start at %s: nothing queued", _clock(at))
+        else:
+            logger.info("Scheduled start at %s: starting %d queued job(s)", _clock(at), queued)
+            self.start()
+            return
+        self._queue_changed()
+
     def start(self) -> None:
         self.resume()
         with self._lock:
             if self._closing:
                 return
+            self._clear_schedule()  # started by hand (or by the schedule, which already cleared it)
             self._stop_after_current = False
             if not self._active:
                 self._active = True
@@ -1377,6 +1481,7 @@ class JobQueue:
             for token in self._tokens():
                 token.cancel()
             self._admission.notify_all()
+            self._schedule_wake.set()  # the scheduler ends; the store keeps the time for the next launch
         self.stop_indexing()
         self.wait(max(0, deadline - time.monotonic()))
         if self._indexer is not None:
@@ -2312,6 +2417,11 @@ def _copy(obj):
     from copy import deepcopy
 
     return deepcopy(obj)
+
+
+def _clock(at: float) -> str:
+    """A scheduled time for the log, in the server's local time."""
+    return datetime.fromtimestamp(at).strftime("%Y-%m-%d %H:%M")
 
 
 def _now() -> float:

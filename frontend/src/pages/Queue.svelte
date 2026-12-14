@@ -31,6 +31,7 @@
   import ArrowDownIcon from '@lucide/svelte/icons/arrow-down'
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up'
   import CheckIcon from '@lucide/svelte/icons/check'
+  import AlarmClockIcon from '@lucide/svelte/icons/alarm-clock'
   import CircleXIcon from '@lucide/svelte/icons/circle-x'
   import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle'
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert'
@@ -64,6 +65,7 @@
   import * as Card from '$lib/components/ui/card'
   import * as Dialog from '$lib/components/ui/dialog'
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu'
+  import * as Popover from '$lib/components/ui/popover'
   import { NativeSelect } from '$lib/components/ui/native-select'
   import * as ToggleGroup from '$lib/components/ui/toggle-group'
   import IssueCounts from '../components/IssueCounts.svelte'
@@ -425,6 +427,43 @@
     } finally {
       starting = false
     }
+  }
+
+  // Start at: a time of day, the next one to come (today, or tomorrow once it's past).
+  let scheduleOpen = $state(false)
+  let scheduleTime = $state('')
+  const pad = (n: number) => String(n).padStart(2, '0')
+  function nextAt(hhmm: string): Date | null {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm)
+    if (!m) return null
+    const at = new Date()
+    at.setHours(Number(m[1]), Number(m[2]), 0, 0)
+    if (at.getTime() <= Date.now()) at.setDate(at.getDate() + 1)
+    return at
+  }
+  const scheduleAt = $derived(nextAt(scheduleTime))
+  const scheduled = $derived(app.queue.scheduled_start ? new Date(app.queue.scheduled_start * 1000) : null)
+  function dayWord(d: Date): string {
+    const today = new Date()
+    if (d.toDateString() === today.toDateString()) return 'today'
+    today.setDate(today.getDate() + 1)
+    return d.toDateString() === today.toDateString() ? 'tomorrow' : d.toLocaleDateString([], { weekday: 'long' })
+  }
+  const clock = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  function openSchedule(open: boolean) {
+    scheduleOpen = open
+    if (open) {
+      const d = scheduled ?? new Date(Date.now() + 60 * 60 * 1000)
+      scheduleTime = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+    }
+  }
+  async function setSchedule(at: Date | null) {
+    await act(async () => {
+      await saves.flush()
+      await api.schedule(at ? at.getTime() / 1000 : null)
+      scheduleOpen = false
+      if (at) toast.success(`Queue starts ${dayWord(at)} at ${clock(at)}`)
+    })
   }
 
   // A job in a group moves within it (drag its grip to take it out); a whole group selected moves as one.
@@ -1145,6 +1184,54 @@
               <PlayIcon />Run selected ({selected.length})
             </Button>
           </Tip>
+          {#if !app.queue.running}
+            <!-- After Run selected, so it showing up or going (the queue starts) moves nothing else -->
+            <Popover.Root open={scheduleOpen} onOpenChange={openSchedule}>
+              <Tip
+                text={scheduled
+                  ? `The queue starts ${dayWord(scheduled)} at ${clock(scheduled)}, with the jobs queued then. Click to change or cancel.`
+                  : 'Start the queue later, at a set time'}
+              >
+                <Popover.Trigger>
+                  {#snippet child({ props })}
+                    <Button
+                      {...props}
+                      variant={scheduled ? 'secondary' : 'ghost'}
+                      size={scheduled ? 'default' : 'icon'}
+                      aria-label={scheduled ? `Starts at ${clock(scheduled)}` : 'Start at…'}
+                      ><AlarmClockIcon />{#if scheduled}{clock(scheduled)}{/if}</Button
+                    >
+                  {/snippet}
+                </Popover.Trigger>
+              </Tip>
+              <Popover.Content align="start" class="w-64 space-y-2">
+                <form
+                  class="space-y-2"
+                  onsubmit={(e) => {
+                    e.preventDefault()
+                    if (scheduleAt) void setSchedule(scheduleAt)
+                  }}
+                >
+                  <label class="block text-sm font-medium" for="schedule-time">Start the queue at</label>
+                  <Input id="schedule-time" type="time" bind:value={scheduleTime} required />
+                  <p class="text-xs text-muted-foreground">
+                    {#if scheduleAt}
+                      {dayWord(scheduleAt)[0].toUpperCase() + dayWord(scheduleAt).slice(1)}, with the jobs queued then.
+                    {/if}
+                    If VideoForge isn't running at that time, the start is skipped.
+                  </p>
+                  <div class="flex justify-end gap-1">
+                    {#if scheduled}
+                      <Button type="button" variant="outline" size="sm" onclick={() => setSchedule(null)}
+                        >Cancel schedule</Button
+                      >
+                    {/if}
+                    <Button type="submit" size="sm" disabled={!scheduleAt}>{scheduled ? 'Change' : 'Schedule'}</Button>
+                  </div>
+                </form>
+              </Popover.Content>
+            </Popover.Root>
+          {/if}
         </div>
         {#if app.queue.running || working || app.queue.paused || indexing}
           <div class="flex flex-wrap items-center gap-1">

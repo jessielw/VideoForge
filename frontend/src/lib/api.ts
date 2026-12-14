@@ -372,6 +372,9 @@ export const api = {
   enqueue: (ids: string[], reuse?: Record<string, string[]>) =>
     post<QueueState & { enqueued: string[] }>('/api/queue/enqueue', { ids, ...(reuse ? { reuse } : {}) }),
   dequeue: (ids: string[]) => post<QueueState>('/api/queue/dequeue', { ids }),
+  // Start at: epoch seconds, or null to take it back
+  schedule: (at: number | null) => post<QueueState>('/api/queue/schedule', { at }),
+  dismissMissedStart: () => post<QueueState>('/api/queue/schedule/dismiss-missed'),
   stop: () => post<QueueState>('/api/queue/stop'),
   cancel: () => post<QueueState>('/api/queue/cancel'),
   cancelJob: (id: string) => post<QueueState>(`/api/queue/cancel/${encodeURIComponent(id)}`),

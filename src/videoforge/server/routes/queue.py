@@ -72,6 +72,29 @@ def start(request: Request, body: dict[str, Any] | None = Body(None)) -> dict[st
     return q.queue_state()
 
 
+@router.post("/schedule")
+def schedule(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+    """Start the queue at `at` (epoch seconds) with whatever is queued then; `at` null takes it back.
+    400 for a time already past, or with the queue running."""
+    q = queue_of(request)
+    at = body.get("at")
+    if at is not None and (isinstance(at, bool) or not isinstance(at, int | float)):
+        raise HTTPException(400, "at: epoch seconds, or null")
+    try:
+        q.schedule_start(None if at is None else float(at))
+    except ValueError as ex:
+        raise HTTPException(400, str(ex)) from ex
+    return q.queue_state()
+
+
+@router.post("/schedule/dismiss-missed")
+def dismiss_missed(request: Request) -> dict[str, Any]:
+    """The user saw that a scheduled start was dropped (queue state's missed_start)."""
+    q = queue_of(request)
+    q.dismiss_missed_start()
+    return q.queue_state()
+
+
 @router.post("/enqueue")
 def enqueue(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     """Queue the given jobs: the queue's state, plus the ids it queued (`enqueued`; `queued` is the count).

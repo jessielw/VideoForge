@@ -51,6 +51,8 @@ class AppState {
     active_ids: [],
     waiting: {},
     stop_after_current: false,
+    scheduled_start: null,
+    missed_start: null,
     paused: false,
     priority: null,
     queued: 0,
@@ -246,6 +248,17 @@ class AppState {
     else toast.success(`${job.name}: ${what} done`, { description: 'Its result is on the Encoder tab.', action: open })
   }
 
+  // A scheduled start that was dropped: told once, then the server forgets it.
+  #missedStart(at: number): void {
+    const when = new Date(at * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+    toast.warning('Scheduled start was skipped', {
+      description: `The queue was set to start at ${when}, but VideoForge wasn't running then (or the computer was asleep). Nothing was started.`,
+      duration: Infinity,
+      closeButton: true,
+    })
+    void api.dismissMissedStart().catch(() => {})
+  }
+
   // A toast when a run ends: done, or failed / invalid / cancelled with its first issue.
   #finished(job: JobSummary): void {
     const open = { label: 'Open', onClick: () => (location.hash = `#/queue/${encodeURIComponent(job.id)}`) }
@@ -336,6 +349,8 @@ class AppState {
         const { type: _t, ...q } = event
         const was = this.queue
         this.queue = q as unknown as QueueState
+        if (this.queue.missed_start && this.queue.missed_start !== was.missed_start)
+          this.#missedStart(this.queue.missed_start)
         // A test encode indexes first: the lane isn't done until its encode is (which has its own toast).
         const idle = !this.queue.indexing && !this.queue.index_queued && !this.queue.sampling
         if (event.type === 'queue' && was.indexing && idle) {

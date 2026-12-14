@@ -56,6 +56,12 @@ A job queued while the queue runs is picked up in its turn, in queue order. Queu
 
 **Start queue** runs the queued jobs; with none queued it's disabled. **Run selected** queues the selected jobs and starts, including completed jobs and failed or canceled runs to rerun or retry. Start and Index wait for pending editor saves. Failed saves offer **Retry saves** or **Discard unsaved changes** before work can start. Batch crop reports updated, skipped and failed jobs; imported encodes and busy jobs are skipped without stopping later eligible jobs. For episodes with different track orders, prefer template rules over track positions.
 
+### Start at a set time
+
+The alarm clock beside **Run selected** starts the queue later. Pick a time of day: the next time it comes round (today, or tomorrow once it has passed). At that time the queue starts with whatever is queued then, so you can keep queueing jobs until it starts. While a start is set, the button shows the time; click it to change it or **Cancel schedule**. **Start queue** cancels the schedule and starts now.
+
+The schedule is kept if VideoForge restarts, but VideoForge has to be running at that time. If the time passes while it's closed, or the computer sleeps through it for more than 10 minutes, the start is skipped, not run late, and the Queue page says so. Pair it with the [Shut down the computer](../actions.md#shut-down-and-sleep) action (Settings › Automation) to run overnight and power off when done.
+
 ## Concurrent jobs
 
 In **Settings → Queue & indexing**, enable **Run multiple full jobs at once** to use more than one slot. These settings apply to every profile on the installation. The starting limits are two full jobs, two x264 jobs, and one job of each other type. x265 starts with **Run alone** selected.

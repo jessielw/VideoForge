@@ -878,6 +878,8 @@ export interface QueueState {
   running: boolean
   current: string | null
   stop_after_current: boolean
+  scheduled_start: number | null // Start at: epoch seconds
+  missed_start: number | null // a scheduled start that was dropped (passed while closed, or found late)
   paused: boolean // the running job's tools and the index lane's are suspended
   priority: Priority | null // chosen on the toolbar for the running ones; null = the Settings'
   queued: number

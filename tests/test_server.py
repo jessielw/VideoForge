@@ -2000,6 +2000,8 @@ def test_index_lane_stop(tmp_path):
             "waiting": {},
             "current": None,
             "stop_after_current": False,
+            "scheduled_start": None,
+            "missed_start": None,
             "paused": False,
             "priority": None,
             "queued": 0,

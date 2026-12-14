@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Start at**: the alarm clock beside Run selected starts the queue at a set time of day, with the jobs queued then. The schedule survives a restart. If VideoForge isn't running at that time (or the computer sleeps through it), the start is skipped and the Queue page tells you instead of starting late.
+
 ### Fixed
 
 - On a narrow window (320 px), a filter row's name no longer gets cut off: its readout moves below the name when the row has no room for both.
