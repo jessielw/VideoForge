@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Dragging a crop line slowly no longer saves the crop and renders the frame again before you let go.
 - Moving or removing a filter no longer opens a different filter's script in its place.
 - The Video tab no longer jumps while a change saves: the preview's spinner shows the save instead of a line above it.
+- On Windows, the tray's **Enable network access…** box closes on OK, Cancel or the X. Clicking the tray while a box was open stacked an identical box on it, and OK opened a second box with the same title, so the box seemed to stay. Now only one box opens at a time and a second click brings it to the front. Enabling needs one OK, and the box says to restart VideoForge and allow it through Windows Firewall.
 
 ## [0.2.7] - 2026-12-5
 

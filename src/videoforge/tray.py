@@ -41,6 +41,44 @@ def _message_box(title: str, text: str, *, confirm: bool = False) -> bool:
     return ctypes.windll.user32.MessageBoxW(None, text, title, buttons | mb_setforeground | mb_topmost) == idok
 
 
+_dialog_lock = threading.Lock()
+_dialog_title = ""
+
+
+def _bring_forward(title: str) -> None:
+    """Puts the open message box titled `title` in front of other windows."""
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    user32.FindWindowW.restype = ctypes.c_void_p
+    if hwnd := user32.FindWindowW(None, title):
+        user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
+
+
+def _in_dialog_thread(title: str, action: Any) -> None:
+    """Runs `action` (which shows message boxes titled `title`) on its own thread, one at a time.
+
+    A message box shown from a tray click runs a message loop of its own, and the tray stays clickable
+    under it: a second click opened a second, identical box over the first, so the box seemed to come
+    back after OK, Cancel or the X. Now the tray's loop isn't held up, and a click while a box is open
+    brings that box to the front instead."""
+    global _dialog_title
+    if not _dialog_lock.acquire(blocking=False):
+        _bring_forward(_dialog_title)
+        return
+    _dialog_title = title
+
+    def run() -> None:
+        try:
+            action()
+        except Exception:
+            logger.exception("Tray: dialog %r failed", title)
+        finally:
+            _dialog_lock.release()
+
+    threading.Thread(target=run, name="tray-dialog", daemon=True).start()
+
+
 def _confirm_quit() -> bool:
     return sys.platform != "win32" or _message_box(
         "Quit VideoForge",
@@ -49,28 +87,33 @@ def _confirm_quit() -> bool:
     )
 
 
+_NETWORK_TITLE = "VideoForge network access"
+
+
 def _toggle_network_access(preference: Path) -> None:
-    title = "VideoForge network access"
+    title = _NETWORK_TITLE
     try:
         if preference.is_file():
             preference.unlink(missing_ok=True)
-            message = "Network access will be off the next time you start VideoForge."
-        else:
-            if not _message_box(
+            _message_box(
                 title,
-                "Allow access from other devices? VideoForge has no login. Anyone who can reach its port "
-                "can control it and browse files available to it. Enable this only on a trusted network.\n\n"
-                "The change takes effect the next time you start VideoForge.",
-                confirm=True,
-            ):
-                return
+                "Network access will be off the next time you start VideoForge.\n\n"
+                "Quit and reopen VideoForge when you're ready.",
+            )
+            return
+        # One box: OK saves and closes it (a second box with the same title looked like this one not closing).
+        if _message_box(
+            title,
+            "Allow access from other devices? VideoForge has no login. Anyone who can reach its port "
+            "can control it and browse files available to it. Enable this only on a trusted network.\n\n"
+            "OK turns it on the next time you start VideoForge: quit and reopen it when you're ready. "
+            "Windows may then ask whether to allow VideoForge through its firewall.",
+            confirm=True,
+        ):
             preference.touch()
-            message = "Network access will be on the next time you start VideoForge."
     except OSError as exc:
         logger.warning("Could not save the network access setting: %s", exc)
         _message_box(title, f"Could not save the network access setting.\n\n{exc}")
-        return
-    _message_box(title, f"{message}\n\nQuit and reopen VideoForge when you're ready.")
 
 
 def _steady_tray_menu(tray: Any) -> None:
@@ -140,10 +183,17 @@ def run_tray(
 
     def quit_app(*_: Any) -> None:
         logger.info("Tray: Quit (thread %s)", threading.current_thread().name)
-        if app.state.queue.queue_state()["running"] and not _confirm_quit():
-            logger.info("Tray: Quit canceled (a job is running)")
+        if sys.platform != "win32" or not app.state.queue.queue_state()["running"]:
+            server.should_exit = True
             return
-        server.should_exit = True
+
+        def confirm() -> None:
+            if _confirm_quit():
+                server.should_exit = True
+            else:
+                logger.info("Tray: Quit canceled (a job is running)")
+
+        _in_dialog_thread("Quit VideoForge", confirm)
 
     menu = [pystray.MenuItem("Open VideoForge", open_page, default=True)]
     if network_url and network_url != url:
@@ -152,7 +202,7 @@ def run_tray(
         menu.append(
             pystray.MenuItem(
                 lambda _: "Disable network access…" if lan_preference.is_file() else "Enable network access…",
-                lambda: _toggle_network_access(lan_preference),
+                lambda: _in_dialog_thread(_NETWORK_TITLE, lambda: _toggle_network_access(lan_preference)),
             )
         )
     tray: Any = pystray.Icon(

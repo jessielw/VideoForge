@@ -29,6 +29,29 @@ def test_network_access_preference_requires_confirmation_to_enable(tmp_path, mon
     assert not preference.exists()
 
 
+def test_one_tray_dialog_at_a_time(monkeypatch):
+    import threading
+
+    forward, ran = [], []
+    monkeypatch.setattr(tray, "_bring_forward", forward.append)
+    release, finished = threading.Event(), threading.Event()
+
+    def first():
+        ran.append("first")
+        release.wait(5)
+
+    tray._in_dialog_thread("A", first)
+    tray._in_dialog_thread("B", lambda: ran.append("second"))  # a click while A is open
+    assert forward == ["A"]
+    release.set()
+    for _ in range(100):
+        if not tray._dialog_lock.locked():
+            break
+        threading.Event().wait(0.05)
+    tray._in_dialog_thread("C", finished.set)
+    assert finished.wait(5) and ran == ["first"]
+
+
 def test_shutdown_route(tmp_path):
     with make_client(tmp_path) as client:
         assert client.post("/api/shutdown").status_code == 404  # nothing set up to stop
