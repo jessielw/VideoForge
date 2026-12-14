@@ -9,6 +9,7 @@
   import { addFilter } from '../lib/filterChain'
   import { EDGE_SIDES, readSides, sidesLabel, writeSide, type EdgeSide } from '../lib/edgeSides'
   import { follow, landing, moveTo } from '../lib/reorder'
+  import { REKT_SIDES, readRekt, rektLabel, writeRekt, type RektLine } from '../lib/rektLines'
   import { FILTER_CATEGORIES, type Crop, type FilterPreset, type FilterStep, type Resize } from '../lib/types'
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right'
@@ -19,6 +20,7 @@
   import { Button } from '$lib/components/ui/button'
   import { Checkbox } from '$lib/components/ui/checkbox'
   import { Input } from '$lib/components/ui/input'
+  import { NativeSelect } from '$lib/components/ui/native-select'
   import * as Popover from '$lib/components/ui/popover'
   import { Textarea } from '$lib/components/ui/textarea'
   import Tip from './Tip.svelte'
@@ -125,11 +127,23 @@
       return resize ? `${resize.width}×${resize.keep_ar && template ? 'auto' : resize.height}` : 'off'
     const sides = readSides(s.script)
     if (sides) return sidesLabel(sides)
+    const rekt = readRekt(s.script)
+    if (rekt) return rektLabel(rekt)
     return FILTER_CATEGORIES.find((c) => c.id === s.category)?.label ?? s.category
   }
 
   function setSide(i: number, side: EdgeSide, width: number) {
     set(filters.map((x, j) => (j === i ? { ...x, script: writeSide(x.script, side, width) } : x)))
+  }
+
+  // rektlvls' lines: one changed, one added (the next line in from the last one's side), one removed.
+  function setRekt(i: number, lines: RektLine[]) {
+    set(filters.map((x, j) => (j === i ? { ...x, script: writeRekt(x.script, lines) } : x)))
+  }
+  function addRekt(i: number, lines: RektLine[]) {
+    const side = lines.at(-1)?.side ?? 'top'
+    const line = Math.max(0, ...lines.filter((l) => l.side === side).map((l) => l.line)) + 1
+    setRekt(i, [...lines, { side, line, value: 0 }])
   }
 </script>
 
@@ -286,6 +300,7 @@
         </div>
         {#if expanded === i && !fixed}
           {@const sides = readSides(s.script)}
+          {@const rekt = sides ? null : readRekt(s.script)}
           <div class="space-y-2 px-2 pb-2">
             {#if sides}
               <!-- The edge widths in boxes, written into the lines below (which stay editable). -->
@@ -302,6 +317,76 @@
                     onchange={(e) => setSide(i, side, +(e.target as HTMLInputElement).value)}
                   />
                 {/each}
+              </div>
+            {/if}
+            {#if rekt}
+              <!-- rektlvls' rows and columns in boxes, written into the lines below (which stay editable). -->
+              <div class="space-y-1" role="group" aria-label="{s.name} lines to adjust">
+                {#if rekt.length}
+                  <div class="grid grid-cols-[minmax(0,1fr)_4rem_5rem_auto] items-center gap-x-2 gap-y-1">
+                    <span class="text-xs text-muted-foreground">Side</span>
+                    <span class="text-xs text-muted-foreground">Line</span>
+                    <span class="text-xs text-muted-foreground">Adjust</span>
+                    <span></span>
+                    {#each rekt as l, k (k)}
+                      {@const edit = (to: Partial<RektLine>) =>
+                        setRekt(
+                          i,
+                          rekt.map((x, n) => (n === k ? { ...x, ...to } : x)),
+                        )}
+                      <NativeSelect
+                        class="h-7 text-xs capitalize"
+                        aria-label="Line {k + 1} side"
+                        value={l.side}
+                        {disabled}
+                        onchange={(e) => edit({ side: e.currentTarget.value as RektLine['side'] })}
+                      >
+                        {#each REKT_SIDES as side (side)}<option value={side}>{side}</option>{/each}
+                      </NativeSelect>
+                      <Input
+                        class="h-7 w-full text-xs"
+                        type="number"
+                        min="1"
+                        aria-label="Line {k + 1} from the {l.side} edge"
+                        value={l.line}
+                        {disabled}
+                        onchange={(e) => edit({ line: +(e.target as HTMLInputElement).value })}
+                      />
+                      <Input
+                        class="h-7 w-full text-xs"
+                        type="number"
+                        min="-100"
+                        max="100"
+                        aria-label="Line {k + 1} adjust"
+                        value={l.value}
+                        {disabled}
+                        onchange={(e) => edit({ value: +(e.target as HTMLInputElement).value })}
+                      />
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        class="hover:text-destructive"
+                        aria-label="Remove line {k + 1}"
+                        {disabled}
+                        onclick={() =>
+                          setRekt(
+                            i,
+                            rekt.filter((_, n) => n !== k),
+                          )}
+                      >
+                        <XIcon />
+                      </Button>
+                    {/each}
+                  </div>
+                {/if}
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs text-muted-foreground">
+                    Line 1 is the edge. Adjust: −100 darker to 100 brighter
+                  </span>
+                  <Button variant="outline" size="xs" {disabled} onclick={() => addRekt(i, rekt)}>
+                    <PlusIcon /> Line
+                  </Button>
+                </div>
               </div>
             {/if}
             <Textarea

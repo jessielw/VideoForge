@@ -42,6 +42,8 @@ The chain contains crop and resize steps plus the filters you add. Order affects
 
 Click a filter's name (the arrow beside it shows it opens) to see its script. An edge filter (FillBorders, EdgeFixer, EdgeFixer Reference, bbmod) also gets **Left**, **Top**, **Right** and **Bottom** boxes that write those widths into the script, and its row reads out the sides it fixes, such as `L2 R2`. If you edit the script so a side isn't a single whole number, the boxes go away and the script is the only place to change it.
 
+**rektlvls** (Restoration) brightens or darkens single rows and columns, for an edge line that is too dark or too bright rather than broken. It runs after the crop. Open it to get one row per line: a **Side**, a **Line** counted in from that edge (1 is the edge itself) and an **Adjust** from −100 (darker) to 100 (brighter). **+ Line** adds the next line in from the last one's side, and **×** removes a line. It starts with the outermost line of each side at 0, which changes nothing. Its row reads out the lines it changes, such as `T1+8 R1-4`. The **Edges** view reads out each kept line's brightness, so you can see which lines need it. As with the edge filters, the boxes go away if you edit the lists in the script so they aren't plain whole numbers.
+
 To reorder, drag a row by its grip (⋮⋮ at its left) and drop it where the line shows, or use its **↑** and **↓**. **×** removes a filter. The grip and buttons show when you point at the row, tab into it or open it. On a touch screen they always show. Press Esc during a drag to cancel it. An open filter stays open when it moves.
 
 The **Crop** and **Resize** rows only set where those steps run. Click one to go to its section, where you set its values.

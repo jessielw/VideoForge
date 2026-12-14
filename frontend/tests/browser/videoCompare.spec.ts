@@ -481,6 +481,36 @@ test("an edge filter's sides are boxes that write its lines; its row reads out t
   expect(errors).toEqual([])
 })
 
+test("rektlvls' lines are boxes that write its lists; its row reads out the lines changed", async ({ page }) => {
+  const { errors } = await fixture(page, [
+    {
+      category: 'restoration',
+      name: 'rektlvls',
+      script: 'import rekt\nclip = rekt.rektlvls(clip, rownum=[0, -1], rowval=[0, 0], colnum=[0, -1], colval=[0, 0])',
+      enabled: true,
+    },
+  ])
+  const row = page.getByRole('button', { name: /^rektlvls/ })
+  await expect(row).toContainText('none')
+  await row.click()
+  const item = page.getByRole('listitem').filter({ has: row })
+  const lines = page.getByLabel('rektlvls lines', { exact: true })
+  await item.getByLabel('Line 2 adjust').fill('-4')
+  await item.getByLabel('Line 2 adjust').press('Tab')
+  await expect(lines).toHaveValue(/rownum=\[0, -1\], rowval=\[0, -4\]/)
+  await expect(row).toContainText('B1-4')
+  await item.getByLabel('Line 4 side').selectOption('top')
+  await expect(lines).toHaveValue(/rownum=\[0, -1, 0\], rowval=\[0, -4, 0\], colnum=\[0\], colval=\[0\]/)
+  await item.getByRole('button', { name: 'Remove line 1' }).click()
+  await item.getByRole('button', { name: 'Line', exact: true }).click() // the next line in from the last one's side (left)
+  await expect(lines).toHaveValue(/rownum=\[-1, 0\], rowval=\[-4, 0\], colnum=\[0, 1\], colval=\[0, 0\]/)
+  await page
+    .locator('section', { has: page.getByText('Filters', { exact: true }) })
+    .last()
+    .screenshot({ path: '../build/queue-browser-results/filter-chain-rektlvls.png' })
+  expect(errors).toEqual([])
+})
+
 test("a filter row's move and remove buttons show on the row pointed at, tabbed into or open", async ({ page }) => {
   const { errors } = await fixture(page)
   const item = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Deband/ }) })
