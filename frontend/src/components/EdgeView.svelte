@@ -2,8 +2,9 @@
   // The crop stage's four edges at once (FramePreview's Edges view), laid out like the frame: a strip along the
   // top and the bottom, the left and right edges between them, all as thick (T) and at the preview's zoom. In the
   // middle, the whole frame (fit) with a box where each panel looks; a press or drag there points the top and
-  // bottom panels at its column and the left and right at its row. Each panel keeps its crop line across its
-  // middle, so a change to that side slides the picture under a line that stays put; a drag elsewhere moves
+  // bottom panels at its column and the left and right at its row. Each panel holds the frame's edge PAD in from
+  // its outer side, so it's mostly picture and the line moves over it as that side changes; a crop too deep for
+  // that holds the line 40% in and slides the picture under it instead. A drag elsewhere in a panel moves
   // along the edge (panels start at the edge's middle). Each panel edits its own side: the wheel moves it 2 px a
   // notch (the main view's directions), a drag on the line moves it (the picture holds still until it's let go).
   // Ctrl+wheel zooms all four, Shift+wheel moves along the edge. The keys go to the preview's handler (onkey).
@@ -107,13 +108,22 @@
     return lo > hi ? mid : Math.max(lo, Math.min(hi, along[side] ?? mid))
   }
 
-  // The frame's place in a panel: the line across its middle, the edge at the panel's place along it.
+  // The cropped-off margin on a side, CSS px.
+  function margin(side: Side) {
+    return across(side) ? snap(crop[side]) : snapX(crop[side])
+  }
+
+  // The frame's place in a panel: its edge PAD in from the panel's outer side (the line no deeper than 40% in),
+  // and at the panel's place along the edge.
   function place(side: Side) {
     const { w, h } = size[side]
     const room = across(side) ? w : h
     const unit = across(side) ? cssX : css
     const off = dev(room / 2 - alongOf(side) * unit)
-    const cross = held?.side === side ? held.cross : dev((across(side) ? h : w) / 2 - linePos(side))
+    const thick = across(side) ? h : w
+    const line = Math.min(PAD + margin(side), thick * 0.4) // the line's distance from the outer side
+    const outer = side === 'top' || side === 'left'
+    const cross = held?.side === side ? held.cross : dev(outer ? line - linePos(side) : thick - line - linePos(side))
     return across(side) ? { x: off, y: cross } : { x: cross, y: off }
   }
 
@@ -124,9 +134,16 @@
     return across(side) ? e.clientY - r.top - (p.y + linePos(side)) : e.clientX - r.left - (p.x + linePos(side))
   }
 
-  function onwheel(side: Side, e: WheelEvent) {
+  // Ctrl+wheel anywhere in the view zooms the panels (the page's own zoom stays out of it).
+  function onrootwheel(e: WheelEvent) {
+    if (!(e.ctrlKey || e.metaKey)) return
     e.preventDefault()
-    if (e.ctrlKey || e.metaKey) return onzoom(e.deltaY > 0 ? -1 : 1)
+    onzoom(e.deltaY > 0 ? -1 : 1)
+  }
+
+  function onwheel(side: Side, e: WheelEvent) {
+    if (e.ctrlKey || e.metaKey) return // the view's (onrootwheel)
+    e.preventDefault()
     const d0 = (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 40 : 1)
     if (e.shiftKey || !editable) {
       along[side] = alongOf(side) + d0 / (across(side) ? cssX : css)
@@ -221,6 +238,7 @@
     ? "the wheel moves a panel's crop line, a drag on the line moves it, a drag elsewhere or Shift+wheel moves along the edge"
     : 'a drag moves along the edge'}"
   onkeydown={onkey}
+  onwheel={onrootwheel}
   data-edges
 >
   {#each SIDES as side (side)}

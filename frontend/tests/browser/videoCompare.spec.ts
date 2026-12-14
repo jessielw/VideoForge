@@ -205,6 +205,12 @@ test("Edges shows the four crop edges at once, at a close zoom; the wheel moves 
   // The middle shows the whole frame with a box where each panel looks.
   await expect(view.locator('[data-edge-map]')).toBeVisible()
   await expect(view.locator('[data-seen]')).toHaveCount(4)
+  // Ctrl+wheel over the middle zooms the panels (not the page).
+  await view.locator('[data-edge-map]').hover()
+  await page.keyboard.down('Control')
+  await page.mouse.wheel(0, -100)
+  await page.keyboard.up('Control')
+  await expect(zoom).toHaveValue('150')
 
   // The wheel on the top panel crops the top: 2 px a notch.
   const top = view.getByRole('group', { name: 'Top edge', exact: true })
