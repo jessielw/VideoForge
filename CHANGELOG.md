@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **rektlvls** filter (Restoration) brightens or darkens single edge rows and columns. Open it to set each line's side, how far in it is and how much to adjust it, without editing the script. Its row reads out the lines it changes (`T1+8 R1-4`).
 - **Gamma fix (0.88)** filter (Restoration) undoes the gamma bug, for a release that's brighter than another of the same film: awsmfunc's `fixlvls`, luma only, in 32-bit float.
 
+### Changed
+
+- Updated backend deps.
+
 ### Fixed
 
 - Dragging a crop line slowly no longer saves the crop and renders the frame again before you let go.
