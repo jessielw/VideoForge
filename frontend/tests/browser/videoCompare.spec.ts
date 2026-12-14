@@ -527,9 +527,12 @@ test('a step dragged by its grip drops in the gap the line shows; the open step 
   await page.mouse.down()
   await page.mouse.move(resize.x + 40, resize.y + 2, { steps: 5 }) // upper half of Resize: the gap above it
   await expect(page.locator('li[data-step="Resize"]')).toHaveClass(/inset_0_2px/)
-  await page.locator('section', { has: page.getByText('Filters', { exact: true }) }).last().screenshot({
-    path: '../build/queue-browser-results/filter-chain-drag.png',
-  })
+  await page
+    .locator('section', { has: page.getByText('Filters', { exact: true }) })
+    .last()
+    .screenshot({
+      path: '../build/queue-browser-results/filter-chain-drag.png',
+    })
   await page.mouse.up()
   await expect.poll(() => order(page)).toEqual(['Crop', 'FillBorders', 'Deband', 'Resize'])
   await expect(page.getByRole('button', { name: /^Deband/ })).toHaveAttribute('aria-expanded', 'true')
