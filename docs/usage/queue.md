@@ -62,6 +62,14 @@ The alarm clock beside **Run selected** starts the queue later. Pick a day and a
 
 The schedule is kept if VideoForge restarts, but VideoForge has to be running at that time. If the time passes while it's closed, or the computer sleeps through it for more than 10 minutes, the start is skipped, not run late, and the Queue page says so. Pair it with the [Shut down the computer](../actions.md#shut-down-and-sleep) action (Settings › Automation) to run overnight and power off when done.
 
+### Start when idle
+
+The same popover has **Start when idle**, a standing rule: whenever jobs are queued, the queue isn't running and the computer has had no keyboard or mouse input for the minutes you set (60 by default), the queue starts. **Only between** limits it to a window of the day, such as 01:00 to 07:00; a window past midnight works. Watching a video without touching anything counts as idle, so the window is how you keep it to the hours you're away. While the rule is on, the alarm clock shows a moon.
+
+**Pause while I'm using the computer** (on by default) pauses a run the rule started as soon as you use the computer, and resumes it after 5 minutes without input. Pausing or resuming it yourself takes it over: the rule leaves that run alone. A queue you start yourself is never paused for use.
+
+The idle time is read from Windows and macOS directly, and on Linux from `xprintidle` under X11. Where it can't be read (Docker, Wayland, Linux without `xprintidle`), the popover says so and the rule can't be turned on.
+
 ## Concurrent jobs
 
 In **Settings → Queue & indexing**, enable **Run multiple full jobs at once** to use more than one slot. These settings apply to every profile on the installation. The starting limits are two full jobs, two x264 jobs, and one job of each other type. x265 starts with **Run alone** selected.

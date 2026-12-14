@@ -47,6 +47,7 @@ import type {
   ProfileList,
   RuleSet,
   ReusableVideoTrack,
+  IdleStart,
   QueueState,
   ReuseJob,
   StepOutput,
@@ -374,6 +375,7 @@ export const api = {
   dequeue: (ids: string[]) => post<QueueState>('/api/queue/dequeue', { ids }),
   // Start at: epoch seconds, or null to take it back
   schedule: (at: number | null) => post<QueueState>('/api/queue/schedule', { at }),
+  idleStart: (rule: IdleStart) => post<QueueState>('/api/queue/idle-start', rule),
   dismissMissedStart: () => post<QueueState>('/api/queue/schedule/dismiss-missed'),
   stop: () => post<QueueState>('/api/queue/stop'),
   cancel: () => post<QueueState>('/api/queue/cancel'),

@@ -6,8 +6,10 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Request
+from pydantic import ValidationError
 
 from videoforge.core.execute.control import Priority
+from videoforge.core.idle import IdleStart
 from videoforge.core.pipeline import crfsearch
 from videoforge.core.pipeline.sample import DEFAULT_PERCENT
 from videoforge.server.queue import JobQueue
@@ -82,6 +84,20 @@ def schedule(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, An
         raise HTTPException(400, "at: epoch seconds, or null")
     try:
         q.schedule_start(None if at is None else float(at))
+    except ValueError as ex:
+        raise HTTPException(400, str(ex)) from ex
+    return q.queue_state()
+
+
+@router.post("/idle-start")
+def idle_start(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+    """The Start when idle rule (core/idle.py IdleStart): 400 for a bad one, or turned on where this system's
+    idle time can't be read (queue state's idle_supported)."""
+    q = queue_of(request)
+    try:
+        q.set_idle_start(IdleStart.model_validate(body))
+    except ValidationError as ex:
+        raise HTTPException(400, "; ".join(e["msg"] for e in ex.errors())) from ex
     except ValueError as ex:
         raise HTTPException(400, str(ex)) from ex
     return q.queue_state()

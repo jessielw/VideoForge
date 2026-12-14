@@ -872,6 +872,15 @@ export type PresetKind = 'video' | 'encoder' | 'audio' | 'template'
 // A tool's process priority (a nice value on Linux).
 export type Priority = 'idle' | 'below_normal' | 'normal' | 'above_normal' | 'high'
 
+// Start when idle (core/idle.py): a standing rule; start_from/until are local "HH:MM", both or neither.
+export interface IdleStart {
+  enabled: boolean
+  minutes: number
+  start_from: string | null
+  until: string | null
+  pause_in_use: boolean
+}
+
 export interface QueueState {
   active_ids: string[]
   waiting: Record<string, string>
@@ -880,6 +889,9 @@ export interface QueueState {
   stop_after_current: boolean
   scheduled_start: number | null // Start at: epoch seconds
   missed_start: number | null // a scheduled start that was dropped (passed while closed, or found late)
+  idle_start: IdleStart
+  idle_supported: boolean // this system's idle time can be read
+  idle_paused: boolean // paused by idle_start's pause_in_use: resumes by itself once idle
   paused: boolean // the running job's tools and the index lane's are suspended
   priority: Priority | null // chosen on the toolbar for the running ones; null = the Settings'
   queued: number

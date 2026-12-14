@@ -32,6 +32,7 @@
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up'
   import CheckIcon from '@lucide/svelte/icons/check'
   import AlarmClockIcon from '@lucide/svelte/icons/alarm-clock'
+  import MoonIcon from '@lucide/svelte/icons/moon'
   import CircleXIcon from '@lucide/svelte/icons/circle-x'
   import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle'
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert'
@@ -95,7 +96,7 @@
   import { layout } from '../lib/layout.svelte'
   import { reuseQuestion } from '../lib/reuse.svelte'
   import { app } from '../lib/state.svelte'
-  import type { EncoderSettings, JobDetail, JobSummary, Priority, Status } from '../lib/types'
+  import type { EncoderSettings, IdleStart, JobDetail, JobSummary, Priority, Status } from '../lib/types'
 
   let selected = $state<string[]>([])
   let anchor = $state<string | null>(null)
@@ -466,9 +467,27 @@
   const scheduled = $derived(app.queue.scheduled_start ? new Date(app.queue.scheduled_start * 1000) : null)
   const clock = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   const capital = (s: string) => s[0].toUpperCase() + s.slice(1)
+  // Start when idle: a standing rule, edited as a draft in the same popover.
+  let idleDraft = $state<IdleStart>({ enabled: false, minutes: 60, start_from: null, until: null, pause_in_use: true })
+  const idleRule = $derived(app.queue.idle_start)
+  const idleOn = $derived(idleRule?.enabled && app.queue.idle_supported)
+  const idleChanged = $derived(JSON.stringify(idleDraft) !== JSON.stringify(idleRule))
+  function idleSummary(r: IdleStart): string {
+    const window = r.start_from ? `, between ${r.start_from} and ${r.until}` : ''
+    return `when the computer has been idle ${r.minutes} min${window}`
+  }
+  async function saveIdle() {
+    await act(async () => {
+      await api.idleStart({ ...idleDraft, minutes: Math.round(idleDraft.minutes) })
+      scheduleOpen = false
+      toast.success(idleDraft.enabled ? `Queue starts ${idleSummary(idleDraft)}` : 'Start when idle is off')
+    })
+  }
+
   function openSchedule(open: boolean) {
     scheduleOpen = open
     if (!open) return
+    idleDraft = { ...(idleRule ?? idleDraft) }
     const d = scheduled ?? new Date(Date.now() + 60 * 60 * 1000)
     scheduleTime = `${pad(d.getHours())}:${pad(d.getMinutes())}`
     scheduleDate = isoDay(d)
@@ -1202,27 +1221,36 @@
               <PlayIcon />Run selected ({selected.length})
             </Button>
           </Tip>
-          {#if !app.queue.running}
-            <!-- After Run selected, so it showing up or going (the queue starts) moves nothing else -->
-            <Popover.Root open={scheduleOpen} onOpenChange={openSchedule}>
-              <Tip
-                text={scheduled
-                  ? `The queue starts ${dayWord(scheduled)} at ${clock(scheduled)}, with the jobs queued then. Click to change or cancel.`
-                  : 'Start the queue later, at a set time'}
-              >
-                <Popover.Trigger>
-                  {#snippet child({ props })}
-                    <Button
-                      {...props}
-                      variant={scheduled ? 'secondary' : 'ghost'}
-                      size={scheduled ? 'default' : 'icon'}
-                      aria-label={scheduled ? `Starts at ${clock(scheduled)}` : 'Start at…'}
-                      ><AlarmClockIcon />{#if scheduled}{clock(scheduled)}{/if}</Button
-                    >
-                  {/snippet}
-                </Popover.Trigger>
-              </Tip>
-              <Popover.Content align="start" class="w-72 space-y-2">
+          <!-- After Run selected, so its label changing moves nothing else -->
+          <Popover.Root open={scheduleOpen} onOpenChange={openSchedule}>
+            <Tip
+              text={[
+                scheduled
+                  ? `The queue starts ${dayWord(scheduled)} at ${clock(scheduled)}, with the jobs queued then.`
+                  : '',
+                idleOn && idleRule ? `It starts ${idleSummary(idleRule)}.` : '',
+              ]
+                .filter(Boolean)
+                .join(' ') || 'Start the queue later: at a set time, or when the computer is idle'}
+            >
+              <Popover.Trigger>
+                {#snippet child({ props })}
+                  <Button
+                    {...props}
+                    variant={scheduled || idleOn ? 'secondary' : 'ghost'}
+                    size={scheduled || idleOn ? 'default' : 'icon'}
+                    aria-label={scheduled ? `Starts at ${clock(scheduled)}` : idleOn ? 'Starts when idle' : 'Start at…'}
+                    ><AlarmClockIcon />{#if scheduled}{clock(scheduled)}{/if}{#if idleOn}<MoonIcon />{/if}</Button
+                  >
+                {/snippet}
+              </Popover.Trigger>
+            </Tip>
+            <Popover.Content align="start" class="w-80 space-y-3">
+              {#if app.queue.running}
+                <p class="text-xs text-muted-foreground">
+                  The queue is running. A start time can be set once it stops.
+                </p>
+              {:else}
                 <form
                   class="space-y-2"
                   onsubmit={(e) => {
@@ -1259,9 +1287,74 @@
                     <Button type="submit" size="sm" disabled={!scheduleAt}>{scheduled ? 'Change' : 'Schedule'}</Button>
                   </div>
                 </form>
-              </Popover.Content>
-            </Popover.Root>
-          {/if}
+              {/if}
+              <div class="space-y-2 border-t border-border pt-3">
+                <p class="text-sm font-medium">Start when idle</p>
+                {#if !app.queue.idle_supported}
+                  <p class="text-xs text-muted-foreground">
+                    VideoForge can't read this system's idle time (Docker, Wayland, or Linux without xprintidle).
+                  </p>
+                {:else}
+                  <label class="flex items-center gap-2 text-sm">
+                    <Checkbox bind:checked={idleDraft.enabled} />
+                    <span>When the computer has been idle</span>
+                    <Input
+                      aria-label="Idle minutes"
+                      type="number"
+                      min={1}
+                      max={1440}
+                      class="h-7 w-16"
+                      bind:value={idleDraft.minutes}
+                      disabled={!idleDraft.enabled}
+                    />
+                    <span>min</span>
+                  </label>
+                  <label class="flex flex-wrap items-center gap-2 text-sm">
+                    <Checkbox
+                      disabled={!idleDraft.enabled}
+                      bind:checked={
+                        () => idleDraft.start_from !== null,
+                        (on) => {
+                          idleDraft.start_from = on ? '01:00' : null
+                          idleDraft.until = on ? '07:00' : null
+                        }
+                      }
+                    />
+                    <span>Only between</span>
+                    {#if idleDraft.start_from !== null}
+                      <Input
+                        aria-label="From"
+                        type="time"
+                        class="h-7 w-24"
+                        bind:value={idleDraft.start_from}
+                        disabled={!idleDraft.enabled}
+                      />
+                      <span>and</span>
+                      <Input
+                        aria-label="Until"
+                        type="time"
+                        class="h-7 w-24"
+                        bind:value={idleDraft.until}
+                        disabled={!idleDraft.enabled}
+                      />
+                    {/if}
+                  </label>
+                  <label class="flex items-center gap-2 text-sm">
+                    <Checkbox bind:checked={idleDraft.pause_in_use} disabled={!idleDraft.enabled} />
+                    <span>Pause while I'm using the computer</span>
+                  </label>
+                  <p class="text-xs text-muted-foreground">
+                    Starts whenever jobs are queued and the computer is idle, not just once. A run it started pauses
+                    when you use the computer and resumes after 5 minutes idle; pausing or resuming it yourself turns
+                    that off for the run. Watching a video counts as idle, so set the hours you're away.
+                  </p>
+                  <div class="flex justify-end">
+                    <Button size="sm" disabled={!idleChanged || idleDraft.minutes < 1} onclick={saveIdle}>Save</Button>
+                  </div>
+                {/if}
+              </div>
+            </Popover.Content>
+          </Popover.Root>
         </div>
         {#if app.queue.running || working || app.queue.paused || indexing}
           <div class="flex flex-wrap items-center gap-1">
@@ -1275,7 +1368,11 @@
             {/if}
             {#if working || app.queue.paused}
               {#if app.queue.paused}
-                <Tip text="Resumes the paused tools.">
+                <Tip
+                  text={app.queue.idle_paused
+                    ? "Paused because you're using the computer; it resumes after 5 minutes idle. Resume now to keep it running."
+                    : 'Resumes the paused tools.'}
+                >
                   <Button onclick={() => act(api.resume)}><PlayIcon /><span class="max-sm:sr-only">Resume</span></Button
                   >
                 </Tip>

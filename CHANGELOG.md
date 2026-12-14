@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **Start at**: the alarm clock beside Run selected starts the queue at a set time, with the jobs queued then: the next time that time comes round, a day in the coming week, or any later date. The schedule survives a restart. If VideoForge isn't running at that time (or the computer sleeps through it), the start is skipped and the Queue page tells you instead of starting late.
+- **Start when idle**: in the same popover, the queue starts whenever jobs are queued and the computer has had no input for a set time (60 minutes by default), optionally only between two times of day. A run it started pauses while you use the computer and resumes after 5 idle minutes. Works on Windows, macOS and Linux X11 (with `xprintidle`).
 
 ### Fixed
 

@@ -45,6 +45,7 @@ from videoforge.core.execute import process
 from videoforge.core.execute.control import Priority
 from videoforge.core.execute.mux import MuxSettings, extra_container
 from videoforge.core.execute.process import Cancelled, CancelToken, ToolError
+from videoforge.core.idle import IN_USE, RESUME_IDLE, IdleStart, idle_seconds
 from videoforge.core.job import (
     STEP_TAIL,
     JobResult,
@@ -114,6 +115,7 @@ SCHEDULE_SETTING = "scheduled_start"  # the store's record of Start at: epoch se
 # A scheduled start found this late (the computer slept through it) is dropped, not run: a queue starting
 # out of the blue hours later is worse than one that didn't start. One found past at launch is always dropped.
 SCHEDULE_GRACE = 600.0
+IDLE_SETTING = "idle_start"  # the store's IdleStart rule
 MAX_GROUP_NAME = 80
 
 
@@ -311,6 +313,7 @@ class Services:
     runner: Callable[..., None] = process.run  # the index lane's tool runner
     versions: Callable[[Tools, Sequence[str]], dict[str, str]] | None = tool_versions  # for job records
     send_notification: Sender = notify_send  # one message to one Apprise URL
+    idle_seconds: Callable[[], float | None] = idle_seconds  # since the last input; None where unreadable
 
 
 class JobQueue:
@@ -356,6 +359,10 @@ class JobQueue:
         self._scheduler: threading.Thread | None = None
         self._schedule_wake = threading.Event()
         self.schedule_tick = 15.0  # seconds between the scheduler's looks at the clock (it may sleep, or change)
+        self.idle_start = IdleStart.model_validate(store.get_global(IDLE_SETTING) or {})
+        self.idle_supported = False  # load() asks: whether this machine's input time can be read
+        self._idle_run = False  # the running queue was started by idle_start (pause_in_use applies to it)
+        self._idle_paused = False  # ... and is paused because the computer's in use
         self._indexer: threading.Thread | None = None
         self._index_active = False  # the lane's thread is working; cleared (under the lock) when it decides to stop
         self._index_order: list[str] = []  # the lane's jobs, in the order they're indexed
@@ -399,6 +406,9 @@ class JobQueue:
                 "stop_after_current": self._stop_after_current,
                 "scheduled_start": self._scheduled,  # epoch seconds, or None
                 "missed_start": self._missed_start,  # a scheduled start that was dropped (dismiss_missed_start)
+                "idle_start": self.idle_start.model_dump(),
+                "idle_supported": self.idle_supported,
+                "idle_paused": self._idle_paused,  # paused by idle_start's pause_in_use, resumes by itself
                 "paused": self._paused,
                 "priority": next((t.priority for t in self._tokens()), None),  # the Queue's choice, while running
                 "queued": sum(e.queued for e in self.entries()),
@@ -491,6 +501,13 @@ class JobQueue:
                     i for i in self._index_order if i not in lane
                 ]
                 self._save_lane()
+        self.idle_supported = self.services.idle_seconds() is not None
+        if self.idle_start.enabled:
+            if self.idle_supported:
+                logger.info("Start when idle: on (%d min)", self.idle_start.minutes)
+                self._wake_scheduler()
+            else:
+                logger.warning("Start when idle is on, but this system's idle time can't be read: it won't start")
         if (at := self.store.get_global(SCHEDULE_SETTING)) is not None:
             if at > time.time():
                 logger.info("Queue scheduled to start at %s", _clock(at))
@@ -1327,14 +1344,41 @@ class JobQueue:
             self._missed_start = None
         self._queue_changed()
 
+    def set_idle_start(self, rule: IdleStart) -> None:
+        """The Start when idle rule (a standing one, kept in the store). Turning it or its pause_in_use off
+        resumes a run it paused."""
+        with self._lock:
+            if self._closing:
+                return
+            if rule.enabled and not self.idle_supported:
+                raise ValueError("This system's idle time can't be read, so Start when idle can't work here")
+            self.idle_start = rule
+            self.store.set_global(IDLE_SETTING, rule.model_dump())
+            release = self._idle_paused and not (rule.enabled and rule.pause_in_use)
+            if rule.enabled:
+                self._wake_scheduler()
+        logger.info(
+            "Start when idle: %s",
+            f"on ({rule.minutes} min{f', {rule.start_from}-{rule.until}' if rule.start_from else ''})"
+            if rule.enabled
+            else "off",
+        )
+        if release:
+            self.resume(auto=True)
+        self._queue_changed()
+
     def _arm_schedule(self, at: float) -> None:
         with self._lock:
             self._scheduled = at
             self.store.set_global(SCHEDULE_SETTING, at)
-            self._schedule_wake.set()
-            if self._scheduler is None:
-                self._scheduler = threading.Thread(target=self._schedule_loop, name="queue-schedule", daemon=True)
-                self._scheduler.start()
+            self._wake_scheduler()
+
+    def _wake_scheduler(self) -> None:
+        """Under the lock: the scheduler looks again now (started if it isn't running)."""
+        self._schedule_wake.set()
+        if self._scheduler is None and not self._closing:
+            self._scheduler = threading.Thread(target=self._schedule_loop, name="queue-schedule", daemon=True)
+            self._scheduler.start()
 
     def _clear_schedule(self) -> None:
         """Under the lock: no scheduled start (the store's either)."""
@@ -1345,19 +1389,49 @@ class JobQueue:
 
     def _schedule_loop(self) -> None:
         """Looks at the wall clock every schedule_tick seconds, not one long sleep: a computer that sleeps, or
-        whose clock changes, is still on time (or found late, then SCHEDULE_GRACE decides)."""
+        whose clock changes, is still on time (or found late, then SCHEDULE_GRACE decides). Also watches the
+        idle time for idle_start."""
         while True:
             with self._lock:
                 at = self._scheduled
-                if at is None or self._closing:
+                watching = self.idle_start.enabled and self.idle_supported
+                if (at is None and not watching) or self._closing:
                     self._scheduler = None
                     return
                 self._schedule_wake.clear()
-            late = time.time() - at
-            if late < 0:
-                self._schedule_wake.wait(min(-late, self.schedule_tick))
-            else:
+            if at is not None and (late := time.time() - at) >= 0:
                 self._fire_schedule(at, late)
+                continue
+            if watching:
+                try:
+                    self._idle_tick()
+                except Exception:  # never the end of the scheduler
+                    logger.exception("Start when idle failed")
+            wait = self.schedule_tick if at is None else min(at - time.time(), self.schedule_tick)
+            self._schedule_wake.wait(max(wait, 0))
+
+    def _idle_tick(self) -> None:
+        """Start the queue once the computer's idle long enough (in the window); a run that started pauses
+        while the computer's in use and resumes once it's idle RESUME_IDLE again."""
+        if (idle := self.services.idle_seconds()) is None:
+            return
+        rule = self.idle_start
+        with self._lock:
+            if self._closing or not rule.enabled:
+                return
+            active, idle_run, idle_paused, paused = self._active, self._idle_run, self._idle_paused, self._paused
+            queued = sum(e.queued for e in self.entries())
+        if not active:
+            if queued and idle >= rule.minutes * 60 and rule.in_window(datetime.now().time()):
+                logger.info("Idle for %d min: starting %d queued job(s)", idle // 60, queued)
+                self.start(idle=True)
+        elif idle_run and rule.pause_in_use:
+            if not paused and idle < IN_USE:
+                logger.info("The computer's in use: queue paused until it's idle again")
+                self.pause(auto=True)
+            elif idle_paused and idle >= RESUME_IDLE:
+                logger.info("Idle again: queue resumed")
+                self.resume(auto=True)
 
     def _fire_schedule(self, at: float, late: float) -> None:
         with self._lock:
@@ -1380,13 +1454,16 @@ class JobQueue:
             return
         self._queue_changed()
 
-    def start(self) -> None:
-        self.resume()
+    def start(self, *, idle: bool = False) -> None:
+        """Run the queued jobs. `idle`: started by idle_start, so its pause_in_use applies."""
+        self.resume(auto=idle)
         with self._lock:
             if self._closing:
                 return
             self._clear_schedule()  # started by hand (or by the schedule, which already cleared it)
             self._stop_after_current = False
+            if not self._active or not idle:
+                self._idle_run, self._idle_paused = idle, False
             if not self._active:
                 self._active = True
                 self._worker = threading.Thread(target=self._work, name="queue-worker", daemon=True)
@@ -1437,21 +1514,30 @@ class JobQueue:
         tokens = [run.token for run in self._runs.values()]
         return tokens + ([self._index_cancel] if self._index_cancel is not None else [])
 
-    def pause(self) -> None:
-        """Suspend the running job's tools and the index lane's (nothing running: nothing to pause)."""
+    def pause(self, *, auto: bool = False) -> None:
+        """Suspend the running job's tools and the index lane's (nothing running: nothing to pause). `auto`:
+        idle_start's pause_in_use; a pause by the user takes the run back from it (it won't resume it)."""
         with self._lock:
             tokens = self._tokens()
             self._paused = bool(tokens) or self._paused
             for token in tokens:
                 token.pause()
+            self._idle_paused = auto and self._paused
+            if not auto:
+                self._idle_run = False
         self._queue_changed()
 
-    def resume(self) -> None:
+    def resume(self, *, auto: bool = False) -> None:
+        """Resume the paused tools. One by the user takes the run back from idle_start's pause_in_use."""
         with self._lock:
             was, self._paused = self._paused, False
             for token in self._tokens():
                 token.resume()
-        if was:
+            changed = was or self._idle_paused
+            self._idle_paused = False
+            if not auto:
+                self._idle_run = False
+        if changed:
             self._queue_changed()
 
     def set_priority(self, priority: Priority | None) -> None:
@@ -1565,6 +1651,7 @@ class JobQueue:
                 if run is None:
                     left = sum(e.queued for e in self.entries()) if self._stop_after_current else 0
                     self._active = False
+                    self._idle_run = self._idle_paused = False
                     self._settle()
                     self._queue_changed()
                     break
