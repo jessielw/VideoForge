@@ -1087,7 +1087,7 @@
               {/if}
             </section>
           {/if}
-          <section class="space-y-2">
+          <section class="space-y-2 rounded-md" data-filter-section="crop">
             <div class="flex items-center justify-between">
               <span class="section-label">Crop</span>
               <span class="readout text-xs text-muted-foreground">{src ? `${outW}×${outH}` : ''}</span>

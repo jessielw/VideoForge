@@ -2,14 +2,18 @@
   // A job's (or template's) filter chain: the steps in order, each switched on or off, moved, removed, or
   // its lines edited (an edge filter's side widths in boxes too); Add filter offers the built-in filters
   // by category, a click puts one in its place.
-  // The crop and resize steps are only moved here: their values are set in their own sections.
+  // The crop and resize steps are only moved here: their values are set in their own sections, which a
+  // click on the step goes to (the page marks them data-filter-section="crop" / "resize").
+  // A step moves with its arrows, or by dragging its grip to a gap between the others.
   import { app } from '../lib/state.svelte'
-  import { addFilter, moveStep } from '../lib/filterChain'
+  import { addFilter } from '../lib/filterChain'
   import { EDGE_SIDES, readSides, sidesLabel, writeSide, type EdgeSide } from '../lib/edgeSides'
+  import { follow, landing, moveTo } from '../lib/reorder'
   import { FILTER_CATEGORIES, type Crop, type FilterPreset, type FilterStep, type Resize } from '../lib/types'
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right'
   import ChevronUpIcon from '@lucide/svelte/icons/chevron-up'
+  import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical'
   import PlusIcon from '@lucide/svelte/icons/plus'
   import XIcon from '@lucide/svelte/icons/x'
   import { Button } from '$lib/components/ui/button'
@@ -55,6 +59,55 @@
     onchange()
   }
 
+  // The step at `from` to the gap `gap` (0 above the first step); the open step stays open as it moves.
+  function move(from: number, gap: number) {
+    const to = landing(from, gap)
+    if (to === from) return
+    if (expanded !== null) expanded = follow(expanded, from, to)
+    set(moveTo(filters, from, gap))
+  }
+
+  // A drag: the step held by its grip, and the gap the pointer is over (where the drop line shows).
+  let list = $state<HTMLOListElement>()
+  let drag = $state<{ from: number; gap: number } | null>(null)
+
+  function gapAt(y: number): number {
+    const rows = [...list!.children] as HTMLElement[]
+    const below = rows.findIndex((r) => {
+      const b = r.getBoundingClientRect()
+      return y < b.top + b.height / 2
+    })
+    return below < 0 ? rows.length : below
+  }
+
+  function grab(e: PointerEvent, i: number) {
+    if (disabled || e.button !== 0) return
+    e.preventDefault()
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    drag = { from: i, gap: i }
+  }
+  function dragMove(e: PointerEvent) {
+    if (drag) drag.gap = gapAt(e.clientY)
+  }
+  function drop() {
+    if (drag) move(drag.from, drag.gap)
+    drag = null
+  }
+
+  // Crop or Resize: to its section on this page, its first box focused and the section lit for a moment.
+  function goTo(step: string, from: HTMLElement) {
+    let target: HTMLElement | null = null
+    for (let el = from.parentElement; el && !target; el = el.parentElement)
+      target = el.querySelector<HTMLElement>(`[data-filter-section="${step}"]`)
+    if (!target) return
+    target.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    target.querySelector<HTMLElement>('input:not([disabled]), button:not([disabled])')?.focus({ preventScroll: true })
+    target.animate([{ boxShadow: '0 0 0 2px var(--color-primary)' }, { boxShadow: '0 0 0 2px transparent' }], {
+      duration: 1200,
+      easing: 'ease-out',
+    })
+  }
+
   function add(p: FilterPreset) {
     const [chain, at] = addFilter(filters, p, app.filterPresets)
     set(chain)
@@ -79,6 +132,8 @@
     set(filters.map((x, j) => (j === i ? { ...x, script: writeSide(x.script, side, width) } : x)))
   }
 </script>
+
+<svelte:window onkeydown={(e) => drag && e.key === 'Escape' && (drag = null)} />
 
 <section class="space-y-2">
   <div class="flex items-center justify-between">
@@ -123,11 +178,37 @@
     </Popover.Root>
   </div>
 
-  <ol class="divide-y rounded-lg border text-sm" class:opacity-50={disabled}>
+  <ol bind:this={list} class="divide-y rounded-lg border text-sm" class:opacity-50={disabled}>
     {#each filters as s, i (i)}
       {@const fixed = s.category === 'crop' || s.category === 'resize'}
-      <li class="step" class:open={expanded === i}>
-        <div class="flex items-center gap-1 py-1 pr-1 pl-2">
+      <!-- The drop line: above this step, or below the last; none in the gaps either side of the one held. -->
+      {@const line =
+        drag && landing(drag.from, drag.gap) !== drag.from
+          ? drag.gap === i
+            ? 'shadow-[inset_0_2px_0_var(--color-primary)]'
+            : drag.gap === filters.length && i === filters.length - 1
+              ? 'shadow-[inset_0_-2px_0_var(--color-primary)]'
+              : ''
+          : ''}
+      <li class="step {line}" class:open={expanded === i} class:opacity-50={drag?.from === i} data-step={s.name}>
+        <div class="flex items-center gap-1 py-1 pr-1 pl-0.5">
+          <Tip class="filter-step-tools flex shrink-0" text="Drag to move (or use the arrows)">
+            <span
+              class="flex h-6 w-4 touch-none items-center justify-center text-muted-foreground {disabled
+                ? 'cursor-default'
+                : drag
+                  ? 'cursor-grabbing'
+                  : 'cursor-grab'}"
+              aria-hidden="true"
+              data-grip
+              onpointerdown={(e) => grab(e, i)}
+              onpointermove={dragMove}
+              onpointerup={drop}
+              onpointercancel={() => (drag = null)}
+            >
+              <GripVerticalIcon class="size-3.5" />
+            </span>
+          </Tip>
           {#if fixed}
             <span class="size-4 shrink-0"></span>
           {:else}
@@ -140,13 +221,12 @@
           {/if}
           <Tip
             class="flex min-w-0 flex-1"
-            text={fixed ? `Set in the ${s.name} section` : expanded === i ? 'Hide its settings' : 'Show its settings'}
+            text={fixed ? `Go to the ${s.name} section` : expanded === i ? 'Hide its settings' : 'Show its settings'}
           >
             <button
-              class="flex min-w-0 flex-1 items-center gap-x-1 text-left disabled:cursor-default"
-              disabled={fixed}
+              class="flex min-w-0 flex-1 items-center gap-x-1 text-left"
               aria-expanded={fixed ? undefined : expanded === i}
-              onclick={() => (expanded = expanded === i ? null : i)}
+              onclick={(e) => (fixed ? goTo(s.category, e.currentTarget) : (expanded = expanded === i ? null : i))}
             >
               {#if fixed}
                 <span class="size-3.5 shrink-0"></span>
@@ -165,13 +245,13 @@
             </button>
           </Tip>
           <!-- Move and remove: shown on the hovered, focused or open row (a touch screen always shows them). -->
-          <span class="step-tools flex shrink-0 items-center gap-1">
+          <span class="filter-step-tools flex shrink-0 items-center gap-1">
             <Button
               variant="ghost"
               size="icon-xs"
               aria-label="Move {s.name} up"
               disabled={disabled || i === 0}
-              onclick={() => set(moveStep(filters, i, -1))}
+              onclick={() => move(i, i - 1)}
             >
               <ChevronUpIcon />
             </Button>
@@ -180,7 +260,7 @@
               size="icon-xs"
               aria-label="Move {s.name} down"
               disabled={disabled || i === filters.length - 1}
-              onclick={() => set(moveStep(filters, i, 1))}
+              onclick={() => move(i, i + 2)}
             >
               <ChevronDownIcon />
             </Button>
@@ -194,7 +274,8 @@
                 aria-label="Remove {s.name}"
                 {disabled}
                 onclick={() => {
-                  expanded = null
+                  if (expanded === i) expanded = null
+                  else if (expanded !== null && expanded > i) expanded--
                   set(filters.filter((_, j) => j !== i))
                 }}
               >
@@ -240,11 +321,11 @@
 
 <style>
   /* With a mouse, a row is its name and readout until it's pointed at or tabbed into. */
-  .step-tools {
+  :global(.filter-step-tools) {
     transition: opacity 120ms;
   }
   @media (hover: hover) and (pointer: fine) {
-    .step:not(:hover, :focus-within, .open) .step-tools {
+    .step:not(:hover, :focus-within, .open) :global(.filter-step-tools) {
       opacity: 0;
     }
   }

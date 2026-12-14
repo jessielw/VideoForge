@@ -562,6 +562,7 @@
             </div>
             <div
               class="grid grid-cols-[minmax(0,1fr)] items-baseline gap-2 text-sm @min-[24rem]/video:grid-cols-[7rem_minmax(0,1fr)]"
+              data-filter-section="crop"
             >
               <span class="text-muted-foreground">Crop</span>
               <div class="min-w-0 space-y-2">

@@ -505,3 +505,57 @@ test("a filter row's move and remove buttons show on the row pointed at, tabbed 
     })
   expect(errors).toEqual([])
 })
+
+const FILL = {
+  category: 'restoration' as const,
+  name: 'FillBorders',
+  script: "clip = core.fb.FillBorders(clip, left=2, top=0, right=2, bottom=0, mode='fillmargins')",
+  enabled: true,
+}
+const order = (page: Page) =>
+  page.locator('li[data-step]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-step')))
+
+test('a step dragged by its grip drops in the gap the line shows; the open step stays open as it moves', async ({
+  page,
+}) => {
+  const { errors } = await fixture(page, [FILL])
+  await expect.poll(() => order(page)).toEqual(['Crop', 'Deband', 'FillBorders', 'Resize'])
+  await page.getByRole('button', { name: /^Deband/ }).click() // open
+  const grip = page.locator('li[data-step="Deband"] [data-grip]')
+  const resize = (await page.locator('li[data-step="Resize"]').boundingBox())!
+  await grip.hover()
+  await page.mouse.down()
+  await page.mouse.move(resize.x + 40, resize.y + 2, { steps: 5 }) // upper half of Resize: the gap above it
+  await expect(page.locator('li[data-step="Resize"]')).toHaveClass(/inset_0_2px/)
+  await page.locator('section', { has: page.getByText('Filters', { exact: true }) }).last().screenshot({
+    path: '../build/queue-browser-results/filter-chain-drag.png',
+  })
+  await page.mouse.up()
+  await expect.poll(() => order(page)).toEqual(['Crop', 'FillBorders', 'Deband', 'Resize'])
+  await expect(page.getByRole('button', { name: /^Deband/ })).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('button', { name: /^FillBorders/ })).toHaveAttribute('aria-expanded', 'false')
+
+  // Escape mid-drag leaves the chain as it was; the arrows move the open step too.
+  await page.locator('li[data-step="Deband"] [data-grip]').hover()
+  await page.mouse.down()
+  await page.mouse.move(resize.x + 40, 0, { steps: 5 })
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect.poll(() => order(page)).toEqual(['Crop', 'FillBorders', 'Deband', 'Resize'])
+  await page.getByRole('button', { name: 'Move Deband up' }).click()
+  await expect.poll(() => order(page)).toEqual(['Crop', 'Deband', 'FillBorders', 'Resize'])
+  await expect(page.getByRole('button', { name: /^Deband/ })).toHaveAttribute('aria-expanded', 'true')
+  expect(errors).toEqual([])
+})
+
+test('the Crop and Resize steps go to their sections', async ({ page }) => {
+  const { errors } = await fixture(page)
+  await page.locator('li[data-step="Crop"]').getByRole('button', { name: /^Crop/ }).click()
+  await expect(page.locator('[data-filter-section="crop"] input').first()).toBeFocused()
+  await page
+    .locator('li[data-step="Resize"]')
+    .getByRole('button', { name: /^Resize/ })
+    .click()
+  await expect(page.locator('[data-filter-section="resize"] button').first()).toBeFocused()
+  expect(errors).toEqual([])
+})
