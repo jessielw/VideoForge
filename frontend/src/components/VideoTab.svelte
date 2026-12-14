@@ -727,6 +727,7 @@
         bind:zoom={vv.zoom}
         bind:boost={vv.boost}
         bind:scroll={vv.scroll}
+        bind:edges={vv.edges}
         {notice}
         sar={shape}
         marks={vv.marks}

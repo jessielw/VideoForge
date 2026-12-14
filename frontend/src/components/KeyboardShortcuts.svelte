@@ -54,6 +54,7 @@
         [['Home / End'], 'The first or last frame'],
         [['+ / -'], 'Zoom in or out'],
         [['S'], 'Save the frame as a PNG'],
+        [['E'], 'Crop view: show the four edges at once, or the whole frame'],
         [['M'], 'Bookmark the frame, or remove its bookmark'],
         [['[ / ]'], 'The previous or next bookmark'],
       ],

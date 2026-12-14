@@ -1,5 +1,5 @@
-// Where the video editor was left, per job: the side panel, the crop lines, frame, zoom, scroll, boost view, the
-// script editor's text (unsaved edits too), the compare and the frame bookmarks. Switching tabs, jobs or pages
+// Where the video editor was left, per job: the side panel, the crop lines, frame, zoom, scroll, the boost and
+// edges views, the script editor's text (unsaved edits too), the compare and the frame bookmarks. Switching tabs, jobs or pages
 // comes back to it; it goes when the job leaves the queue (or the page reloads), but the bookmarks are kept in
 // the browser's storage (lib/marks.ts) until the job leaves the queue.
 import { pruneMarks, readMarks } from './marks'
@@ -11,6 +11,7 @@ export type VideoView = {
   frame: number
   zoom: number // percent; 0 = fit
   boost: boolean
+  edges: boolean // the crop view shows its four edges at once
   scroll: { left: number; top: number }
   parts: ScriptParts | null
   body: string
@@ -38,6 +39,7 @@ export function videoView(jobId: string): VideoView {
       frame: 0,
       zoom: 0,
       boost: false,
+      edges: false,
       scroll: { left: 0, top: 0 },
       parts: null,
       body: '',

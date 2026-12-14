@@ -114,7 +114,9 @@ async function fixture(page: Page) {
     if (path.endsWith('/video/frame')) {
       frames.push(`${stage}:${url.searchParams.get('n')}`)
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="36"><rect width="64" height="36" fill="${COLOURS[stage]}"/></svg>`
-      return route.fulfill({ body: svg, contentType: 'image/svg+xml', headers: { 'X-Frame-Type': 'I' } })
+      const headers: Record<string, string> = { 'X-Frame-Type': 'I' }
+      if (stage === 'crop') headers['X-Crop-View'] = '1' // the margins are on: the crop lines are drawn
+      return route.fulfill({ body: svg, contentType: 'image/svg+xml', headers })
     }
     let json: unknown
     if (path === '/api/jobs') json = [job]
@@ -182,6 +184,38 @@ test("the filters' compare flips and splits the frame before and after them", as
   expect(errors).toEqual([])
 })
 
+test("Edges shows the four crop edges at once, at a close zoom; the wheel moves a panel's line, E goes back", async ({
+  page,
+}) => {
+  const { errors } = await fixture(page)
+  const edges = page.getByRole('button', { name: 'Edges', exact: true })
+  await edges.click()
+  await expect(edges).toHaveAttribute('aria-pressed', 'true')
+  const view = page.locator('[data-edges]')
+  for (const side of ['Top', 'Left', 'Right', 'Bottom'])
+    await expect(view.getByRole('group', { name: `${side} edge`, exact: true })).toBeVisible()
+  // On at Fit, it opens at a close look; zooming out stops short of Fit.
+  const zoom = page.getByRole('combobox', { name: 'Zoom', exact: true })
+  await expect(zoom).not.toHaveValue('0')
+  for (let i = 0; i < 12; i++) await page.getByRole('button', { name: 'Zoom out', exact: true }).click()
+  await expect(zoom).toHaveValue('25')
+
+  // The wheel on the top panel crops the top: 2 px a notch.
+  const top = view.getByRole('group', { name: 'Top edge', exact: true })
+  await top.hover()
+  await page.mouse.wheel(0, 100)
+  await expect(top.locator('[data-edge-label]')).toHaveText('Top 2')
+  await expect(view.locator('[data-edge-label="bottom"]')).toHaveText('Bottom 0')
+
+  // E (with the view focused) goes back to the whole frame.
+  await view.focus()
+  await page.keyboard.press('e')
+  await expect(view).toHaveCount(0)
+  await expect(edges).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('img', { name: 'Frame 0', exact: true })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
 test('bookmarks mark frames on the scrub bar, and [ and ] go between them; a time goes to its frame', async ({
   page,
 }) => {
@@ -245,7 +279,7 @@ test('the preview and the script check show their figures in the code font', asy
   await page.route('**/api/jobs/job-0/video/check', (route) => route.fulfill({ json: { ok: true, info } }))
   await page.reload()
   const mono = /^"?Cascadia Mono/
-  const sizeLine = page.getByText(/^64×36 · \d+%/)
+  const sizeLine = page.getByText(/^64×36 → 64×36 · \d+%/)
   await expect(sizeLine).toHaveCSS('font-family', mono) // the frame's size and zoom
   // The wider code font still fits the preview's toolbar at 1280 px.
   await page.setViewportSize({ width: 1280, height: 800 })

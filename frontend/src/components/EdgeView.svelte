@@ -1,0 +1,239 @@
+<script lang="ts">
+  // The crop stage's four edges at once (FramePreview's Edges view): a strip along the top and the bottom, the
+  // left and right edges between them, all at the preview's zoom. Each panel keeps its crop line across its
+  // middle, so a change to that side slides the picture under a line that stays put; a drag elsewhere moves
+  // along the edge (panels start at the edge's middle). Each panel edits its own side: the wheel moves it 2 px a
+  // notch (the main view's directions), a drag on the line moves it (the picture holds still until it's let go).
+  // Ctrl+wheel zooms all four, Shift+wheel moves along the edge. The keys go to the preview's handler (onkey).
+  // The same frame image is in all four, laid out with the main view's arithmetic: whole device pixels, the
+  // anamorphic shape (ax) across, the margins tinted and a one-pixel line just outside the kept picture.
+  import type { Crop } from '../lib/types'
+
+  type Side = keyof Crop
+
+  let {
+    src,
+    frame,
+    W,
+    H,
+    ax,
+    scale,
+    dpr,
+    crop,
+    background,
+    editable,
+    setSide,
+    onzoom,
+    onkey,
+  }: {
+    src: string
+    frame: number
+    W: number // the frame's size, px
+    H: number
+    ax: number // drawn ax times as wide as its rows' scale (an anamorphic frame at its shape)
+    scale: number // screen (device) pixels per frame pixel, down
+    dpr: number
+    crop: Crop
+    background: string // the matte
+    editable: boolean // the wheel and the lines edit the crop
+    setSide: (side: Side, v: number) => void // even, clamped (FramePreview's)
+    onzoom: (dir: number) => void
+    onkey: (e: KeyboardEvent) => void
+  } = $props()
+
+  const SIDES: Side[] = ['top', 'left', 'right', 'bottom']
+  const NAMES: Record<Side, string> = { top: 'Top', left: 'Left', right: 'Right', bottom: 'Bottom' }
+  const PAD = 24 // matte past the frame's ends, px
+  const HIT = 6 // how close to the line (screen px) a press grabs it
+  const across = (side: Side) => side === 'top' || side === 'bottom' // the panel runs across the frame
+
+  const css = $derived(scale / dpr) // CSS px per frame pixel, down
+  const cssX = $derived(css * ax) // and across
+  const snap = (v: number) => Math.round(v * scale) / dpr
+  const snapX = (v: number) => Math.round(v * scale * ax) / dpr
+  const dev = (v: number) => Math.round(v * dpr) / dpr // on a whole device pixel
+  const dispW = $derived(Math.floor(W * scale * ax) / dpr)
+  const dispH = $derived(Math.floor(H * scale) / dpr)
+
+  let size = $state<Record<Side, { w: number; h: number }>>({
+    top: { w: 0, h: 0 },
+    left: { w: 0, h: 0 },
+    right: { w: 0, h: 0 },
+    bottom: { w: 0, h: 0 },
+  })
+  // Where each panel looks along its edge: the frame pixel at its middle (null: the edge's middle).
+  let along = $state<Record<Side, number | null>>({ top: null, left: null, right: null, bottom: null })
+  let near = $state<Side | null>(null) // the pointer is on this panel's line, so a press drags it
+  // A line being dragged: the picture holds where it was (cross) until it's let go.
+  let held = $state<{ side: Side; id: number; from: number; at: number; cross: number } | null>(null)
+  let pan = $state<{ side: Side; id: number; from: number; at: number } | null>(null)
+  let wheelRest = 0 // touchpads scroll in small steps; they add up to a notch
+
+  // The line's place in the frame, CSS px from its left (or top) edge, down (or across) the panel.
+  function linePos(side: Side) {
+    if (side === 'top') return snap(crop.top)
+    if (side === 'bottom') return dispH - snap(crop.bottom)
+    if (side === 'left') return snapX(crop.left)
+    return dispW - snapX(crop.right)
+  }
+
+  // The range along the edge a panel's middle can show: the frame's ends with PAD of matte past them.
+  function alongRange(side: Side) {
+    const room = across(side) ? size[side].w : size[side].h
+    const unit = across(side) ? cssX : css
+    const len = across(side) ? W : H
+    return { lo: (room / 2 - PAD) / unit, hi: len - (room / 2 - PAD) / unit, mid: len / 2 }
+  }
+
+  function alongOf(side: Side) {
+    const { lo, hi, mid } = alongRange(side)
+    return lo > hi ? mid : Math.max(lo, Math.min(hi, along[side] ?? mid))
+  }
+
+  // The frame's place in a panel: the line across its middle, the edge at the panel's place along it.
+  function place(side: Side) {
+    const { w, h } = size[side]
+    const room = across(side) ? w : h
+    const unit = across(side) ? cssX : css
+    const off = dev(room / 2 - alongOf(side) * unit)
+    const cross = held?.side === side ? held.cross : dev((across(side) ? h : w) / 2 - linePos(side))
+    return across(side) ? { x: off, y: cross } : { x: cross, y: off }
+  }
+
+  // The pointer's distance from the panel's line, screen px.
+  function fromLine(side: Side, e: MouseEvent, panel: HTMLElement) {
+    const r = panel.getBoundingClientRect()
+    const p = place(side)
+    return across(side) ? e.clientY - r.top - (p.y + linePos(side)) : e.clientX - r.left - (p.x + linePos(side))
+  }
+
+  function onwheel(side: Side, e: WheelEvent) {
+    e.preventDefault()
+    if (e.ctrlKey || e.metaKey) return onzoom(e.deltaY > 0 ? -1 : 1)
+    const d0 = (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 40 : 1)
+    if (e.shiftKey || !editable) {
+      along[side] = alongOf(side) + d0 / (across(side) ? cssX : css)
+      along[side] = alongOf(side)
+      return
+    }
+    let d = d0
+    if (Math.abs(d) < 50) {
+      wheelRest += d
+      if (Math.abs(wheelRest) < 50) return
+      d = wheelRest
+    }
+    wheelRest = 0
+    // The top and bottom lines follow the wheel (down moves them down); down crops the left and right in.
+    setSide(side, crop[side] + 2 * Math.sign(d) * (side === 'bottom' ? -1 : 1))
+  }
+
+  function onpointerdown(side: Side, e: PointerEvent) {
+    if (e.button !== 0) return
+    const panel = e.currentTarget as HTMLElement
+    const at = across(side) ? e.clientX : e.clientY
+    if (editable && Math.abs(fromLine(side, e, panel)) <= HIT) {
+      const p = place(side)
+      held = {
+        side,
+        id: e.pointerId,
+        from: crop[side],
+        at: across(side) ? e.clientY : e.clientX,
+        cross: across(side) ? p.y : p.x,
+      }
+    } else pan = { side, id: e.pointerId, from: alongOf(side), at }
+    panel.setPointerCapture(e.pointerId)
+  }
+
+  function onpointermove(side: Side, e: PointerEvent) {
+    if (held?.side === side && e.pointerId === held.id) {
+      // The line follows the pointer over the held picture: down (or right) moves it down (or right).
+      const d = (across(side) ? e.clientY : e.clientX) - held.at
+      const px = d / (across(side) ? css : cssX)
+      setSide(side, held.from + (side === 'top' || side === 'left' ? px : -px))
+    } else if (pan?.side === side && e.pointerId === pan.id) {
+      const d = (across(side) ? e.clientX : e.clientY) - pan.at
+      along[side] = pan.from - d / (across(side) ? cssX : css)
+      along[side] = alongOf(side)
+    } else if (editable) {
+      near = Math.abs(fromLine(side, e, e.currentTarget as HTMLElement)) <= HIT ? side : null
+    }
+  }
+
+  function onpointerup(e: PointerEvent) {
+    if (held && e.pointerId === held.id) held = null
+    if (pan && e.pointerId === pan.id) pan = null
+    ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
+  }
+
+  function cursor(side: Side) {
+    if (held?.side === side || (!held && near === side)) return across(side) ? 'cursor-ns-resize' : 'cursor-ew-resize'
+    return pan?.side === side ? 'cursor-grabbing' : 'cursor-grab'
+  }
+</script>
+
+<!-- A focusable view: the preview's keys (frames, zoom, save) work here too. -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+<div
+  class="absolute inset-0 grid grid-cols-2 grid-rows-[1fr_2fr_1fr] gap-px border border-border bg-border outline-none focus:border-primary/60"
+  tabindex="0"
+  role="application"
+  aria-label="Frame {frame}, the four crop edges: arrow keys step, Ctrl+wheel zooms, {editable
+    ? "the wheel moves a panel's crop line, a drag on the line moves it, a drag elsewhere or Shift+wheel moves along the edge"
+    : 'a drag moves along the edge'}"
+  onkeydown={onkey}
+  data-edges
+>
+  {#each SIDES as side (side)}
+    {@const p = place(side)}
+    {@const t = snap(crop.top)}
+    {@const b = snap(crop.bottom)}
+    {@const px = 1 / dpr}
+    {@const line = (s: Side) => (s === side ? 'var(--primary)' : 'var(--destructive)')}
+    <div
+      class="relative overflow-hidden touch-none {across(side) ? 'col-span-2' : ''} {cursor(side)}"
+      style="background:{background}"
+      bind:clientWidth={size[side].w}
+      bind:clientHeight={size[side].h}
+      onwheel={(e) => onwheel(side, e)}
+      onpointerdown={(e) => onpointerdown(side, e)}
+      onpointermove={(e) => onpointermove(side, e)}
+      {onpointerup}
+      onpointercancel={onpointerup}
+      onpointerleave={() => !held && (near = null)}
+      data-edge={side}
+      role="group"
+      aria-label="{NAMES[side]} edge"
+    >
+      <div class="absolute" style="left:{p.x}px;top:{p.y}px;width:{dispW}px;height:{dispH}px">
+        <img
+          {src}
+          alt="Frame {frame}, {side} edge"
+          draggable="false"
+          class="block h-full w-full select-none"
+          style="image-rendering: {scale >= 1 ? 'pixelated' : 'auto'}"
+        />
+        <div class="pointer-events-none absolute inset-0">
+          <div class="absolute inset-x-0 top-0 bg-destructive/35" style="height:{t}px"></div>
+          <div class="absolute inset-x-0 bottom-0 bg-destructive/35" style="height:{b}px"></div>
+          <div
+            class="absolute left-0 bg-destructive/35"
+            style="top:{t}px;bottom:{b}px;width:{snapX(crop.left)}px"
+          ></div>
+          <div
+            class="absolute right-0 bg-destructive/35"
+            style="top:{t}px;bottom:{b}px;width:{snapX(crop.right)}px"
+          ></div>
+          <div
+            class="absolute box-border"
+            style="left:{snapX(crop.left) - px}px;top:{t - px}px;right:{snapX(crop.right) - px}px;bottom:{b -
+              px}px;border:{px}px solid;border-color:{line('top')} {line('right')} {line('bottom')} {line('left')}"
+          ></div>
+        </div>
+      </div>
+      <span
+        class="readout pointer-events-none absolute top-1.5 left-1.5 bg-black/70 px-1.5 py-0.5 text-xs text-white"
+        data-edge-label={side}>{NAMES[side]} {crop[side]}</span
+      >
+    </div>
+  {/each}
+</div>

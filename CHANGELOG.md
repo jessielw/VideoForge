@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Edges** in the Video tab's crop view shows all four crop edges at once, at the same zoom. Each panel stays on its own crop line, and the wheel or a drag moves that side. Press **E** to switch between the edges and the whole frame.
+
 ## [0.2.7] - 2026-12-5
 
 ### Added
