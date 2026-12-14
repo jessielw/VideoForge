@@ -1245,3 +1245,23 @@ def test_rektlvls_preset_adjusts_only_its_lines():
     exec(preset.script.replace("rowval=[0, 0]", "rowval=[20, -20]"), ns)  # noqa: S102 - the built-in preset
     y = ns["clip"].get_frame(0)[0]
     assert y[0, 5] > 60 and y[35, 5] < 60 and y[1, 5] == 60 and y[18, 0] == 60
+
+
+def test_gamma_fix_preset_darkens_luma_only():
+    """The 0.88 gamma fix (awsmfunc.fixlvls) darkens the luma of a source brighter for the gamma bug, keeps its
+    chroma, and gives back the clip's own format (it works in 32-bit float inside)."""
+    import vapoursynth as vs
+
+    core = vs.core
+    try:
+        import awsmfunc  # noqa: F401
+    except ImportError:
+        pytest.skip("no awsmfunc")
+    preset = next(p for p in PRESETS if p.family == "Gamma fix (0.88)")
+    for fmt, scale in ((vs.YUV420P8, 1), (vs.YUV420P16, 256)):
+        clip = core.std.BlankClip(width=64, height=36, format=fmt, color=[100 * scale, 140 * scale, 110 * scale])
+        ns = {"vs": vs, "core": core, "clip": clip}
+        exec(preset.script, ns)  # noqa: S102 - the built-in preset
+        assert ns["clip"].format.id == clip.format.id
+        f = ns["clip"].get_frame(0)
+        assert f[0][0, 0] < 100 * scale and (f[1][0, 0], f[2][0, 0]) == (140 * scale, 110 * scale)
