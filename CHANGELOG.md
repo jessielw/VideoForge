@@ -8,11 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Edges** in the Video tab's crop view shows all four crop edges at once, laid out like the frame and at the same zoom, with the whole frame in the middle as a map of where each panel looks. Each panel stays on its own crop line, the wheel, a drag or the − / + on its label moves that side, and × resets it. Press **E** to switch between the edges and the whole frame.
+- **Edges** in the Video tab's crop view shows all four crop edges at once, laid out like the frame and at the same zoom, with the whole frame in the middle as a map of where each panel looks. Each panel stays on its own crop line, the wheel, a drag or the − / + on its label moves that side, and × resets it. Press **E** to switch between the edges and the whole frame. Turning it on expands the video editor, and turning it off restores it.
 
 ### Fixed
 
 - Dragging a crop line slowly no longer saves the crop and renders the frame again before you let go.
+- The Video tab no longer jumps while a change saves: the preview's spinner shows the save instead of a line above it.
 
 ## [0.2.7] - 2026-12-5
 

@@ -118,6 +118,12 @@ async function fixture(page: Page) {
       if (stage === 'crop') headers['X-Crop-View'] = '1' // the margins are on: the crop lines are drawn
       return route.fulfill({ body: svg, contentType: 'image/svg+xml', headers })
     }
+    if (route.request().method() !== 'GET' && path === '/api/jobs/job-0') {
+      // A save: the job as changed, a moment later (long enough to see what shows meanwhile).
+      detail.spec = { ...detail.spec, ...route.request().postDataJSON() }
+      await new Promise((r) => setTimeout(r, 300))
+      return route.fulfill({ json: detail })
+    }
     let json: unknown
     if (path === '/api/jobs') json = [job]
     else if (path === '/api/health') json = { ok: true, version: 'test' }
@@ -192,6 +198,8 @@ test("Edges shows the four crop edges at once, at a close zoom; the wheel moves 
   await edges.click()
   await expect(edges).toHaveAttribute('aria-pressed', 'true')
   const view = page.locator('[data-edges]')
+  // It expands the editor for room, and turning it off restores it.
+  await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible()
   for (const side of ['Top', 'Left', 'Right', 'Bottom'])
     await expect(view.getByRole('group', { name: `${side} edge`, exact: true })).toBeVisible()
   // On at Fit, it opens at a close look; zooming out stops at 100%, and Fit can't be picked.
@@ -237,6 +245,12 @@ test("Edges shows the four crop edges at once, at a close zoom; the wheel moves 
   await page.keyboard.press('e')
   await expect(view).toHaveCount(0)
   await expect(edges).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: 'Expand', exact: true })).toBeVisible()
+  // Expanded beforehand, it stays expanded when the edges go.
+  await page.getByRole('button', { name: 'Expand', exact: true }).click()
+  await edges.click()
+  await edges.click()
+  await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible()
   await expect(page.getByRole('img', { name: 'Frame 0', exact: true })).toBeVisible()
   expect(errors).toEqual([])
 })
@@ -260,6 +274,30 @@ test('a dragged crop line saves once, when it is let go, however slow the drag',
   await expect(top.locator('[data-edge-label]')).not.toHaveText('Top 0')
   await page.mouse.up()
   await expect.poll(() => saves.length).toBe(1)
+  expect(errors).toEqual([])
+})
+
+test("a crop change saves without moving the page: the edges keep their size while it's saved", async ({ page }) => {
+  const { errors } = await fixture(page)
+  await page.getByRole('button', { name: 'Edges', exact: true }).click()
+  const view = page.locator('[data-edges]')
+  await expect(view).toBeVisible()
+  // The view's height on every frame drawn from the click on.
+  await page.evaluate(() => {
+    const w = window as unknown as { heights: number[] }
+    w.heights = []
+    const tick = () => {
+      const el = document.querySelector('[data-edges]')
+      w.heights.push(el ? Math.round(el.getBoundingClientRect().height) : -1)
+      requestAnimationFrame(tick)
+    }
+    tick()
+  })
+  await page.getByRole('button', { name: 'Crop 2 px more from the left' }).click()
+  await expect(page.getByRole('status', { name: 'Saving the change' })).toBeVisible()
+  await expect(page.getByRole('status', { name: 'Saving the change' })).toHaveCount(0)
+  const heights = await page.evaluate(() => (window as unknown as { heights: number[] }).heights)
+  expect(new Set(heights).size).toBe(1)
   expect(errors).toEqual([])
 })
 

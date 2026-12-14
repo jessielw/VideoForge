@@ -141,6 +141,20 @@
   // Expanded is for this tab only: leaving it (another tab, job or page) puts the layout back.
   $effect(() => () => (layout.videoExpanded = false))
 
+  // Turning the edges view on expands the editor, for room; turning it off restores it, unless it was
+  // expanded before (then it stays as it was).
+  let expandedForEdges = false
+  function setEdges(on: boolean) {
+    vv.edges = on
+    if (on && !layout.videoExpanded) {
+      layout.videoExpanded = true
+      expandedForEdges = true
+    } else if (!on && expandedForEdges) {
+      layout.videoExpanded = false
+      expandedForEdges = false
+    }
+  }
+
   // A new job (or a change made elsewhere) resets the local copy. Not while an edit waits to be
   // saved: a save landing mid-wheel would put back the crop it sent, and the next save would keep it.
   let lastJob = ''
@@ -619,17 +633,13 @@
     : 'h-full @max-[44rem]/job-tab:h-auto'}"
 >
   <div class="flex min-w-0 flex-1 flex-col gap-2 @max-[44rem]/job-tab:h-[60vh] @max-[44rem]/job-tab:flex-none">
-    {#if saving || (infoError && !scripting)}
-      <div class="flex items-center gap-2">
-        {#if saving}<span class="text-xs text-muted-foreground">saving…</span>{/if}
-        <!-- in full: a missing plugin's line, then the raw error under it -->
-        {#if infoError && !scripting}<p
-            class="max-h-24 min-w-0 overflow-y-auto text-xs whitespace-pre-line text-destructive"
-          >
-            {infoError}
-          </p>{/if}
-      </div>
-    {/if}
+    <!-- A save shows as the preview's spinner (saving), so the layout holds still; an error takes a line. -->
+    <!-- in full: a missing plugin's line, then the raw error under it -->
+    {#if infoError && !scripting}<p
+        class="max-h-24 min-w-0 overflow-y-auto text-xs whitespace-pre-line text-destructive"
+      >
+        {infoError}
+      </p>{/if}
     {#if !ready}
       <div
         class="flex flex-1 flex-col items-center justify-center gap-4 rounded-lg border p-6 text-center"
@@ -727,8 +737,9 @@
         bind:zoom={vv.zoom}
         bind:boost={vv.boost}
         bind:scroll={vv.scroll}
-        bind:edges={vv.edges}
+        bind:edges={() => vv.edges, setEdges}
         {notice}
+        {saving}
         sar={shape}
         marks={vv.marks}
         onmark={mark}

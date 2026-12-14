@@ -68,6 +68,7 @@
     boost = $bindable(false),
     scroll = $bindable({ left: 0, top: 0 }),
     notice = null,
+    saving = false,
     sar = 1,
     oncrop,
     tools,
@@ -92,6 +93,7 @@
     boost?: boolean
     scroll?: { left: number; top: number }
     notice?: { text: string; tone: 'muted' | 'bad' } | null
+    saving?: boolean // a change is being saved: the spinner shows (over the frame, so nothing moves)
     sar?: number // the frame's pixel aspect ratio (width / height of one pixel)
     oncrop?: (crop: Crop) => void // set: the wheel and the crop lines edit the crop (crop stage only)
     tools?: Snippet // more toolbar controls, after Matte
@@ -963,11 +965,16 @@
       </div>
     {/if}
 
-    {#if src && slow}
+    <!-- Over the frame, never beside it: a save or a load doesn't move the page. In the edges view it sits
+         bottom right, clear of the panels' chips. -->
+    {#if src && (slow || saving)}
       <div
-        class="pointer-events-none absolute top-3 right-3 rounded-full bg-black/60 p-1.5 text-white"
+        class="pointer-events-none absolute {edging
+          ? 'right-3 bottom-3'
+          : 'top-3 right-3'} rounded-full bg-black/60 p-1.5 text-white"
         role="status"
-        aria-label="Loading the frame"
+        aria-label={saving ? 'Saving the change' : 'Loading the frame'}
+        data-busy
       >
         <LoaderCircleIcon class="size-4 animate-spin" />
       </div>
