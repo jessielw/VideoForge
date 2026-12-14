@@ -519,12 +519,28 @@
     return { side, near: Math.abs(d[side]) <= HIT }
   }
 
-  // Even, and never past the opposite side (MIN_OUT left between them).
-  function setSide(side: keyof Crop, v: number) {
-    const c = crop!
+  // A line being dragged moves a draft: the lines follow it, and the crop is saved (and the frame rendered again)
+  // once, when it's let go (commitDraft).
+  let draft = $state<Crop | null>(null)
+  const shownCrop = $derived(draft ?? crop)
+
+  // Even, and never past the opposite side (MIN_OUT left between them). live: into the draft, not saved yet.
+  function setSide(side: keyof Crop, v: number, live = false) {
+    const c = draft ?? crop!
     const max = Math.floor(((side === 'left' || side === 'right' ? W : H) - c[OPPOSITE[side]] - MIN_OUT) / 2) * 2
     v = Math.max(0, Math.min(max, Math.round(v / 2) * 2))
-    if (v !== c[side]) oncrop!({ ...c, [side]: v })
+    if (live) {
+      if (v !== c[side]) draft = { ...c, [side]: v }
+      return
+    }
+    draft = null
+    if (v !== crop![side] || c !== crop) oncrop!({ ...c, [side]: v })
+  }
+
+  function commitDraft() {
+    const d = draft
+    draft = null
+    if (d && crop && (Object.keys(d) as (keyof Crop)[]).some((k) => d[k] !== crop[k])) oncrop!(d)
   }
 
   // The top and bottom lines follow the wheel (down moves them down); down crops the left and right in.
@@ -546,7 +562,7 @@
     if (cropDrag) {
       const { x, y } = framePoint(e)
       const s = cropDrag.side
-      setSide(s, s === 'left' ? x : s === 'right' ? W - x : s === 'top' ? y : H - y)
+      setSide(s, s === 'left' ? x : s === 'right' ? W - x : s === 'top' ? y : H - y, true)
     } else if (!panning) {
       const n = nearestLine(e)
       armed = n.side
@@ -604,6 +620,7 @@
   function onpointerup(e: PointerEvent) {
     if (cropDrag && e.pointerId === cropDrag.id) {
       cropDrag = null
+      commitDraft()
       viewport?.releasePointerCapture(e.pointerId)
     }
     if (e.pointerId === drag.id) {
@@ -737,8 +754,8 @@
     e.stopPropagation()
     splitAt = Math.max(0, Math.min(1, splitAt + d * (e.shiftKey ? 0.1 : 0.01)))
   }
-  const outW = $derived(crop ? W - crop.left - crop.right : W)
-  const outH = $derived(crop ? H - crop.top - crop.bottom : H)
+  const outW = $derived(shownCrop ? W - shownCrop.left - shownCrop.right : W)
+  const outH = $derived(shownCrop ? H - shownCrop.top - shownCrop.bottom : H)
   // The crop stage's frame came back without its margins: a filter after the crop changes the frame.
   const unlined = $derived(!!src && !loading && stage === 'crop' && !cropView)
 </script>
@@ -821,10 +838,11 @@
         {ax}
         {scale}
         {dpr}
-        {crop}
+        crop={shownCrop!}
         background={MATTES[matte]}
         editable={cropping}
         {setSide}
+        oncommit={commitDraft}
         onzoom={(d) => zoomBy(d)}
         {onkey}
       />
@@ -901,11 +919,11 @@
                   ></div>
                 </div>
               {/if}
-              {#if lined && crop}
+              {#if lined && shownCrop}
                 {@const band = (side: keyof Crop) => (armed === side ? 'bg-destructive/55' : 'bg-destructive/35')}
                 {@const line = (side: keyof Crop) => (armed === side ? 'var(--primary)' : 'var(--destructive)')}
-                {@const t = snap(crop.top)}
-                {@const b = snap(crop.bottom)}
+                {@const t = snap(shownCrop.top)}
+                {@const b = snap(shownCrop.bottom)}
                 {@const px = 1 / dpr}
                 <div class="pointer-events-none absolute inset-0">
                   <!-- The cropped-off margins, tinted. -->
@@ -913,19 +931,19 @@
                   <div class="absolute inset-x-0 bottom-0 {band('bottom')}" style="height:{b}px"></div>
                   <div
                     class="absolute left-0 {band('left')}"
-                    style="top:{t}px;bottom:{b}px;width:{snapX(crop.left)}px"
+                    style="top:{t}px;bottom:{b}px;width:{snapX(shownCrop.left)}px"
                   ></div>
                   <div
                     class="absolute right-0 {band('right')}"
-                    style="top:{t}px;bottom:{b}px;width:{snapX(crop.right)}px"
+                    style="top:{t}px;bottom:{b}px;width:{snapX(shownCrop.right)}px"
                   ></div>
                   <!-- The lines: one screen pixel just outside the kept picture, so none of its pixels is covered. -->
                   <div
                     class="absolute box-border"
-                    style="left:{snapX(crop.left) - px}px;top:{t - px}px;right:{snapX(crop.right) - px}px;bottom:{b -
-                      px}px;border:{px}px solid;border-color:{line('top')} {line('right')} {line('bottom')} {line(
-                      'left',
-                    )}"
+                    style="left:{snapX(shownCrop.left) - px}px;top:{t - px}px;right:{snapX(shownCrop.right) -
+                      px}px;bottom:{b - px}px;border:{px}px solid;border-color:{line('top')} {line('right')} {line(
+                      'bottom',
+                    )} {line('left')}"
                   ></div>
                   <!-- The side the wheel moves is marked on the matte too, just outside the frame. -->
                   {#if cropping && armed}

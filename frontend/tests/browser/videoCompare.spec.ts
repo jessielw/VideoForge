@@ -241,6 +241,28 @@ test("Edges shows the four crop edges at once, at a close zoom; the wheel moves 
   expect(errors).toEqual([])
 })
 
+test('a dragged crop line saves once, when it is let go, however slow the drag', async ({ page }) => {
+  const { errors } = await fixture(page)
+  const saves: string[] = []
+  page.on('request', (r) => r.method() !== 'GET' && r.url().includes('/api/jobs/job-0') && saves.push(r.url()))
+  await page.getByRole('button', { name: 'Edges', exact: true }).click()
+  const top = page.locator('[data-edge="top"]')
+  const box = (await top.boundingBox())!
+  // The frame's edge sits 24 px in from the panel's outer side: with nothing cropped, so does the line.
+  const x = box.x + box.width / 2
+  await page.mouse.move(x, box.y + 24)
+  await page.mouse.down()
+  for (let i = 1; i <= 3; i++) {
+    await page.mouse.move(x, box.y + 24 + i * 4)
+    await page.waitForTimeout(450) // past the editor's save delay
+  }
+  expect(saves).toEqual([])
+  await expect(top.locator('[data-edge-label]')).not.toHaveText('Top 0')
+  await page.mouse.up()
+  await expect.poll(() => saves.length).toBe(1)
+  expect(errors).toEqual([])
+})
+
 test('bookmarks mark frames on the scrub bar, and [ and ] go between them; a time goes to its frame', async ({
   page,
 }) => {

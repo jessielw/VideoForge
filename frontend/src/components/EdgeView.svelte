@@ -30,6 +30,7 @@
     background,
     editable,
     setSide,
+    oncommit,
     onzoom,
     onkey,
   }: {
@@ -43,7 +44,8 @@
     crop: Crop
     background: string // the matte
     editable: boolean // the wheel and the lines edit the crop
-    setSide: (side: Side, v: number) => void // even, clamped (FramePreview's)
+    setSide: (side: Side, v: number, live?: boolean) => void // even, clamped (FramePreview's); live: a draft
+    oncommit: () => void // a dragged line let go: the draft is saved
     onzoom: (dir: number) => void
     onkey: (e: KeyboardEvent) => void
   } = $props()
@@ -206,7 +208,7 @@
       // The line follows the pointer over the held picture: down (or right) moves it down (or right).
       const d = (across(side) ? e.clientY : e.clientX) - held.at
       const px = d / (across(side) ? css : cssX)
-      setSide(side, held.from + (side === 'top' || side === 'left' ? px : -px))
+      setSide(side, held.from + (side === 'top' || side === 'left' ? px : -px), true)
     } else if (pan?.side === side && e.pointerId === pan.id) {
       const d = (across(side) ? e.clientX : e.clientY) - pan.at
       along[side] = pan.from - d / (across(side) ? cssX : css)
@@ -217,7 +219,10 @@
   }
 
   function onpointerup(e: PointerEvent) {
-    if (held && e.pointerId === held.id) held = null
+    if (held && e.pointerId === held.id) {
+      held = null
+      oncommit()
+    }
     if (pan && e.pointerId === pan.id) pan = null
     ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
   }
