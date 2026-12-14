@@ -64,7 +64,7 @@ The schedule is kept if VideoForge restarts, but VideoForge has to be running at
 
 ### Start when idle
 
-The same popover has **Start when idle**, a standing rule: whenever jobs are queued, the queue isn't running and the computer has had no keyboard or mouse input for the minutes you set (60 by default), the queue starts. **Only between** limits it to a window of the day, such as 01:00 to 07:00; a window past midnight works. Watching a video without touching anything counts as idle, so the window is how you keep it to the hours you're away. While the rule is on, the alarm clock shows a moon.
+The same popover has **Start when idle**, a standing rule: whenever jobs are queued, the queue isn't running and the computer has had no keyboard or mouse input for the minutes you set (60 by default), the queue starts. **Only between set times** limits it to a window of the day, such as 01:00 to 07:00; a window past midnight works. Watching a video without touching anything counts as idle, so the window is how you keep it to the hours you're away. While the rule is on, the alarm clock shows a moon.
 
 **Pause while I'm using the computer** (on by default) pauses a run the rule started as soon as you use the computer, and resumes it after 5 minutes without input. Pausing or resuming it yourself takes it over: the rule leaves that run alone. A queue you start yourself is never paused for use.
 

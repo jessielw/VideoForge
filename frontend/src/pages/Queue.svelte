@@ -1245,7 +1245,7 @@
                 {/snippet}
               </Popover.Trigger>
             </Tip>
-            <Popover.Content align="start" class="w-80 space-y-3">
+            <Popover.Content align="start" class="w-[22rem] space-y-3">
               {#if app.queue.running}
                 <p class="text-xs text-muted-foreground">
                   The queue is running. A start time can be set once it stops.
@@ -1295,21 +1295,21 @@
                     VideoForge can't read this system's idle time (Docker, Wayland, or Linux without xprintidle).
                   </p>
                 {:else}
-                  <label class="flex items-center gap-2 text-sm">
+                  <label class="flex items-center gap-2 text-sm whitespace-nowrap">
                     <Checkbox bind:checked={idleDraft.enabled} />
-                    <span>When the computer has been idle</span>
+                    <span>Idle for at least</span>
                     <Input
                       aria-label="Idle minutes"
                       type="number"
                       min={1}
                       max={1440}
-                      class="h-7 w-16"
+                      class="h-8 w-20"
                       bind:value={idleDraft.minutes}
                       disabled={!idleDraft.enabled}
                     />
                     <span>min</span>
                   </label>
-                  <label class="flex flex-wrap items-center gap-2 text-sm">
+                  <label class="flex items-center gap-2 text-sm">
                     <Checkbox
                       disabled={!idleDraft.enabled}
                       bind:checked={
@@ -1320,33 +1320,34 @@
                         }
                       }
                     />
-                    <span>Only between</span>
-                    {#if idleDraft.start_from !== null}
+                    <span>Only between set times</span>
+                  </label>
+                  {#if idleDraft.start_from !== null}
+                    <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2 pl-6 text-sm">
                       <Input
                         aria-label="From"
                         type="time"
-                        class="h-7 w-24"
+                        class="h-8 w-full min-w-0"
                         bind:value={idleDraft.start_from}
                         disabled={!idleDraft.enabled}
                       />
-                      <span>and</span>
+                      <span class="text-muted-foreground">to</span>
                       <Input
                         aria-label="Until"
                         type="time"
-                        class="h-7 w-24"
+                        class="h-8 w-full min-w-0"
                         bind:value={idleDraft.until}
                         disabled={!idleDraft.enabled}
                       />
-                    {/if}
-                  </label>
+                    </div>
+                  {/if}
                   <label class="flex items-center gap-2 text-sm">
                     <Checkbox bind:checked={idleDraft.pause_in_use} disabled={!idleDraft.enabled} />
                     <span>Pause while I'm using the computer</span>
                   </label>
                   <p class="text-xs text-muted-foreground">
-                    Starts whenever jobs are queued and the computer is idle, not just once. A run it started pauses
-                    when you use the computer and resumes after 5 minutes idle; pausing or resuming it yourself turns
-                    that off for the run. Watching a video counts as idle, so set the hours you're away.
+                    Starts any time jobs are queued and the computer is idle. A run it starts pauses when you're back
+                    and resumes after 5 idle minutes. Watching a video counts as idle, so set the hours you're away.
                   </p>
                   <div class="flex justify-end">
                     <Button size="sm" disabled={!idleChanged || idleDraft.minutes < 1} onclick={saveIdle}>Save</Button>
