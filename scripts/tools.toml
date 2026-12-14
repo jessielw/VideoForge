@@ -207,24 +207,24 @@ sha256 = "4f4f2823a6b2644d049561528371bea1dca2022e5611069b5a60e254c954e4ce"
 
 [[tool]]
 name = "truehdd"
-version = "0.7.1"
+version = "0.8.0"
 license = "Apache-2.0"
-source = "https://github.com/truehdd/truehdd/tree/0.7.1"
+source = "https://github.com/truehdd/truehdd/tree/0.8.0"
 purpose = "TrueHD Atmos decoding for DeeZy / DEE"
 [tool.windows]
-url = "https://github.com/truehdd/truehdd/releases/download/0.7.1/truehdd-0.7.1-x86_64-pc-windows-msvc.zip"
-sha256 = "d1bdeef032edeec9db009c56e41c6a127f74f52f1c7f2cef762c8e175b7549c0"
+url = "https://github.com/truehdd/truehdd/releases/download/0.8.0/truehdd-0.8.0-x86_64-pc-windows-msvc.zip"
+sha256 = "07ff8107ea7c7ebada13665cd01f13a9ae163e8e57fc36be56c25bb52451b404"
 directory = "truehdd"
 prefix = ""
 include = ["truehdd.exe"]
 executables = { truehdd = "truehdd.exe" }
 [[tool.notice]]
 file = "LICENSE"
-url = "https://raw.githubusercontent.com/truehdd/truehdd/0.7.0/LICENSE"
+url = "https://raw.githubusercontent.com/truehdd/truehdd/0.8.0/LICENSE"
 sha256 = "b60cc7bcd4ac24358f6aa40e504555d904b2d30b88049de61a52512bb5cda43f"
 [[tool.notice]]
 file = "NOTICE"
-url = "https://raw.githubusercontent.com/truehdd/truehdd/0.7.0/NOTICE"
+url = "https://raw.githubusercontent.com/truehdd/truehdd/0.8.0/NOTICE"
 sha256 = "2df44cbb9ac3296c4638ff8429461bf8d23dffc8dccc7abb12e89d82f66d0a40"
 
 [[tool]]
