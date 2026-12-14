@@ -31,6 +31,7 @@ nav = [
         { "Settings and configuration files" = "configuration/settings.md" },
         { "Tools and VapourSynth plugins" = "configuration/tools.md" },
         { "Notifications and actions" = "actions.md" },
+        { "Login" = "configuration/login.md" },
         { "Storage and backups" = "configuration/storage.md" },
     ] },
     { "Reference" = [

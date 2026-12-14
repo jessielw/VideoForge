@@ -1,8 +1,9 @@
 <script lang="ts">
-  // Settings, in ten tabs: Jobs, Queue & indexing, Presets, Files & folders | Tools, Plugins, Automation |
+  // Settings, in eleven tabs: Jobs, Queue & indexing, Presets, Files & folders | Tools, Plugins, Automation, Access |
   // Appearance, Profiles, Import & export. Each change saves at once and is used by new jobs and runs;
   // Reset (under Profiles) goes back to the server's configuration defaults.
   import { onMount, tick } from 'svelte'
+  import AccessSettings from '../components/AccessSettings.svelte'
   import AppearanceSettings from '../components/AppearanceSettings.svelte'
   import FileBrowser from '../components/FileBrowser.svelte'
   import ConfigurationTransfer from '../components/ConfigurationTransfer.svelte'
@@ -413,6 +414,11 @@
         id: 'automation',
         label: 'Automation',
         about: 'Send notifications and run actions when a job ends or the queue finishes.',
+      },
+      {
+        id: 'access',
+        label: 'Access',
+        about: 'Ask for a username and password before VideoForge can be used from another device.',
       },
     ],
     [
@@ -1350,6 +1356,8 @@
           {:else}
             <p class="text-muted-foreground">{error ? '' : 'Loading…'}</p>
           {/if}
+        {:else if tab === 'access'}
+          <AccessSettings />
         {:else if tab === 'appearance'}
           <AppearanceSettings />
         {:else if tab === 'profiles'}

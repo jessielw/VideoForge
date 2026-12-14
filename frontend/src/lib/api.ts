@@ -59,6 +59,7 @@ import type {
   TemplateBundle,
   VideoSettings,
 } from './types'
+import { login, type AuthMode, type AuthStatus } from './auth.svelte'
 
 export type OutputFolder = { path: string; pinned: boolean }
 export type Settings = {
@@ -83,6 +84,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+  if (res.status === 401 && !path.startsWith('/api/auth/')) login.needed = true
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`
     try {
@@ -154,6 +156,12 @@ export type SpecChanges = Partial<
 }
 
 export const api = {
+  authStatus: () => get<AuthStatus>('/api/auth/status'),
+  login: (username: string, password: string) => post<{ ok: boolean }>('/api/auth/login', { username, password }),
+  logout: () => post<{ ok: boolean }>('/api/auth/logout'),
+  // enabled false removes the login; a password left out keeps the current one
+  saveAuth: (body: { enabled: boolean; username?: string; password?: string; required?: AuthMode }) =>
+    request<AuthStatus>('PUT', '/api/auth/settings', body),
   health: () => get<{ ok: boolean; version: string; local: boolean }>('/api/health'),
   // this server session's app log: its last lines, its file (null: none could be made) and the logs folder
   appLog: (tail?: number) =>

@@ -104,8 +104,9 @@ def _toggle_network_access(preference: Path) -> None:
         # One box: OK saves and closes it (a second box with the same title looked like this one not closing).
         if _message_box(
             title,
-            "Allow access from other devices? VideoForge has no login. Anyone who can reach its port "
-            "can control it and browse files available to it. Enable this only on a trusted network.\n\n"
+            "Allow access from other devices? Unless you turn on the login (Settings > Access), anyone who "
+            "can reach its port can control it and browse files available to it. Enable this only on a "
+            "trusted network.\n\n"
             "OK turns it on the next time you start VideoForge: quit and reopen it when you're ready. "
             "Windows may then ask whether to allow VideoForge through its firewall.",
             confirm=True,

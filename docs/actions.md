@@ -53,7 +53,7 @@ A command still running after an hour is stopped and the action fails. A failed 
 commands = true
 ```
 
-The web page has no login: anyone who can reach it could add a command. The shipped `videoforge.toml` turns commands on (VideoForge listens on this machine only); the Docker image's turns them off. Turn them on there in a `videoforge.local.toml` only if no one else can reach it.
+The [login](configuration/login.md) is optional and skips local addresses by default: anyone who can reach the page without logging in could add a command. The shipped `videoforge.toml` turns commands on (VideoForge listens on this machine only); the Docker image's turns them off. Turn them on there in a `videoforge.local.toml` only if no one else can reach it.
 
 ## Shut down and sleep
 

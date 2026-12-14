@@ -26,7 +26,7 @@ uv run videoforge serve --no-browser --port 8765
 
 Each option except `--no-browser` and `--tray` also reads a variable: `VIDEOFORGE_HOST`, `VIDEOFORGE_PORT`, `VIDEOFORGE_DATA_DIR`, `VIDEOFORGE_ALLOW_HOST`, `VIDEOFORGE_ALLOW_ORIGIN` and `VIDEOFORGE_PLUGIN_MANAGEMENT` (`true` or `false`). An option on the command line wins over its variable. `--allow-host` and `--allow-origin` add to their variable's list, which is comma- or space-separated. The Docker image sets `VIDEOFORGE_HOST=0.0.0.0` and `VIDEOFORGE_DATA_DIR=/data`; see [Docker environment variables](../getting-started/docker.md#environment-variables).
 
-The server has no login. Changing the host to `0.0.0.0` makes it listen beyond loopback; provide your own access control if remote users can reach it.
+The [login](../configuration/login.md) is off by default. Changing the host to `0.0.0.0` makes it listen beyond loopback; turn the login on, or provide your own access control, if remote users can reach it.
 
 Requests can use IP addresses, `localhost`, the configured bind hostname, and exact names added with `--allow-host`. Tray instances listening on the network also accept the machine's hostname. Browser mutations and WebSockets must be same-origin, or use an explicit `--allow-origin`. Originless CLI and desktop requests remain supported.
 

@@ -29,7 +29,7 @@ def default_roots() -> list[Path]:
 
 @dataclass(slots=True)
 class ServerSettings:
-    host: str = "127.0.0.1"  # one user, this machine: no auth, so don't listen beyond it by default
+    host: str = "127.0.0.1"  # one user, this machine: the login is optional, so don't listen beyond it by default
     port: int = 8765
     data_dir: Path = field(default_factory=app_data_dir)  # videoforge.db, logs, kept job records, plugins
     roots: list[Path] = field(default_factory=default_roots)  # what the folder browser offers

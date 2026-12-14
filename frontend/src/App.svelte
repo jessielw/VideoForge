@@ -15,6 +15,7 @@
   import { Toaster } from '$lib/components/ui/sonner'
   import * as Tooltip from '$lib/components/ui/tooltip'
   import KeyboardShortcuts from './components/KeyboardShortcuts.svelte'
+  import LoginForm from './components/LoginForm.svelte'
   import StalePluginPresets from './components/StalePluginPresets.svelte'
   import ThemeToggle from './components/ThemeToggle.svelte'
   import Tip from './components/Tip.svelte'
@@ -23,6 +24,7 @@
   import { router, type Page } from './lib/router.svelte'
   import { layout } from './lib/layout.svelte'
   import { app } from './lib/state.svelte'
+  import { login } from './lib/auth.svelte'
   import NewJobs from './pages/NewJobs.svelte'
   import Queue from './pages/Queue.svelte'
   import Log from './pages/Log.svelte'
@@ -91,7 +93,9 @@
 <ModeWatcher defaultMode="system" modeStorageKey="videoforge.mode" />
 <Toaster richColors closeButton position="bottom-right" />
 
-{#if app.stopped}
+{#if login.needed}
+  <LoginForm />
+{:else if app.stopped}
   <div
     class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background p-6 text-center"
     role="alert"

@@ -80,7 +80,7 @@ See [Storage and backups](https://jessielw.github.io/VideoForge/configuration/st
 - Sources are MKV, MP4 and M2TS / TS. Remux anything else to MKV first.
 - Filters run on the CPU; there are no GPU filters yet.
 - Dolby Vision 8.4 (HLG) isn't supported.
-- There's no login. Keep it on `127.0.0.1` or behind your own authenticating proxy ([Docker guide](https://jessielw.github.io/VideoForge/getting-started/docker/#network-access)).
+- The login is optional (Settings › Access). Keep it on `127.0.0.1`, turn the login on, or put it behind your own authenticating proxy ([Docker guide](https://jessielw.github.io/VideoForge/getting-started/docker/#network-access)).
 
 ## Rule sets and plugins
 

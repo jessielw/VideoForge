@@ -211,6 +211,7 @@ class AppState {
       } catch (e) {
         this.connectionError = e instanceof Error ? e.message : String(e)
         this.connection = 'offline'
+        if ((e as { status?: number }).status === 401) return // the login form shows; logging in reloads the page
         this.#scheduleRetry()
       }
     })().finally(() => {

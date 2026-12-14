@@ -2,7 +2,7 @@
 
 Use **Settings** for tool paths, the default rule set, folder browser roots, indexing behavior, the test encode's [quality score](../usage/encoders.md#quality-score), parallel audio, priorities, cleanup, notifications, actions, and plugin switches. Changes save immediately to the application database.
 
-Settings has ten tabs in three groups: **Jobs**, **Queue & indexing**, **Presets** and **Files & folders** for your work; **Tools**, **Plugins** and **Automation** for setup and add-ons; **Appearance**, **Profiles** and **Import & export** for the app itself. Each tab starts with a sentence saying what it's for. The version and **Shut down** are below the list.
+Settings has eleven tabs in three groups: **Jobs**, **Queue & indexing**, **Presets** and **Files & folders** for your work; **Tools**, **Plugins**, **Automation** and **Access** for setup and add-ons; **Appearance**, **Profiles** and **Import & export** for the app itself. Each tab starts with a sentence saying what it's for. The version and **Shut down** are below the list.
 
 ## Profiles
 
@@ -100,4 +100,4 @@ These are command-line options:
 uv run videoforge serve --port 8765 --data-dir "D:\VideoForgeData"
 ```
 
-The default host is `127.0.0.1`. There is no login, so use an authenticated proxy if you expose the server beyond the machine. See the [command-line reference](../reference/cli.md).
+The default host is `127.0.0.1`. If you expose the server beyond the machine, turn on the [login](login.md) or use an authenticated proxy. See the [command-line reference](../reference/cli.md).
