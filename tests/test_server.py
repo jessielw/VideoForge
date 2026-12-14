@@ -143,7 +143,25 @@ def make_client(tmp_path: Path, run=None, detect_crop=None, runner=None, send=No
 def test_health_gives_the_version(tmp_path):
     from videoforge import version
 
-    assert make_client(tmp_path).get("/api/health").json() == {"ok": True, "version": version()}
+    # TestClient's browser isn't on loopback: Show in folder is off
+    assert make_client(tmp_path).get("/api/health").json() == {"ok": True, "version": version(), "local": False}
+
+
+def test_show_in_folder_is_only_for_a_browser_on_this_computer(tmp_path, monkeypatch):
+    from videoforge.server import reveal
+
+    opened: list[Path] = []
+    monkeypatch.setattr(reveal, "reveal", opened.append)
+    make_files(tmp_path)
+    with make_client(tmp_path) as client:
+        job = add(client, tmp_path)[0]
+        assert client.post(f"/api/jobs/{job}/reveal", json={"target": "work"}).status_code == 403
+        monkeypatch.setattr(reveal, "local", lambda _request: True)
+        assert client.get("/api/health").json()["local"] is True
+        r = client.post(f"/api/jobs/{job}/reveal", json={"target": "work"})
+        assert r.status_code == 200 and opened == [Path(r.json()["path"])]
+        assert client.post(f"/api/jobs/{job}/reveal", json={"target": "output"}).status_code == 404  # not run yet
+        assert client.post(f"/api/jobs/{job}/reveal", json={"target": "x"}).status_code == 422
 
 
 def test_partial_and_zero_imports_explain_kept_jobs(tmp_path):

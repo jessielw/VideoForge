@@ -5,6 +5,7 @@ import {
   dropTarget,
   matchingJobs,
   moveSelection,
+  moveSelectionToEdge,
   movedQueue,
   queuePage,
   queueRange,
@@ -169,6 +170,13 @@ test('Up and Down keep a job inside its group and move a whole group as one', ()
   assert.deepEqual(moveSelection(order, new Set(['g1', 'g2', 'g3']), -1), ['g1', 'g2', 'g3', 'a', 'b', 'h1'])
   assert.deepEqual(moveSelection(order, new Set(['a']), 1), ['g1', 'g2', 'g3', 'a', 'b', 'h1'])
   assert.deepEqual(moveSelection(order, new Set(['h1']), 1), plain)
+})
+
+test('Move to top and bottom go as far as Up and Down would: a group\'s edge, or the queue\'s', () => {
+  assert.deepEqual(moveSelectionToEdge(order, new Set(['g3']), -1), ['a', 'g3', 'g1', 'g2', 'b', 'h1'])
+  assert.deepEqual(moveSelectionToEdge(order, new Set(['b']), -1), ['b', 'a', 'g1', 'g2', 'g3', 'h1'])
+  assert.deepEqual(moveSelectionToEdge(order, new Set(['a', 'b']), 1), ['g1', 'g2', 'g3', 'h1', 'a', 'b'])
+  assert.deepEqual(moveSelectionToEdge(order, new Set(['g1', 'g2', 'g3']), 1), ['a', 'b', 'h1', 'g1', 'g2', 'g3'])
 })
 
 test('a new group is named after the season, the folder, or what the names share', () => {

@@ -154,7 +154,7 @@ export type SpecChanges = Partial<
 }
 
 export const api = {
-  health: () => get<{ ok: boolean; version: string }>('/api/health'),
+  health: () => get<{ ok: boolean; version: string; local: boolean }>('/api/health'),
   // this server session's app log: its last lines, its file (null: none could be made) and the logs folder
   appLog: (tail?: number) =>
     get<{ path: string | null; folder: string; lines: string[] }>(`/api/app-log${tail ? `?tail=${tail}` : ''}`),
@@ -336,6 +336,9 @@ export const api = {
   importJobs: (paths: string[]) =>
     post<{ added: string[]; skipped: { path: string; reason: string }[] }>('/api/jobs/import', { paths }),
   reorder: (ids: string[]) => post<{ ids: string[] }>('/api/jobs/reorder', { ids }),
+  // the file manager at the job's output file or work folder (only for a browser on the server's computer)
+  reveal: (id: string, target: 'output' | 'work') =>
+    post<{ path: string }>(`/api/jobs/${encodeURIComponent(id)}/reveal`, { target }),
   // the jobs go just before `before` (null: at the end), into queue group `group` ('' for none)
   move: (ids: string[], before: string | null, group: string) =>
     post<{ ids: string[] }>('/api/jobs/move', { ids, before, group }),

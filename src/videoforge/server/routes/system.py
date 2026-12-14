@@ -16,15 +16,16 @@ from videoforge.core.execute.mux import MUXERS
 from videoforge.core.plan_io import to_json
 from videoforge.core.template import Template
 from videoforge.core.video.filters import PRESETS
-from videoforge.server import output_folders
+from videoforge.server import output_folders, reveal
 from videoforge.server.events import EventHub
 
 router = APIRouter(prefix="/api")
 
 
 @router.get("/health")
-def health() -> dict[str, Any]:
-    return {"ok": True, "version": version()}
+def health(request: Request) -> dict[str, Any]:
+    """`local`: the browser is on this computer, so Show in folder can open its file manager."""
+    return {"ok": True, "version": version(), "local": reveal.local(request)}
 
 
 APP_LOG_LINES = 2000

@@ -13,6 +13,7 @@
     dropTarget,
     matchingJobs,
     moveSelection,
+    moveSelectionToEdge,
     queuePage,
     queueRange,
     queueRows,
@@ -54,6 +55,11 @@
   import ListEndIcon from '@lucide/svelte/icons/list-end'
   import LockIcon from '@lucide/svelte/icons/lock'
   import LockOpenIcon from '@lucide/svelte/icons/lock-open'
+  import ArrowUpToLineIcon from '@lucide/svelte/icons/arrow-up-to-line'
+  import ArrowDownToLineIcon from '@lucide/svelte/icons/arrow-down-to-line'
+  import CopyIcon from '@lucide/svelte/icons/copy'
+  import FileSearchIcon from '@lucide/svelte/icons/file-search'
+  import ScrollTextIcon from '@lucide/svelte/icons/scroll-text'
   import FileDownIcon from '@lucide/svelte/icons/file-down'
   import ScanSearchIcon from '@lucide/svelte/icons/scan-search'
   import PanelLeftCloseIcon from '@lucide/svelte/icons/panel-left-close'
@@ -75,6 +81,7 @@
   import * as ToggleGroup from '$lib/components/ui/toggle-group'
   import IssueCounts from '../components/IssueCounts.svelte'
   import JobEditor from '../components/JobEditor.svelte'
+  import JobLog from '../components/JobLog.svelte'
   import Kbd from '../components/Kbd.svelte'
   import LanguagePicker from '../components/LanguagePicker.svelte'
   import ReuseDialog from '../components/ReuseDialog.svelte'
@@ -422,9 +429,17 @@
     }
   }
   const menuCount = $derived(selected.length > 1 ? ` (${selected.length})` : '')
-  const runningSingle = $derived(
-    selected.length === 1 ? (app.jobs.find((j) => j.id === selected[0] && j.status === 'running') ?? null) : null,
-  )
+  const oneJob = $derived(selected.length === 1 ? (app.jobs.find((j) => j.id === selected[0]) ?? null) : null)
+  const menuOutputs = $derived(app.jobs.flatMap((j) => (selectedSet.has(j.id) && j.output ? [j.output] : [])))
+  // Copy source / output paths: one a line, in queue order.
+  async function copyPaths(paths: string[], what: 'Source' | 'Output') {
+    await act(async () => {
+      await navigator.clipboard.writeText(paths.join('\n'))
+      toast.success(paths.length === 1 ? `${what} path copied` : `${paths.length} ${what.toLowerCase()} paths copied`)
+    })
+  }
+  // Show log: the job's log in a dialog, without opening its editor's Log tab.
+  let logJob = $state<JobSummary | null>(null)
 
   async function act(fn: () => Promise<unknown>) {
     try {
@@ -533,6 +548,9 @@
   // A job in a group moves within it (drag its grip to take it out); a whole group selected moves as one.
   async function move(step: -1 | 1) {
     await act(() => api.reorder(moveSelection(app.jobs, new Set(selected), step)))
+  }
+  async function moveToEdge(edge: -1 | 1) {
+    await act(() => api.reorder(moveSelectionToEdge(app.jobs, new Set(selected), edge)))
   }
 
   // --- queue groups: drag a grip to move jobs (into or out of a group) or a whole group -------------------
@@ -2067,19 +2085,54 @@
                 : ''}</ContextMenu.Item
             >
           {/if}
-          {#if runningSingle}
-            <ContextMenu.Item onSelect={() => act(() => api.cancelJob(runningSingle.id))}
-              ><SquareIcon />Cancel job</ContextMenu.Item
-            >
+          {#if oneJob?.status === 'running'}
+            {@const id = oneJob.id}
+            <ContextMenu.Item onSelect={() => act(() => api.cancelJob(id))}><SquareIcon />Cancel job</ContextMenu.Item>
           {/if}
           <ContextMenu.Separator />
           <ContextMenu.Item onSelect={() => move(-1)}><ArrowUpIcon />Move up</ContextMenu.Item>
           <ContextMenu.Item onSelect={() => move(1)}><ArrowDownIcon />Move down</ContextMenu.Item>
+          <ContextMenu.Item onSelect={() => moveToEdge(-1)}><ArrowUpToLineIcon />Move to top</ContextMenu.Item>
+          <ContextMenu.Item onSelect={() => moveToEdge(1)}><ArrowDownToLineIcon />Move to bottom</ContextMenu.Item>
+          <ContextMenu.Separator />
           <ContextMenu.Item onSelect={startGroup}><FolderPlusIcon />Group…</ContextMenu.Item>
           <ContextMenu.Item onSelect={duplicate}><CopyPlusIcon />Duplicate{menuCount}</ContextMenu.Item>
           {#if batchToIndex}
             <ContextMenu.Item onSelect={() => index(selected)}
               ><DatabaseZapIcon />Index{batchToIndex > 1 ? ` (${batchToIndex})` : ''}</ContextMenu.Item
+            >
+          {/if}
+          <ContextMenu.Separator />
+          {#if oneJob && app.local}
+            {@const id = oneJob.id}
+            {#if oneJob.output}
+              <ContextMenu.Item onSelect={() => act(() => api.reveal(id, 'output'))}
+                ><FileSearchIcon />Show output file</ContextMenu.Item
+              >
+            {/if}
+            <ContextMenu.Item onSelect={() => act(() => api.reveal(id, 'work'))}
+              ><FolderOpenIcon />Show work folder</ContextMenu.Item
+            >
+          {/if}
+          {#if oneJob}
+            {@const job = oneJob}
+            <ContextMenu.Item onSelect={() => (logJob = job)}><ScrollTextIcon />Show log</ContextMenu.Item>
+          {/if}
+          <ContextMenu.Item
+            onSelect={() =>
+              copyPaths(
+                app.jobs.filter((j) => selectedSet.has(j.id)).map((j) => j.source),
+                'Source',
+              )}
+            ><CopyIcon />{selected.length > 1
+              ? `Copy source paths (${selected.length})`
+              : 'Copy source path'}</ContextMenu.Item
+          >
+          {#if menuOutputs.length}
+            <ContextMenu.Item onSelect={() => copyPaths(menuOutputs, 'Output')}
+              ><CopyIcon />{menuOutputs.length > 1
+                ? `Copy output paths (${menuOutputs.length})`
+                : 'Copy output path'}</ContextMenu.Item
             >
           {/if}
           <ContextMenu.Separator />
@@ -2317,6 +2370,23 @@
           <Button type="submit" disabled={!naming.name.trim()}>{naming.group ? 'Rename' : 'Group'}</Button>
         </Dialog.Footer>
       </form>
+    {/if}
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root
+  open={logJob !== null}
+  onOpenChange={(open) => {
+    if (!open) logJob = null
+  }}
+>
+  <Dialog.Content class="max-h-[85vh] overflow-auto sm:max-w-4xl">
+    <Dialog.Header>
+      <Dialog.Title>Log: {logJob?.name}{logJob?.label ? ` (${logJob.label})` : ''}</Dialog.Title>
+    </Dialog.Header>
+    {#if logJob}
+      {@const live = app.jobs.find((j) => j.id === logJob?.id)}
+      <JobLog jobId={logJob.id} running={live?.status === 'running'} />
     {/if}
   </Dialog.Content>
 </Dialog.Root>

@@ -92,6 +92,7 @@ class AppState {
   })
   filterPresets = $state<FilterPreset[]>([])
   version = $state('') // the server's, for bug reports
+  local = $state(false) // the browser is on the server's computer: Show in folder can open its file manager
 
   #socket: WebSocket | null = null
   #refreshTimer: ReturnType<typeof setTimeout> | null = null
@@ -203,6 +204,7 @@ class AppState {
         this.filterPresets = filters
         this.encodes = encodes
         this.version = health.version
+        this.local = health.local
         this.connectionError = ''
         void this.loadProfiles()
         this.connect()
