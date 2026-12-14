@@ -10,7 +10,10 @@
   // Ctrl+wheel zooms all four, Shift+wheel moves along the edge. The keys go to the preview's handler (onkey).
   // The same frame image is in all four, laid out with the main view's arithmetic: whole device pixels, the
   // anamorphic shape (ax) across, the margins tinted and a one-pixel line just outside the kept picture.
-  // A panel's label has a × that puts its side back to 0; the panel under the pointer has its map box picked out.
+  // Each panel's chip, in the edge's outer corner, shows its crop with − / + (2 px) and × (back to 0). The lines
+  // are red as in the main view, the one a press would grab in the theme colour; the map's boxes are white, the
+  // one of the panel under the pointer picked out, and the map dims the cropped-off margins. A press never selects
+  // or drags the picture out (the browser's own drag), and a how-to line sits under the map.
   import type { Crop } from '../lib/types'
 
   type Side = keyof Crop
@@ -46,6 +49,14 @@
   } = $props()
 
   const SIDES: Side[] = ['top', 'left', 'right', 'bottom']
+  const CORNERS: Record<Side, string> = {
+    top: 'top-1.5 left-1.5',
+    left: 'top-1.5 left-1.5',
+    right: 'top-1.5 right-1.5',
+    bottom: 'bottom-1.5 left-1.5',
+  }
+  const CHIP_BUTTON =
+    'min-w-6 cursor-pointer border-l border-white/20 px-1.5 hover:bg-white/20 focus-visible:bg-white/20 focus-visible:outline-none disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent'
   const AREAS: Record<Side, string> = {
     top: '1 / 1 / 2 / 4',
     left: '2 / 1 / 3 / 2',
@@ -70,7 +81,8 @@
   let rh = $state(0)
   const T = $derived(Math.max(72, Math.round(Math.min(rw, rh) * 0.3)))
   let mid = $state({ w: 0, h: 0 }) // the middle's size, for the map
-  const mapK = $derived(Math.min((mid.w - 16) / (W * ax), (mid.h - 16) / H)) // CSS px per frame px, down
+  let hintH = $state(0) // the how-to line under the map
+  const mapK = $derived(Math.min((mid.w - 16) / (W * ax), (mid.h - 24 - hintH) / H)) // CSS px per frame px, down
   const mapW = $derived(Math.max(0, W * ax * mapK))
   const mapH = $derived(Math.max(0, H * mapK))
 
@@ -163,8 +175,17 @@
     setSide(side, crop[side] + 2 * Math.sign(d) * (side === 'bottom' ? -1 : 1))
   }
 
+  let root = $state<HTMLDivElement>()
+
+  // A press neither selects nor starts the browser's drag of a picture; it still focuses the view, for the keys.
+  function claim(e: PointerEvent) {
+    e.preventDefault()
+    root?.focus({ preventScroll: true })
+  }
+
   function onpointerdown(side: Side, e: PointerEvent) {
     if (e.button !== 0) return
+    claim(e)
     const panel = e.currentTarget as HTMLElement
     const at = across(side) ? e.clientX : e.clientY
     if (editable && Math.abs(fromLine(side, e, panel)) <= HIT) {
@@ -230,7 +251,8 @@
 <!-- A focusable view: the preview's keys (frames, zoom, save) work here too. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
-  class="absolute inset-0 grid gap-px border border-border bg-border outline-none focus:border-primary/60"
+  bind:this={root}
+  class="absolute inset-0 grid gap-px border border-border bg-border outline-none select-none focus-visible:border-primary/60"
   style="grid-template-columns:{T}px minmax(0,1fr) {T}px;grid-template-rows:{T}px minmax(0,1fr) {T}px"
   bind:clientWidth={rw}
   bind:clientHeight={rh}
@@ -241,6 +263,7 @@
     : 'a drag moves along the edge'}"
   onkeydown={onkey}
   onwheel={onrootwheel}
+  ondragstart={(e) => e.preventDefault()}
   data-edges
 >
   {#each SIDES as side (side)}
@@ -248,7 +271,8 @@
     {@const t = snap(crop.top)}
     {@const b = snap(crop.bottom)}
     {@const px = 1 / dpr}
-    {@const line = (s: Side) => (s === side ? 'var(--primary)' : 'var(--destructive)')}
+    {@const line = (s: Side) =>
+      s === side && (held?.side === side || (!held && near === side)) ? 'var(--primary)' : 'var(--destructive)'}
     <div
       class="relative touch-none overflow-hidden {cursor(side)}"
       style:grid-area={AREAS[side]}
@@ -295,25 +319,47 @@
           ></div>
         </div>
       </div>
-      <div class="absolute top-1.5 left-1.5 flex items-stretch bg-black/70 text-xs text-white">
-        <span class="readout pointer-events-none px-1.5 py-0.5" data-edge-label={side}>{NAMES[side]} {crop[side]}</span>
-        {#if editable && crop[side] > 0}
-          <!-- Back to 0: this side uncropped. -->
+      <!-- The side's chip, in its outer corner: its crop, a 2 px nudge either way, and back to 0. -->
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions (the press stays off the panel) -->
+      <div
+        class="absolute {CORNERS[side]} flex items-stretch bg-black/75 text-xs whitespace-nowrap text-white shadow"
+        onpointerdown={(e) => e.stopPropagation()}
+        role="group"
+        aria-label="{NAMES[side]} crop"
+      >
+        <span class="readout px-1.5 py-0.5" data-edge-label={side}>{NAMES[side]} {crop[side]}</span>
+        {#if editable}
           <button
             type="button"
-            class="cursor-pointer border-l border-white/20 px-1.5 hover:bg-destructive focus-visible:bg-destructive focus-visible:outline-none"
-            aria-label="Reset the {side} crop to 0"
-            title="Reset the {side} crop to 0"
-            onpointerdown={(e) => e.stopPropagation()}
-            onclick={() => setSide(side, 0)}>×</button
+            class={CHIP_BUTTON}
+            aria-label="Crop 2 px less from the {side}"
+            title="Crop 2 px less"
+            disabled={crop[side] <= 0}
+            onclick={() => setSide(side, crop[side] - 2)}>−</button
           >
+          <button
+            type="button"
+            class={CHIP_BUTTON}
+            aria-label="Crop 2 px more from the {side}"
+            title="Crop 2 px more"
+            onclick={() => setSide(side, crop[side] + 2)}>+</button
+          >
+          {#if crop[side] > 0}
+            <button
+              type="button"
+              class="{CHIP_BUTTON} hover:bg-destructive focus-visible:bg-destructive"
+              aria-label="Reset the {side} crop to 0"
+              title="Reset to 0"
+              onclick={() => setSide(side, 0)}>×</button
+            >
+          {/if}
         {/if}
       </div>
     </div>
   {/each}
   <!-- The middle: the whole frame, a box where each panel looks. -->
   <div
-    class="flex items-center justify-center overflow-hidden"
+    class="flex flex-col items-center justify-center gap-2 overflow-hidden p-2"
     style="grid-area:2 / 2 / 3 / 3;background:{background}"
     bind:clientWidth={mid.w}
     bind:clientHeight={mid.h}
@@ -327,6 +373,7 @@
         aria-label="Where the panels look: press or drag to point them"
         onpointerdown={(e) => {
           if (e.button !== 0) return
+          claim(e)
           aiming = e.pointerId
           ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
           aim(e)
@@ -338,6 +385,17 @@
       >
         <img {src} alt="" draggable="false" class="block h-full w-full select-none" />
         <div class="pointer-events-none absolute inset-0">
+          <!-- The cropped-off margins, dimmed: what's kept stands out. -->
+          <div class="absolute inset-x-0 top-0 bg-black/60" style="height:{pct(crop.top, H)}%"></div>
+          <div class="absolute inset-x-0 bottom-0 bg-black/60" style="height:{pct(crop.bottom, H)}%"></div>
+          <div
+            class="absolute left-0 bg-black/60"
+            style="top:{pct(crop.top, H)}%;bottom:{pct(crop.bottom, H)}%;width:{pct(crop.left, W)}%"
+          ></div>
+          <div
+            class="absolute right-0 bg-black/60"
+            style="top:{pct(crop.top, H)}%;bottom:{pct(crop.bottom, H)}%;width:{pct(crop.right, W)}%"
+          ></div>
           <div
             class="absolute box-border border border-destructive"
             style="left:{pct(crop.left, W)}%;top:{pct(crop.top, H)}%;right:{pct(crop.right, W)}%;bottom:{pct(
@@ -348,11 +406,11 @@
           {#each SIDES as side (side)}
             {@const v = seen(side)}
             <div
-              class="absolute box-border {hover === side
-                ? 'z-10 border-2 border-white shadow-[0_0_0_1px_rgb(0_0_0/0.7)]'
+              class="absolute box-border shadow-[0_0_0_1px_rgb(0_0_0/0.6)] {hover === side
+                ? 'z-10 border-2 border-white bg-white/20'
                 : hover
-                  ? 'border border-primary/50'
-                  : 'border-2 border-primary'}"
+                  ? 'border border-white/40'
+                  : 'border border-white/90'}"
               data-hover={hover === side || undefined}
               style="left:{v.x}%;top:{v.y}%;width:{v.w}%;height:{v.h}%"
               data-seen={side}
@@ -361,5 +419,11 @@
         </div>
       </div>
     {/if}
+    <p
+      class="max-w-full shrink-0 bg-black/60 px-2 py-0.5 text-center text-[11px] leading-snug text-white"
+      bind:clientHeight={hintH}
+    >
+      {editable ? 'Wheel or drag a line: crop · ' : ''}Drag: look along · Ctrl+wheel: zoom
+    </p>
   </div>
 </div>

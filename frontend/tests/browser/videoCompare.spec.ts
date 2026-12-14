@@ -224,6 +224,13 @@ test("Edges shows the four crop edges at once, at a close zoom; the wheel moves 
   await top.getByRole('button', { name: 'Reset the top crop to 0' }).click()
   await expect(top.locator('[data-edge-label]')).toHaveText('Top 0')
   await expect(top.getByRole('button', { name: 'Reset the top crop to 0' })).toHaveCount(0)
+  // − and + on a chip nudge its side 2 px; − is off at 0.
+  const right = view.getByRole('group', { name: 'Right edge', exact: true })
+  await expect(right.getByRole('button', { name: 'Crop 2 px less from the right' })).toBeDisabled()
+  await right.getByRole('button', { name: 'Crop 2 px more from the right' }).click()
+  await expect(right.locator('[data-edge-label]')).toHaveText('Right 2')
+  await right.getByRole('button', { name: 'Crop 2 px less from the right' }).click()
+  await expect(right.locator('[data-edge-label]')).toHaveText('Right 0')
 
   // E (with the view focused) goes back to the whole frame.
   await view.focus()
