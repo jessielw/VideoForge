@@ -40,6 +40,8 @@ Resize supports kernels such as Spline36, Bicubic, Lanczos, and Point. Aspect-ra
 
 The chain contains crop and resize steps plus the filters you add. Order affects the picture. VideoForge places new filters by category, with field matching and deinterlacing before crop. Review the chain when combining restoration, denoising, resizing, debanding, and grain.
 
+Click a filter's name (the arrow beside it shows it opens) to see its script. An edge filter (FillBorders, EdgeFixer, EdgeFixer Reference, bbmod) also gets **Left**, **Top**, **Right** and **Bottom** boxes that write those widths into the script, and its row reads out the sides it fixes, such as `L2 R2`. If you edit the script so a side isn't a single whole number, the boxes go away and the script is the only place to change it.
+
 All bundled filters run on the CPU. Each filter still needs its compatible plugin or Python script. For the shipped set and API compatibility, see the [plugin list](../configuration/tools.md#bundled-vapoursynth-plugins).
 
 ## Compare frames

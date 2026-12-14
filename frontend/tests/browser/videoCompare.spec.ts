@@ -6,7 +6,7 @@ import type { JobDetail, JobSummary } from '../../src/lib/types.ts'
 const FRAMES = 240
 const COLOURS: Record<string, string> = { crop: '#204060', output: '#204060', unfiltered: '#a03020' }
 
-async function fixture(page: Page) {
+async function fixture(page: Page, extraFilters: JobDetail['spec']['video']['filters'] = []) {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const frames: string[] = [] // each frame request's stage:n
@@ -63,6 +63,7 @@ async function fixture(page: Page) {
         filters: [
           { category: 'crop', name: 'Crop', script: '', enabled: true },
           { category: 'deband', name: 'Deband', script: 'clip = deband(clip)', enabled: true },
+          ...extraFilters,
           { category: 'resize', name: 'Resize', script: '', enabled: true },
         ],
         custom: null,
@@ -447,5 +448,35 @@ test('the preview and the script check show their figures in the code font', asy
   await expect(size.locator('.readout')).toHaveText('64×36')
   await expect(size.locator('.readout')).toHaveCSS('font-family', mono)
   await expect(label).not.toHaveCSS('font-family', mono)
+  expect(errors).toEqual([])
+})
+
+test("an edge filter's sides are boxes that write its lines; its row reads out the sides set", async ({ page }) => {
+  const { errors } = await fixture(page, [
+    {
+      category: 'restoration',
+      name: 'FillBorders',
+      script: "clip = core.fb.FillBorders(clip, left=2, top=0, right=2, bottom=0, mode='fillmargins')",
+      enabled: true,
+    },
+  ])
+  const row = page.getByRole('button', { name: /^FillBorders/ })
+  await expect(row).toContainText('L2 R2')
+  await expect(page.getByRole('button', { name: /^Deband/ })).toContainText('Deband') // no sides: its category
+  await expect(row).toHaveAttribute('aria-expanded', 'false')
+  await row.click()
+  await expect(row).toHaveAttribute('aria-expanded', 'true')
+  const top = page.getByRole('listitem').filter({ has: row }).getByLabel('top', { exact: true })
+  await expect(top).toHaveValue('0')
+  await top.fill('1')
+  await top.press('Tab')
+  await expect(page.getByLabel('FillBorders lines')).toHaveValue(/left=2, top=1, right=2, bottom=0/)
+  await expect(row).toContainText('L2 T1 R2')
+  await page
+    .locator('section', { has: page.getByText('Filters', { exact: true }) })
+    .last()
+    .screenshot({
+      path: '../build/queue-browser-results/filter-chain.png',
+    })
   expect(errors).toEqual([])
 })

@@ -1,16 +1,20 @@
 <script lang="ts">
   // A job's (or template's) filter chain: the steps in order, each switched on or off, moved, removed, or
-  // its lines edited; Add filter offers the built-in filters by category, a click puts one in its place.
+  // its lines edited (an edge filter's side widths in boxes too); Add filter offers the built-in filters
+  // by category, a click puts one in its place.
   // The crop and resize steps are only moved here: their values are set in their own sections.
   import { app } from '../lib/state.svelte'
   import { addFilter, moveStep } from '../lib/filterChain'
+  import { EDGE_SIDES, readSides, sidesLabel, writeSide, type EdgeSide } from '../lib/edgeSides'
   import { FILTER_CATEGORIES, type Crop, type FilterPreset, type FilterStep, type Resize } from '../lib/types'
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
+  import ChevronRightIcon from '@lucide/svelte/icons/chevron-right'
   import ChevronUpIcon from '@lucide/svelte/icons/chevron-up'
   import PlusIcon from '@lucide/svelte/icons/plus'
   import XIcon from '@lucide/svelte/icons/x'
   import { Button } from '$lib/components/ui/button'
   import { Checkbox } from '$lib/components/ui/checkbox'
+  import { Input } from '$lib/components/ui/input'
   import * as Popover from '$lib/components/ui/popover'
   import { Textarea } from '$lib/components/ui/textarea'
   import Tip from './Tip.svelte'
@@ -31,6 +35,7 @@
     onchange?: () => void
   } = $props()
 
+  const uid = $props.id()
   let open = $state(false)
   let expanded = $state<number | null>(null)
 
@@ -65,7 +70,13 @@
     }
     if (s.category === 'resize')
       return resize ? `${resize.width}×${resize.keep_ar && template ? 'auto' : resize.height}` : 'off'
+    const sides = readSides(s.script)
+    if (sides) return sidesLabel(sides)
     return FILTER_CATEGORIES.find((c) => c.id === s.category)?.label ?? s.category
+  }
+
+  function setSide(i: number, side: EdgeSide, width: number) {
+    set(filters.map((x, j) => (j === i ? { ...x, script: writeSide(x.script, side, width) } : x)))
   }
 </script>
 
@@ -127,12 +138,25 @@
               onCheckedChange={(on) => set(filters.map((x, j) => (j === i ? { ...x, enabled: !!on } : x)))}
             />
           {/if}
-          <Tip class="flex min-w-0 flex-1" text={fixed ? `Set in the ${s.name} section` : 'Show its lines'}>
+          <Tip
+            class="flex min-w-0 flex-1"
+            text={fixed ? `Set in the ${s.name} section` : expanded === i ? 'Hide its settings' : 'Show its settings'}
+          >
             <button
-              class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-left disabled:cursor-default"
+              class="flex min-w-0 flex-1 items-center gap-x-1 text-left disabled:cursor-default"
               disabled={fixed}
+              aria-expanded={fixed ? undefined : expanded === i}
               onclick={() => (expanded = expanded === i ? null : i)}
             >
+              {#if fixed}
+                <span class="size-3.5 shrink-0"></span>
+              {:else}
+                <ChevronRightIcon
+                  class="size-3.5 shrink-0 text-muted-foreground transition-transform {expanded === i
+                    ? 'rotate-90'
+                    : ''}"
+                />
+              {/if}
               <span
                 class="truncate {fixed ? 'font-medium' : ''} {s.enabled ? '' : 'text-muted-foreground line-through'}"
                 >{s.name}</span
@@ -177,7 +201,25 @@
           {/if}
         </div>
         {#if expanded === i && !fixed}
-          <div class="px-2 pb-2">
+          {@const sides = readSides(s.script)}
+          <div class="space-y-2 px-2 pb-2">
+            {#if sides}
+              <!-- The edge widths in boxes, written into the lines below (which stay editable). -->
+              <div class="grid grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
+                {#each EDGE_SIDES as side (side)}
+                  <label class="text-xs text-muted-foreground capitalize" for="{uid}-{i}-{side}">{side}</label>
+                  <Input
+                    id="{uid}-{i}-{side}"
+                    class="h-7 w-full text-xs"
+                    type="number"
+                    min="0"
+                    value={sides[side]}
+                    {disabled}
+                    onchange={(e) => setSide(i, side, +(e.target as HTMLInputElement).value)}
+                  />
+                {/each}
+              </div>
+            {/if}
             <Textarea
               class="h-24 w-full font-mono text-xs"
               aria-label="{s.name} lines"
