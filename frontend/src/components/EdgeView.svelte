@@ -1,6 +1,8 @@
 <script lang="ts">
-  // The crop stage's four edges at once (FramePreview's Edges view): a strip along the top and the bottom, the
-  // left and right edges between them, all at the preview's zoom. Each panel keeps its crop line across its
+  // The crop stage's four edges at once (FramePreview's Edges view), laid out like the frame: a strip along the
+  // top and the bottom, the left and right edges between them, all as thick (T) and at the preview's zoom. In the
+  // middle, the whole frame (fit) with a box where each panel looks; a press or drag there points the top and
+  // bottom panels at its column and the left and right at its row. Each panel keeps its crop line across its
   // middle, so a change to that side slides the picture under a line that stays put; a drag elsewhere moves
   // along the edge (panels start at the edge's middle). Each panel edits its own side: the wheel moves it 2 px a
   // notch (the main view's directions), a drag on the line moves it (the picture holds still until it's let go).
@@ -42,6 +44,12 @@
   } = $props()
 
   const SIDES: Side[] = ['top', 'left', 'right', 'bottom']
+  const AREAS: Record<Side, string> = {
+    top: '1 / 1 / 2 / 4',
+    left: '2 / 1 / 3 / 2',
+    right: '2 / 3 / 3 / 4',
+    bottom: '3 / 1 / 4 / 4',
+  }
   const NAMES: Record<Side, string> = { top: 'Top', left: 'Left', right: 'Right', bottom: 'Bottom' }
   const PAD = 24 // matte past the frame's ends, px
   const HIT = 6 // how close to the line (screen px) a press grabs it
@@ -54,6 +62,15 @@
   const dev = (v: number) => Math.round(v * dpr) / dpr // on a whole device pixel
   const dispW = $derived(Math.floor(W * scale * ax) / dpr)
   const dispH = $derived(Math.floor(H * scale) / dpr)
+
+  // The view's size, for the panels' thickness: about a third of its short side.
+  let rw = $state(0)
+  let rh = $state(0)
+  const T = $derived(Math.max(72, Math.round(Math.min(rw, rh) * 0.3)))
+  let mid = $state({ w: 0, h: 0 }) // the middle's size, for the map
+  const mapK = $derived(Math.min((mid.w - 16) / (W * ax), (mid.h - 16) / H)) // CSS px per frame px, down
+  const mapW = $derived(Math.max(0, W * ax * mapK))
+  const mapH = $derived(Math.max(0, H * mapK))
 
   let size = $state<Record<Side, { w: number; h: number }>>({
     top: { w: 0, h: 0 },
@@ -165,6 +182,26 @@
     ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
   }
 
+  // What a panel shows, in % of the frame (for its box on the map).
+  function seen(side: Side) {
+    const p = place(side)
+    const { w, h } = size[side]
+    const cl = (v: number, n: number) => Math.max(0, Math.min(100, (v / n) * 100))
+    const x0 = cl(-p.x / cssX, W)
+    const y0 = cl(-p.y / css, H)
+    return { x: x0, y: y0, w: cl((w - p.x) / cssX, W) - x0, h: cl((h - p.y) / css, H) - y0 }
+  }
+
+  // The map: the top and bottom panels go to the pointer's column, the left and right to its row.
+  let aiming = $state(-1)
+  function aim(e: PointerEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    const x = ((e.clientX - r.left) / r.width) * W
+    const y = ((e.clientY - r.top) / r.height) * H
+    along = { top: x, bottom: x, left: y, right: y }
+    for (const s of SIDES) along[s] = alongOf(s)
+  }
+
   function cursor(side: Side) {
     if (held?.side === side || (!held && near === side)) return across(side) ? 'cursor-ns-resize' : 'cursor-ew-resize'
     return pan?.side === side ? 'cursor-grabbing' : 'cursor-grab'
@@ -174,7 +211,10 @@
 <!-- A focusable view: the preview's keys (frames, zoom, save) work here too. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
-  class="absolute inset-0 grid grid-cols-2 grid-rows-[1fr_2fr_1fr] gap-px border border-border bg-border outline-none focus:border-primary/60"
+  class="absolute inset-0 grid gap-px border border-border bg-border outline-none focus:border-primary/60"
+  style="grid-template-columns:{T}px minmax(0,1fr) {T}px;grid-template-rows:{T}px minmax(0,1fr) {T}px"
+  bind:clientWidth={rw}
+  bind:clientHeight={rh}
   tabindex="0"
   role="application"
   aria-label="Frame {frame}, the four crop edges: arrow keys step, Ctrl+wheel zooms, {editable
@@ -190,8 +230,9 @@
     {@const px = 1 / dpr}
     {@const line = (s: Side) => (s === side ? 'var(--primary)' : 'var(--destructive)')}
     <div
-      class="relative overflow-hidden touch-none {across(side) ? 'col-span-2' : ''} {cursor(side)}"
-      style="background:{background}"
+      class="relative touch-none overflow-hidden {cursor(side)}"
+      style:grid-area={AREAS[side]}
+      style:background
       bind:clientWidth={size[side].w}
       bind:clientHeight={size[side].h}
       onwheel={(e) => onwheel(side, e)}
@@ -236,4 +277,50 @@
       >
     </div>
   {/each}
+  <!-- The middle: the whole frame, a box where each panel looks. -->
+  <div
+    class="flex items-center justify-center overflow-hidden"
+    style="grid-area:2 / 2 / 3 / 3;background:{background}"
+    bind:clientWidth={mid.w}
+    bind:clientHeight={mid.h}
+  >
+    {#if mapW > 0 && mapH > 0}
+      {@const pct = (v: number, n: number) => (v / n) * 100}
+      <div
+        class="relative cursor-crosshair touch-none"
+        style="width:{mapW}px;height:{mapH}px"
+        role="group"
+        aria-label="Where the panels look: press or drag to point them"
+        onpointerdown={(e) => {
+          if (e.button !== 0) return
+          aiming = e.pointerId
+          ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+          aim(e)
+        }}
+        onpointermove={(e) => e.pointerId === aiming && aim(e)}
+        onpointerup={() => (aiming = -1)}
+        onpointercancel={() => (aiming = -1)}
+        data-edge-map
+      >
+        <img {src} alt="" draggable="false" class="block h-full w-full select-none" />
+        <div class="pointer-events-none absolute inset-0">
+          <div
+            class="absolute box-border border border-destructive"
+            style="left:{pct(crop.left, W)}%;top:{pct(crop.top, H)}%;right:{pct(crop.right, W)}%;bottom:{pct(
+              crop.bottom,
+              H,
+            )}%"
+          ></div>
+          {#each SIDES as side (side)}
+            {@const v = seen(side)}
+            <div
+              class="absolute box-border border-2 border-primary"
+              style="left:{v.x}%;top:{v.y}%;width:{v.w}%;height:{v.h}%"
+              data-seen={side}
+            ></div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+  </div>
 </div>

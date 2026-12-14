@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Edges** in the Video tab's crop view shows all four crop edges at once, at the same zoom. Each panel stays on its own crop line, and the wheel or a drag moves that side. Press **E** to switch between the edges and the whole frame.
+- **Edges** in the Video tab's crop view shows all four crop edges at once, laid out like the frame and at the same zoom, with the whole frame in the middle as a map of where each panel looks. Each panel stays on its own crop line, and the wheel or a drag moves that side. Press **E** to switch between the edges and the whole frame.
 
 ## [0.2.7] - 2026-12-5
 

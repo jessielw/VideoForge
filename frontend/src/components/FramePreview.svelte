@@ -29,7 +29,7 @@
   // `marks` are bookmarked frames (the caller keeps them): ticks on the scrub bar, M marks or unmarks the frame
   // (onmark), [ and ] go to the previous and next mark.
   // `edges` (the Edges toggle, E) shows the crop stage's four edges at once (EdgeView), each panel on its crop line
-  // at the zoom; zooming out stops at the smallest step there instead of Fit.
+  // at the zoom, never under 100% (EDGES_MIN): a smaller zoom goes to 200% there, and zooming out stops at 100%.
   import { tick, untrack, type Snippet } from 'svelte'
   import { api } from '../lib/api'
   import { frameFilename, parseSeek, timecode } from '../lib/format'
@@ -407,7 +407,7 @@
       const next = ZOOMS.find((z) => z > cur + 0.5)
       if (next) setZoom(next, cx, cy)
     } else if (edging) {
-      const next = ZOOMS.findLast((z) => z < cur - 0.5)
+      const next = ZOOMS.findLast((z) => z < cur - 0.5 && z >= EDGES_MIN)
       if (next) setZoom(next)
     } else if (zoom) {
       const next = ZOOMS.findLast((z) => z < cur - 0.5)
@@ -481,10 +481,13 @@
   const cropping = $derived(!!oncrop && lined)
   const edging = $derived(edges && lined && !!crop)
 
-  // On at Fit, the edges open at a close look: 200%, or more when the fit is already that big.
+  // Under 100% each panel holds most of the frame, so the edges view goes to a close look (200%) from there.
+  const EDGES_MIN = 100
+  $effect(() => {
+    if (edging && zoom < EDGES_MIN) zoom = 200
+  })
   function toggleEdges() {
     edges = !edges
-    if (edges && !zoom) zoom = ZOOMS.find((z) => z >= 200 && z > fitScale * 100 + 1) ?? ZOOMS[ZOOMS.length - 1]
   }
   let armed = $state<keyof Crop | null>(null) // the side the wheel moves: the line nearest the pointer
   let onLine = $state(false) // the pointer is on that line, so a press drags it
@@ -747,8 +750,8 @@
         <Button variant="ghost" size="icon" onclick={() => zoomBy(-1)} aria-label="Zoom out"><ZoomOutIcon /></Button>
       </Tip>
       <NativeSelect value={zoom} aria-label="Zoom" onchange={(e) => setZoom(+e.currentTarget.value)}>
-        <option value={0}>Fit ({Math.round(fitScale * 100)}%)</option>
-        {#each ZOOMS as z (z)}<option value={z}>{z}%</option>{/each}
+        <option value={0} disabled={edging}>Fit ({Math.round(fitScale * 100)}%)</option>
+        {#each ZOOMS as z (z)}<option value={z} disabled={edging && z < EDGES_MIN}>{z}%</option>{/each}
       </NativeSelect>
       <Tip text="Zoom in (+)">
         <Button variant="ghost" size="icon" onclick={() => zoomBy(1)} aria-label="Zoom in"><ZoomInIcon /></Button>

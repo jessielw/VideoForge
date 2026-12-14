@@ -194,11 +194,17 @@ test("Edges shows the four crop edges at once, at a close zoom; the wheel moves 
   const view = page.locator('[data-edges]')
   for (const side of ['Top', 'Left', 'Right', 'Bottom'])
     await expect(view.getByRole('group', { name: `${side} edge`, exact: true })).toBeVisible()
-  // On at Fit, it opens at a close look; zooming out stops short of Fit.
+  // On at Fit, it opens at a close look; zooming out stops at 100%, and Fit can't be picked.
   const zoom = page.getByRole('combobox', { name: 'Zoom', exact: true })
   await expect(zoom).not.toHaveValue('0')
   for (let i = 0; i < 12; i++) await page.getByRole('button', { name: 'Zoom out', exact: true }).click()
-  await expect(zoom).toHaveValue('25')
+  await expect(zoom).toHaveValue('100')
+  await expect(zoom.locator('option[value="0"]')).toBeDisabled()
+  await expect(zoom.locator('option[value="50"]')).toBeDisabled()
+
+  // The middle shows the whole frame with a box where each panel looks.
+  await expect(view.locator('[data-edge-map]')).toBeVisible()
+  await expect(view.locator('[data-seen]')).toHaveCount(4)
 
   // The wheel on the top panel crops the top: 2 px a notch.
   const top = view.getByRole('group', { name: 'Top edge', exact: true })
