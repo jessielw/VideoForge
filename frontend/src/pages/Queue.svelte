@@ -53,6 +53,9 @@
   import ListChecksIcon from '@lucide/svelte/icons/list-checks'
   import ListEndIcon from '@lucide/svelte/icons/list-end'
   import LockIcon from '@lucide/svelte/icons/lock'
+  import LockOpenIcon from '@lucide/svelte/icons/lock-open'
+  import FileDownIcon from '@lucide/svelte/icons/file-down'
+  import ScanSearchIcon from '@lucide/svelte/icons/scan-search'
   import PanelLeftCloseIcon from '@lucide/svelte/icons/panel-left-close'
   import PanelLeftOpenIcon from '@lucide/svelte/icons/panel-left-open'
   import PauseIcon from '@lucide/svelte/icons/pause'
@@ -64,6 +67,7 @@
   import { Button } from '$lib/components/ui/button'
   import { Checkbox } from '$lib/components/ui/checkbox'
   import * as Card from '$lib/components/ui/card'
+  import * as ContextMenu from '$lib/components/ui/context-menu'
   import * as Dialog from '$lib/components/ui/dialog'
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu'
   import * as Popover from '$lib/components/ui/popover'
@@ -398,6 +402,29 @@
     router.go('queue', selected.length === 1 ? selected[0] : null)
     void focusJob(id)
   }
+
+  // Right-click (or the Menu key on) a job row: a menu of the toolbar's actions for the selection. A job outside the
+  // selection becomes the selection first, as in a file manager. Group headers have their own ⋯ menu, and empty
+  // space has none.
+  let menuJob = $state<string | null>(null)
+  function rowMenu(e: MouseEvent) {
+    const id = (e.target as HTMLElement).closest<HTMLElement>('[data-menu-job]')?.dataset.menuJob
+    menuJob = id ?? null
+    if (!id) {
+      e.preventDefault() // the menu doesn't open (bits-ui skips a prevented event)
+      return
+    }
+    if (!selectedSet.has(id)) {
+      anchor = id
+      cursor = id
+      peek = false
+      select([id])
+    }
+  }
+  const menuCount = $derived(selected.length > 1 ? ` (${selected.length})` : '')
+  const runningSingle = $derived(
+    selected.length === 1 ? (app.jobs.find((j) => j.id === selected[0] && j.status === 'running') ?? null) : null,
+  )
 
   async function act(fn: () => Promise<unknown>) {
     try {
@@ -1622,382 +1649,455 @@
           <Button size="sm" variant="outline" onclick={() => saves.discard()}>Discard unsaved changes</Button>
         </div>
       {/if}
-      <div
-        data-scroller
-        role="group"
-        aria-label="Matching jobs"
-        aria-describedby="queue-keys"
-        class="min-h-24 flex-1 overflow-auto select-none"
-      >
-        {#snippet mark(n: number, error: boolean)}
-          {#if n}
-            {@const words = issueCounts(error ? { block: n, warn: 0 } : { block: 0, warn: n })[0]}
-            <Tip class="items-center" text={words}>
-              <span role="img" aria-label={words} class="inline-flex items-center gap-0.5 text-muted-foreground">
-                {#if error}<CircleXIcon aria-hidden="true" class="size-3.5 text-destructive" />{:else}<TriangleAlertIcon
-                    aria-hidden="true"
-                    class="size-3.5 text-warning"
-                  />{/if}{n}
-              </span>
-            </Tip>
-          {/if}
-        {/snippet}
-        <!-- One line that ends in an ellipsis at the list's edge. All of it stays in the DOM and in the tip. The
-             tags have no tips of their own (a tip inside this one): the Dolby Vision note is in this one. -->
-        {#snippet factsLine(facts: Fact[], margin: string)}
-          <Tip
-            class="readout {margin} block h-5 truncate text-xs leading-5 text-muted-foreground"
-            text={factsText(facts) + (needsDvNote(facts) ? '\n' + DV7_NOTE : '')}
-            >{#each facts as fact, n (fact.key)}{#if n && !fact.tags}{' · '}{/if}{#if fact.tags}{#each fact.tags as name (name)}{' '}<Badge
-                    variant="outline"
-                    class="inline-flex px-1 py-0 align-top text-xs font-normal {name.endsWith('?')
-                      ? 'border-warning/40 text-warning'
-                      : ''}">{name}</Badge
-                  >{/each}{:else}<span>{fact.text}</span>{/if}{/each}</Tip
-          >
-        {/snippet}
-        {#snippet dropLine(i: number)}
-          {#if reordering?.drop && reordering.drop.row === i && reordering.drop.edge !== 'inside'}
-            <!-- Indented (from the jobs' names): into the group; full width, with its dot at the edge: outside. -->
+      <ContextMenu.Root>
+        <ContextMenu.Trigger>
+          {#snippet child({ props })}
             <div
-              class="pointer-events-none absolute right-1 z-10 h-[3px] rounded-full bg-primary
+              {...props}
+              data-scroller
+              role="group"
+              aria-label="Matching jobs"
+              aria-describedby="queue-keys"
+              class="min-h-24 flex-1 overflow-auto select-none focus:outline-none"
+              oncontextmenucapture={rowMenu}
+            >
+              {#snippet mark(n: number, error: boolean)}
+                {#if n}
+                  {@const words = issueCounts(error ? { block: n, warn: 0 } : { block: 0, warn: n })[0]}
+                  <Tip class="items-center" text={words}>
+                    <span role="img" aria-label={words} class="inline-flex items-center gap-0.5 text-muted-foreground">
+                      {#if error}<CircleXIcon
+                          aria-hidden="true"
+                          class="size-3.5 text-destructive"
+                        />{:else}<TriangleAlertIcon aria-hidden="true" class="size-3.5 text-warning" />{/if}{n}
+                    </span>
+                  </Tip>
+                {/if}
+              {/snippet}
+              <!-- One line that ends in an ellipsis at the list's edge. All of it stays in the DOM and in the tip. The
+             tags have no tips of their own (a tip inside this one): the Dolby Vision note is in this one. -->
+              {#snippet factsLine(facts: Fact[], margin: string)}
+                <Tip
+                  class="readout {margin} block h-5 truncate text-xs leading-5 text-muted-foreground"
+                  text={factsText(facts) + (needsDvNote(facts) ? '\n' + DV7_NOTE : '')}
+                  >{#each facts as fact, n (fact.key)}{#if n && !fact.tags}{' · '}{/if}{#if fact.tags}{#each fact.tags as name (name)}{' '}<Badge
+                          variant="outline"
+                          class="inline-flex px-1 py-0 align-top text-xs font-normal {name.endsWith('?')
+                            ? 'border-warning/40 text-warning'
+                            : ''}">{name}</Badge
+                        >{/each}{:else}<span>{fact.text}</span>{/if}{/each}</Tip
+                >
+              {/snippet}
+              {#snippet dropLine(i: number)}
+                {#if reordering?.drop && reordering.drop.row === i && reordering.drop.edge !== 'inside'}
+                  <!-- Indented (from the jobs' names): into the group; full width, with its dot at the edge: outside. -->
+                  <div
+                    class="pointer-events-none absolute right-1 z-10 h-[3px] rounded-full bg-primary
               before:absolute before:-top-[2.5px] before:-left-1 before:size-2 before:rounded-full before:bg-primary
               {reordering.drop.edge === 'top' ? '-top-[2px]' : '-bottom-[2px]'}
               {reordering.drop.indent ? 'left-12' : 'left-1.5'}"
-            ></div>
-          {/if}
-        {/snippet}
-        {#snippet grip(label: string, dragged: () => Dragged)}
-          <!-- Pointer only: the keyboard moves jobs with the Up and Down buttons. -->
-          <span
-            aria-hidden="true"
-            title={label}
-            class="flex shrink-0 cursor-grab touch-none items-center self-stretch px-1 text-muted-foreground/50 hover:text-foreground active:cursor-grabbing"
-            onpointerdown={(e) => gripStart(e, dragged())}><GripVerticalIcon class="size-4" /></span
-          >
-        {/snippet}
-        {#snippet pendingBox(kind: 'queue' | 'unqueue', name: string)}
-          <!-- In the queued box's place (same size) while the server answers: clicks have nothing to land on. -->
-          {@const words = kind === 'queue' ? 'Queueing…' : 'Unqueueing…'}
-          <Tip text={words}>
-            <span
-              role="status"
-              aria-label={`${words} ${name}`}
-              class="flex size-4 shrink-0 items-center justify-center"
-            >
-              <LoaderCircleIcon aria-hidden="true" class="size-4 animate-spin text-primary" />
-            </span>
-          </Tip>
-        {/snippet}
-        {#each rows as row, i (row.kind === 'job' ? row.job.id : `group:${row.group}:${i}`)}
-          {#if row.kind === 'group'}
-            {@const queuedJobs = groupQueued(row)}
-            {@const canQueue = row.members.some((j) => queueable(j.status))}
-            {@const progress = groupProgress(row)}
-            {@const done = groupDone(row)}
-            {@const failed = groupFailed(row)}
-            {@const outside = selectedOutside(row.group)}
-            {@const inside = selectedInside(row.group)}
-            {@const sharedLine = sharedLineOf(row)}
-            {@const busy = row.members.map((j) => inFlight.get(j.id)).find(Boolean)}
-            <div
-              data-row={i}
-              class="relative flex min-h-10 items-center gap-1 border-b border-border/60 pl-2 text-sm
+                  ></div>
+                {/if}
+              {/snippet}
+              {#snippet grip(label: string, dragged: () => Dragged)}
+                <!-- Pointer only: the keyboard moves jobs with the Up and Down buttons. -->
+                <span
+                  aria-hidden="true"
+                  title={label}
+                  class="flex shrink-0 cursor-grab touch-none items-center self-stretch px-1 text-muted-foreground/50 hover:text-foreground active:cursor-grabbing"
+                  onpointerdown={(e) => gripStart(e, dragged())}><GripVerticalIcon class="size-4" /></span
+                >
+              {/snippet}
+              {#snippet pendingBox(kind: 'queue' | 'unqueue', name: string)}
+                <!-- In the queued box's place (same size) while the server answers: clicks have nothing to land on. -->
+                {@const words = kind === 'queue' ? 'Queueing…' : 'Unqueueing…'}
+                <Tip text={words}>
+                  <span
+                    role="status"
+                    aria-label={`${words} ${name}`}
+                    class="flex size-4 shrink-0 items-center justify-center"
+                  >
+                    <LoaderCircleIcon aria-hidden="true" class="size-4 animate-spin text-primary" />
+                  </span>
+                </Tip>
+              {/snippet}
+              {#each rows as row, i (row.kind === 'job' ? row.job.id : `group:${row.group}:${i}`)}
+                {#if row.kind === 'group'}
+                  {@const queuedJobs = groupQueued(row)}
+                  {@const canQueue = row.members.some((j) => queueable(j.status))}
+                  {@const progress = groupProgress(row)}
+                  {@const done = groupDone(row)}
+                  {@const failed = groupFailed(row)}
+                  {@const outside = selectedOutside(row.group)}
+                  {@const inside = selectedInside(row.group)}
+                  {@const sharedLine = sharedLineOf(row)}
+                  {@const busy = row.members.map((j) => inFlight.get(j.id)).find(Boolean)}
+                  <div
+                    data-row={i}
+                    class="relative flex min-h-10 items-center gap-1 border-b border-border/60 pl-2 text-sm
               {groupSelected(row) ? 'bg-card shadow-[inset_3px_0_0_var(--primary)]' : 'bg-muted/40'}
               {reordering?.drop?.row === i && reordering.drop.edge === 'inside' ? 'ring-2 ring-primary ring-inset' : ''}
               {moving.size && row.members.every((j) => moving.has(j.id)) ? 'opacity-50' : ''}"
-            >
-              {@render dropLine(i)}
-              {#if busy}
-                {@render pendingBox(busy, row.name)}
-              {:else}
-                <Tip
-                  text={queuedJobs.length === row.members.length
-                    ? 'All queued. Untick to unqueue the ones not running yet.'
-                    : 'Tick to queue every job in the group that can be queued'}
-                >
-                  <Checkbox
-                    bind:checked={
-                      () => queuedJobs.length === row.members.length, (on) => act(() => queueGroup(row, on))
-                    }
-                    indeterminate={queuedJobs.length > 0 && queuedJobs.length < row.members.length}
-                    disabled={!canQueue && !queuedJobs.some((j) => j.status === 'queued')}
-                    tabindex={-1}
-                    aria-label={`Queued: every job in ${row.name}`}
-                  />
-                </Tip>
-              {/if}
-              <Button
-                variant="ghost"
-                size="icon"
-                class="size-7"
-                aria-expanded={!row.collapsed}
-                aria-label={`${row.collapsed ? 'Expand' : 'Collapse'} ${row.name}`}
-                onclick={() => setCollapsed(row.group, !row.collapsed)}
-              >
-                {#if row.collapsed}<ChevronRightIcon />{:else}<ChevronDownIcon />{/if}
-              </Button>
-              <button
-                class="min-w-0 flex-1 py-1 text-left focus-visible:outline-2 focus-visible:outline-ring"
-                tabindex={-1}
-                onclick={() => selectGroup(row)}
-                aria-label={`${row.name}: select its ${plural(row.matching.length, 'job')}`}
-                aria-describedby={needsDvNote(sharedLine) ? 'dv7-note' : undefined}
-              >
-                <!-- Counts that don't fit beside the name take a line of their own, right-aligned. -->
-                <span class="flex flex-wrap items-baseline gap-x-2">
-                  <span class="min-w-[10ch] flex-1 basis-[10ch] truncate font-medium">{row.name}</span>
-                  {#if row.continued}<span class="shrink-0 text-xs text-muted-foreground">(continued)</span>{/if}
-                  <span
-                    class="readout ml-auto flex max-w-full shrink-0 flex-wrap justify-end gap-1 text-xs text-muted-foreground"
                   >
-                    {#each groupCounts(row, done, failed) as part, n (part.text)}
-                      {#if n}<span aria-hidden="true">·</span>{/if}<span class={part.tone}>{part.text}</span>
-                    {/each}
-                  </span>
-                </span>
-                {#if sharedLine.length}{@render factsLine(sharedLine, 'mt-0')}{/if}
-              </button>
-              {#if progress !== null}
-                <!-- On the bottom edge, so a job starting doesn't change the header's height. -->
-                <span class="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-border">
-                  <span class="block h-full bg-info" style="width:{progress * 100}%"></span>
-                </span>
-              {/if}
-              <DropdownMenu.Root>
-                <DropdownMenu.Trigger>
-                  {#snippet child({ props })}
-                    <Button {...props} variant="ghost" size="icon" class="size-7" aria-label={`${row.name} options`}
-                      ><EllipsisIcon /></Button
-                    >
-                  {/snippet}
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Content align="end" class="w-auto">
-                  <DropdownMenu.Item onSelect={() => selectGroup(row)}>Select its jobs</DropdownMenu.Item>
-                  {#if outside.length}
-                    <DropdownMenu.Item
-                      onSelect={() =>
-                        moveToGroup(
-                          outside.map((j) => j.id),
-                          row.group,
-                          true,
-                        )}
-                      >Move the {outside.length === 1 ? 'selected job' : `${outside.length} selected jobs`} here</DropdownMenu.Item
-                    >
-                  {/if}
-                  {#if inside.length}
-                    <DropdownMenu.Item
-                      onSelect={() =>
-                        moveToGroup(
-                          inside.map((j) => j.id),
-                          row.group,
-                          false,
-                        )}
-                      >Take the {inside.length === 1 ? 'selected job' : `${inside.length} selected jobs`} out</DropdownMenu.Item
-                    >
-                  {/if}
-                  <DropdownMenu.Separator />
-                  <DropdownMenu.Item onSelect={() => (naming = { group: row.group, name: row.name })}
-                    >Rename…</DropdownMenu.Item
-                  >
-                  <Tip class="block" side="left" text="The group goes. Its jobs stay in the queue, where they are.">
-                    <DropdownMenu.Item onSelect={() => ungroup(row.group)}>Ungroup</DropdownMenu.Item>
-                  </Tip>
-                </DropdownMenu.Content>
-              </DropdownMenu.Root>
-              {@render grip(`Drag to move ${row.name}`, () => ({ kind: 'group', group: row.group }))}
-            </div>
-          {:else}
-            {@const job = row.job}
-            {@const queued = job.status === 'queued' || job.status === 'running'}
-            {@const shared = sharedByGroup.get(row.group)}
-            {@const facts = jobFacts(job).filter((f) => !shared?.has(f.key))}
-            <div
-              data-row={i}
-              class="relative flex border-b border-border/60 {row.group ? 'pl-4' : ''} {selectedSet.has(job.id)
-                ? 'bg-card shadow-[inset_3px_0_0_var(--primary)]'
-                : 'hover:bg-accent'} {moving.has(job.id) ? 'opacity-50' : ''}"
-            >
-              {#if row.group}
-                <!-- A group's jobs hang from its header's box. -->
-                <span class="pointer-events-none absolute inset-y-0 left-4 w-px bg-border" aria-hidden="true"></span>
-              {/if}
-              {@render dropLine(i)}
-              <div class="flex shrink-0 items-start pt-2.5 pl-2">
-                <!-- Out of the tab order (the list is one stop): the keyboard queues a selection with Queue (N). -->
-                {#if inFlight.has(job.id)}
-                  {@render pendingBox(inFlight.get(job.id)!, job.name)}
-                {:else}
-                  <Tip
-                    text={job.status === 'running'
-                      ? 'Running'
-                      : queued
-                        ? 'Queued and locked. Untick it to make changes.'
-                        : queueable(job.status)
-                          ? "Tick to queue it. It's locked while it's queued."
-                          : `Can't be queued while its status is ${STATUS_LABEL[job.status]}`}
-                  >
-                    <Checkbox
-                      bind:checked={() => queued, (on) => act(() => (on ? queue([job.id]) : unqueue([job.id])))}
-                      disabled={job.status === 'running' || (!queued && !queueable(job.status))}
-                      tabindex={-1}
-                      aria-label={`Queued: ${job.name}${job.label ? ` (${job.label})` : ''}`}
-                    />
-                  </Tip>
-                {/if}
-              </div>
-              <button
-                data-job={job.id}
-                aria-pressed={selectedSet.has(job.id)}
-                aria-describedby={needsDvNote(jobFacts(job)) ? 'dv7-note' : undefined}
-                tabindex={job.id === tabStop ? 0 : -1}
-                onfocus={() => (cursor = job.id)}
-                onkeydown={keys}
-                class="block min-w-0 flex-1 py-2 pr-3 pl-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
-                onpointerdown={(e) => dragStart(e, job.id)}
-                onclick={(e) => click(e, job.id)}
-              >
-                <!-- The name (at least 15 characters) and the label grow into the room the status leaves; where that
-                     is too little, the status takes a line of its own, right-aligned, and is never cut. -->
-                <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                  <div class="flex min-w-[15ch] flex-1 basis-[15ch] items-center gap-2 font-medium">
-                    <Tip class="block min-w-[15ch] truncate" text={job.source}>{job.name}</Tip>
-                    {#if job.label}<Tip class="min-w-0 shrink-100" text="Label"
-                        ><Badge variant="outline" class="block shrink truncate px-1.5 py-0 text-xs font-normal"
-                          >{job.label}</Badge
-                        ></Tip
-                      >{/if}
-                  </div>
-                  <div class="ml-auto flex shrink-0 items-center gap-2 text-xs">
-                    {#if job.indexed}
-                      <Tip class="items-center" text="Indexed, so the preview opens at once"
-                        ><DatabaseCheckIcon class="size-3.5" /></Tip
-                      >
-                    {/if}
-                    {#if job.status === 'warn'}
-                      <span class="whitespace-nowrap {STATUS_TONE.warn}"
-                        >{#if job.issue_counts.warn}<IssueCounts
-                            counts={{ block: 0, warn: job.issue_counts.warn }}
-                          />{:else}{STATUS_LABEL.warn}{/if}</span
-                      >
-                    {:else if job.status === 'blocked'}
-                      <span class="whitespace-nowrap {STATUS_TONE.blocked}"
-                        >{#if job.issue_counts.block}<IssueCounts
-                            counts={{ block: job.issue_counts.block, warn: 0 }}
-                          />{:else}{STATUS_LABEL.blocked}{/if}</span
-                      >
-                      {@render mark(job.issue_counts.warn, false)}
+                    {@render dropLine(i)}
+                    {#if busy}
+                      {@render pendingBox(busy, row.name)}
                     {:else}
-                      {#if paused(job.status)}
-                        <span class="text-info">Paused</span>
-                      {:else if job.status === 'queued'}
-                        <!-- locked: its box is ticked, so its settings can't change until it's unticked -->
-                        <span class="flex items-center gap-1 {STATUS_TONE.queued}"
-                          ><LockIcon aria-hidden="true" class="size-3" />{STATUS_LABEL.queued}</span
-                        >
-                      {:else}
-                        <span class={STATUS_TONE[job.status]}>{STATUS_LABEL[job.status]}</span>
-                      {/if}
-                      {@render mark(job.issue_counts.block, true)}
-                      {@render mark(job.issue_counts.warn, false)}
+                      <Tip
+                        text={queuedJobs.length === row.members.length
+                          ? 'All queued. Untick to unqueue the ones not running yet.'
+                          : 'Tick to queue every job in the group that can be queued'}
+                      >
+                        <Checkbox
+                          bind:checked={
+                            () => queuedJobs.length === row.members.length, (on) => act(() => queueGroup(row, on))
+                          }
+                          indeterminate={queuedJobs.length > 0 && queuedJobs.length < row.members.length}
+                          disabled={!canQueue && !queuedJobs.some((j) => j.status === 'queued')}
+                          tabindex={-1}
+                          aria-label={`Queued: every job in ${row.name}`}
+                        />
+                      </Tip>
                     {/if}
-                  </div>
-                </div>
-                {#if facts.length}{@render factsLine(facts, 'mt-0.5')}{/if}
-                {#if shared?.size}
-                  <!-- The header shows these once; a screen reader hears each row whole (the header's name is its own). -->
-                  <span class="sr-only">{'· ' + factsText(jobFacts(job).filter((f) => shared.has(f.key)))}</span>
-                {/if}
-                {#if LIVE.includes(job.status) && job.progress}
-                  <div class="readout mt-1.5 flex items-center gap-2 text-xs text-info">
-                    <div class="h-1 flex-1 overflow-hidden rounded bg-muted">
-                      <div class="h-full bg-info" style="width:{job.progress.overall * 100}%"></div>
-                    </div>
-                    {percent(job.progress.overall)}
-                  </div>
-                  <div class="flex gap-2 text-xs text-muted-foreground">
-                    <span class="readout truncate">{job.progress.step} · {percent(job.progress.fraction)}</span>
-                    <Tip
-                      class="readout ml-auto shrink-0"
-                      text="Encoder speed · time since the run started · the job's time left (a guess from its pace so far)"
-                      >{progressTimes(job.progress)}</Tip
-                    >
-                  </div>
-                {/if}
-                {#if job.status === 'queued' && app.queue.running}
-                  <div class="text-xs text-muted-foreground">
-                    {app.queue.stop_after_current
-                      ? 'Queue is stopping'
-                      : (app.queue.waiting?.[job.id] ?? 'Waiting for earlier jobs')}
-                  </div>
-                {/if}
-                {#if job.index_held && job.status === 'index-queued'}
-                  <Tip
-                    class="mt-0.5 block truncate text-xs text-muted-foreground"
-                    text={job.index_wait_reason || 'Waiting for the encode reading this disk'}
-                  >
-                    {job.index_wait_reason || 'Waiting for the encode reading this disk'}
-                  </Tip>
-                {/if}
-                {#if job.index_error && job.status !== 'indexing'}
-                  <Tip class="mt-0.5 block truncate text-xs text-warning" text={job.index_error}>
-                    Index failed: {job.index_error}
-                  </Tip>
-                {/if}
-              </button>
-              {#if job.status === 'running'}
-                {@const name = job.label ? `${job.name} (${job.label})` : job.name}
-                <div class="flex shrink-0 flex-col items-end justify-center gap-1 pr-1">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    aria-label={`Cancel job ${name}`}
-                    tabindex={job.id === tabStop ? 0 : -1}
-                    onclick={() => act(() => api.cancelJob(job.id))}
-                  >
-                    Cancel job
-                  </Button>
-                  {#if job.two_pass}
                     <Button
-                      variant="outline"
-                      size="sm"
-                      class={job.pause_after_pass1 ? 'bg-muted dark:bg-muted' : ''}
-                      aria-pressed={job.pause_after_pass1}
-                      aria-label={`Pause after pass 1 for ${name}`}
-                      tabindex={job.id === tabStop ? 0 : -1}
-                      onclick={() => pauseAfterPass1(job)}
+                      variant="ghost"
+                      size="icon"
+                      class="size-7"
+                      aria-expanded={!row.collapsed}
+                      aria-label={`${row.collapsed ? 'Expand' : 'Collapse'} ${row.name}`}
+                      onclick={() => setCollapsed(row.group, !row.collapsed)}
                     >
-                      Pause after pass 1
+                      {#if row.collapsed}<ChevronRightIcon />{:else}<ChevronDownIcon />{/if}
                     </Button>
+                    <button
+                      class="min-w-0 flex-1 py-1 text-left focus-visible:outline-2 focus-visible:outline-ring"
+                      tabindex={-1}
+                      onclick={() => selectGroup(row)}
+                      aria-label={`${row.name}: select its ${plural(row.matching.length, 'job')}`}
+                      aria-describedby={needsDvNote(sharedLine) ? 'dv7-note' : undefined}
+                    >
+                      <!-- Counts that don't fit beside the name take a line of their own, right-aligned. -->
+                      <span class="flex flex-wrap items-baseline gap-x-2">
+                        <span class="min-w-[10ch] flex-1 basis-[10ch] truncate font-medium">{row.name}</span>
+                        {#if row.continued}<span class="shrink-0 text-xs text-muted-foreground">(continued)</span>{/if}
+                        <span
+                          class="readout ml-auto flex max-w-full shrink-0 flex-wrap justify-end gap-1 text-xs text-muted-foreground"
+                        >
+                          {#each groupCounts(row, done, failed) as part, n (part.text)}
+                            {#if n}<span aria-hidden="true">·</span>{/if}<span class={part.tone}>{part.text}</span>
+                          {/each}
+                        </span>
+                      </span>
+                      {#if sharedLine.length}{@render factsLine(sharedLine, 'mt-0')}{/if}
+                    </button>
+                    {#if progress !== null}
+                      <!-- On the bottom edge, so a job starting doesn't change the header's height. -->
+                      <span class="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-border">
+                        <span class="block h-full bg-info" style="width:{progress * 100}%"></span>
+                      </span>
+                    {/if}
+                    <DropdownMenu.Root>
+                      <DropdownMenu.Trigger>
+                        {#snippet child({ props })}
+                          <Button
+                            {...props}
+                            variant="ghost"
+                            size="icon"
+                            class="size-7"
+                            aria-label={`${row.name} options`}><EllipsisIcon /></Button
+                          >
+                        {/snippet}
+                      </DropdownMenu.Trigger>
+                      <DropdownMenu.Content align="end" class="w-auto">
+                        <DropdownMenu.Item onSelect={() => selectGroup(row)}>Select its jobs</DropdownMenu.Item>
+                        {#if outside.length}
+                          <DropdownMenu.Item
+                            onSelect={() =>
+                              moveToGroup(
+                                outside.map((j) => j.id),
+                                row.group,
+                                true,
+                              )}
+                            >Move the {outside.length === 1 ? 'selected job' : `${outside.length} selected jobs`} here</DropdownMenu.Item
+                          >
+                        {/if}
+                        {#if inside.length}
+                          <DropdownMenu.Item
+                            onSelect={() =>
+                              moveToGroup(
+                                inside.map((j) => j.id),
+                                row.group,
+                                false,
+                              )}
+                            >Take the {inside.length === 1 ? 'selected job' : `${inside.length} selected jobs`} out</DropdownMenu.Item
+                          >
+                        {/if}
+                        <DropdownMenu.Separator />
+                        <DropdownMenu.Item onSelect={() => (naming = { group: row.group, name: row.name })}
+                          >Rename…</DropdownMenu.Item
+                        >
+                        <Tip
+                          class="block"
+                          side="left"
+                          text="The group goes. Its jobs stay in the queue, where they are."
+                        >
+                          <DropdownMenu.Item onSelect={() => ungroup(row.group)}>Ungroup</DropdownMenu.Item>
+                        </Tip>
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Root>
+                    {@render grip(`Drag to move ${row.name}`, () => ({ kind: 'group', group: row.group }))}
+                  </div>
+                {:else}
+                  {@const job = row.job}
+                  {@const queued = job.status === 'queued' || job.status === 'running'}
+                  {@const shared = sharedByGroup.get(row.group)}
+                  {@const facts = jobFacts(job).filter((f) => !shared?.has(f.key))}
+                  <div
+                    data-row={i}
+                    data-menu-job={job.id}
+                    class="relative flex border-b border-border/60 {row.group ? 'pl-4' : ''} {selectedSet.has(job.id)
+                      ? 'bg-card shadow-[inset_3px_0_0_var(--primary)]'
+                      : 'hover:bg-accent'} {moving.has(job.id) ? 'opacity-50' : ''}"
+                  >
+                    {#if row.group}
+                      <!-- A group's jobs hang from its header's box. -->
+                      <span class="pointer-events-none absolute inset-y-0 left-4 w-px bg-border" aria-hidden="true"
+                      ></span>
+                    {/if}
+                    {@render dropLine(i)}
+                    <div class="flex shrink-0 items-start pt-2.5 pl-2">
+                      <!-- Out of the tab order (the list is one stop): the keyboard queues a selection with Queue (N). -->
+                      {#if inFlight.has(job.id)}
+                        {@render pendingBox(inFlight.get(job.id)!, job.name)}
+                      {:else}
+                        <Tip
+                          text={job.status === 'running'
+                            ? 'Running'
+                            : queued
+                              ? 'Queued and locked. Untick it to make changes.'
+                              : queueable(job.status)
+                                ? "Tick to queue it. It's locked while it's queued."
+                                : `Can't be queued while its status is ${STATUS_LABEL[job.status]}`}
+                        >
+                          <Checkbox
+                            bind:checked={() => queued, (on) => act(() => (on ? queue([job.id]) : unqueue([job.id])))}
+                            disabled={job.status === 'running' || (!queued && !queueable(job.status))}
+                            tabindex={-1}
+                            aria-label={`Queued: ${job.name}${job.label ? ` (${job.label})` : ''}`}
+                          />
+                        </Tip>
+                      {/if}
+                    </div>
+                    <button
+                      data-job={job.id}
+                      aria-pressed={selectedSet.has(job.id)}
+                      aria-describedby={needsDvNote(jobFacts(job)) ? 'dv7-note' : undefined}
+                      tabindex={job.id === tabStop ? 0 : -1}
+                      onfocus={() => (cursor = job.id)}
+                      onkeydown={keys}
+                      class="block min-w-0 flex-1 py-2 pr-3 pl-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+                      onpointerdown={(e) => dragStart(e, job.id)}
+                      onclick={(e) => click(e, job.id)}
+                    >
+                      <!-- The name (at least 15 characters) and the label grow into the room the status leaves; where that
+                     is too little, the status takes a line of its own, right-aligned, and is never cut. -->
+                      <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <div class="flex min-w-[15ch] flex-1 basis-[15ch] items-center gap-2 font-medium">
+                          <Tip class="block min-w-[15ch] truncate" text={job.source}>{job.name}</Tip>
+                          {#if job.label}<Tip class="min-w-0 shrink-100" text="Label"
+                              ><Badge variant="outline" class="block shrink truncate px-1.5 py-0 text-xs font-normal"
+                                >{job.label}</Badge
+                              ></Tip
+                            >{/if}
+                        </div>
+                        <div class="ml-auto flex shrink-0 items-center gap-2 text-xs">
+                          {#if job.indexed}
+                            <Tip class="items-center" text="Indexed, so the preview opens at once"
+                              ><DatabaseCheckIcon class="size-3.5" /></Tip
+                            >
+                          {/if}
+                          {#if job.status === 'warn'}
+                            <span class="whitespace-nowrap {STATUS_TONE.warn}"
+                              >{#if job.issue_counts.warn}<IssueCounts
+                                  counts={{ block: 0, warn: job.issue_counts.warn }}
+                                />{:else}{STATUS_LABEL.warn}{/if}</span
+                            >
+                          {:else if job.status === 'blocked'}
+                            <span class="whitespace-nowrap {STATUS_TONE.blocked}"
+                              >{#if job.issue_counts.block}<IssueCounts
+                                  counts={{ block: job.issue_counts.block, warn: 0 }}
+                                />{:else}{STATUS_LABEL.blocked}{/if}</span
+                            >
+                            {@render mark(job.issue_counts.warn, false)}
+                          {:else}
+                            {#if paused(job.status)}
+                              <span class="text-info">Paused</span>
+                            {:else if job.status === 'queued'}
+                              <!-- locked: its box is ticked, so its settings can't change until it's unticked -->
+                              <span class="flex items-center gap-1 {STATUS_TONE.queued}"
+                                ><LockIcon aria-hidden="true" class="size-3" />{STATUS_LABEL.queued}</span
+                              >
+                            {:else}
+                              <span class={STATUS_TONE[job.status]}>{STATUS_LABEL[job.status]}</span>
+                            {/if}
+                            {@render mark(job.issue_counts.block, true)}
+                            {@render mark(job.issue_counts.warn, false)}
+                          {/if}
+                        </div>
+                      </div>
+                      {#if facts.length}{@render factsLine(facts, 'mt-0.5')}{/if}
+                      {#if shared?.size}
+                        <!-- The header shows these once; a screen reader hears each row whole (the header's name is its own). -->
+                        <span class="sr-only">{'· ' + factsText(jobFacts(job).filter((f) => shared.has(f.key)))}</span>
+                      {/if}
+                      {#if LIVE.includes(job.status) && job.progress}
+                        <div class="readout mt-1.5 flex items-center gap-2 text-xs text-info">
+                          <div class="h-1 flex-1 overflow-hidden rounded bg-muted">
+                            <div class="h-full bg-info" style="width:{job.progress.overall * 100}%"></div>
+                          </div>
+                          {percent(job.progress.overall)}
+                        </div>
+                        <div class="flex gap-2 text-xs text-muted-foreground">
+                          <span class="readout truncate">{job.progress.step} · {percent(job.progress.fraction)}</span>
+                          <Tip
+                            class="readout ml-auto shrink-0"
+                            text="Encoder speed · time since the run started · the job's time left (a guess from its pace so far)"
+                            >{progressTimes(job.progress)}</Tip
+                          >
+                        </div>
+                      {/if}
+                      {#if job.status === 'queued' && app.queue.running}
+                        <div class="text-xs text-muted-foreground">
+                          {app.queue.stop_after_current
+                            ? 'Queue is stopping'
+                            : (app.queue.waiting?.[job.id] ?? 'Waiting for earlier jobs')}
+                        </div>
+                      {/if}
+                      {#if job.index_held && job.status === 'index-queued'}
+                        <Tip
+                          class="mt-0.5 block truncate text-xs text-muted-foreground"
+                          text={job.index_wait_reason || 'Waiting for the encode reading this disk'}
+                        >
+                          {job.index_wait_reason || 'Waiting for the encode reading this disk'}
+                        </Tip>
+                      {/if}
+                      {#if job.index_error && job.status !== 'indexing'}
+                        <Tip class="mt-0.5 block truncate text-xs text-warning" text={job.index_error}>
+                          Index failed: {job.index_error}
+                        </Tip>
+                      {/if}
+                    </button>
+                    {#if job.status === 'running'}
+                      {@const name = job.label ? `${job.name} (${job.label})` : job.name}
+                      <div class="flex shrink-0 flex-col items-end justify-center gap-1 pr-1">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          aria-label={`Cancel job ${name}`}
+                          tabindex={job.id === tabStop ? 0 : -1}
+                          onclick={() => act(() => api.cancelJob(job.id))}
+                        >
+                          Cancel job
+                        </Button>
+                        {#if job.two_pass}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            class={job.pause_after_pass1 ? 'bg-muted dark:bg-muted' : ''}
+                            aria-pressed={job.pause_after_pass1}
+                            aria-label={`Pause after pass 1 for ${name}`}
+                            tabindex={job.id === tabStop ? 0 : -1}
+                            onclick={() => pauseAfterPass1(job)}
+                          >
+                            Pause after pass 1
+                          </Button>
+                        {/if}
+                      </div>
+                    {/if}
+                    {@render grip(
+                      selectedSet.has(job.id) && selected.length > 1
+                        ? `Drag to move the ${selected.length} selected jobs`
+                        : 'Drag to move this job, into or out of a group',
+                      () => jobsFor(job.id),
+                    )}
+                  </div>
+                {/if}
+              {:else}
+                <div class="p-6 text-center text-muted-foreground">
+                  {#if app.jobs.length}
+                    No jobs match these filters. <Button variant="link" class="h-auto p-0" onclick={clearFilters}
+                      >Clear filters</Button
+                    >.
+                  {:else}
+                    No jobs yet. <Button variant="link" class="h-auto p-0" onclick={() => router.go('new')}
+                      >Add some</Button
+                    >.
                   {/if}
                 </div>
+              {/each}
+              {#if reordering && lastPage}
+                <!-- Below the last row: the end of the queue, out of any group. -->
+                <div class="h-10" aria-hidden="true">
+                  {#if reordering.drop?.row === rows.length}<div class="h-0.5 rounded bg-primary"></div>{/if}
+                </div>
               {/if}
-              {@render grip(
-                selectedSet.has(job.id) && selected.length > 1
-                  ? `Drag to move the ${selected.length} selected jobs`
-                  : 'Drag to move this job, into or out of a group',
-                () => jobsFor(job.id),
-              )}
             </div>
+          {/snippet}
+        </ContextMenu.Trigger>
+        <ContextMenu.Content
+          class="w-auto"
+          onCloseAutoFocus={(e) => {
+            // back to the row, not the list around it
+            e.preventDefault()
+            if (menuJob && selectedSet.has(menuJob)) void focusJob(menuJob)
+          }}
+        >
+          <ContextMenu.Item disabled={starting || !selected.length} onSelect={() => act(() => run(selected))}
+            ><PlayIcon />Run now{menuCount}</ContextMenu.Item
+          >
+          {#if queueableSelected.length}
+            <ContextMenu.Item disabled={anyInFlight(queueableSelected)} onSelect={() => act(() => queue())}
+              ><LockIcon />Queue{queueableSelected.length > 1 ? ` (${queueableSelected.length})` : ''}</ContextMenu.Item
+            >
           {/if}
-        {:else}
-          <div class="p-6 text-center text-muted-foreground">
-            {#if app.jobs.length}
-              No jobs match these filters. <Button variant="link" class="h-auto p-0" onclick={clearFilters}
-                >Clear filters</Button
-              >.
-            {:else}
-              No jobs yet. <Button variant="link" class="h-auto p-0" onclick={() => router.go('new')}>Add some</Button>.
-            {/if}
-          </div>
-        {/each}
-        {#if reordering && lastPage}
-          <!-- Below the last row: the end of the queue, out of any group. -->
-          <div class="h-10" aria-hidden="true">
-            {#if reordering.drop?.row === rows.length}<div class="h-0.5 rounded bg-primary"></div>{/if}
-          </div>
-        {/if}
-      </div>
+          {#if waitingSelected.length}
+            <ContextMenu.Item disabled={anyInFlight(waitingSelected)} onSelect={() => act(() => unqueue())}
+              ><LockOpenIcon />Unqueue{waitingSelected.length > 1
+                ? ` (${waitingSelected.length})`
+                : ''}</ContextMenu.Item
+            >
+          {/if}
+          {#if runningSingle}
+            <ContextMenu.Item onSelect={() => act(() => api.cancelJob(runningSingle.id))}
+              ><SquareIcon />Cancel job</ContextMenu.Item
+            >
+          {/if}
+          <ContextMenu.Separator />
+          <ContextMenu.Item onSelect={() => move(-1)}><ArrowUpIcon />Move up</ContextMenu.Item>
+          <ContextMenu.Item onSelect={() => move(1)}><ArrowDownIcon />Move down</ContextMenu.Item>
+          <ContextMenu.Item onSelect={startGroup}><FolderPlusIcon />Group…</ContextMenu.Item>
+          <ContextMenu.Item onSelect={duplicate}><CopyPlusIcon />Duplicate{menuCount}</ContextMenu.Item>
+          {#if batchToIndex}
+            <ContextMenu.Item onSelect={() => index(selected)}
+              ><DatabaseZapIcon />Index{batchToIndex > 1 ? ` (${batchToIndex})` : ''}</ContextMenu.Item
+            >
+          {/if}
+          <ContextMenu.Separator />
+          <ContextMenu.Item onSelect={saveJobFiles}
+            ><FileDownIcon />{selected.length > 1 ? 'Save job files' : 'Save job file'}</ContextMenu.Item
+          >
+          <ContextMenu.Item onSelect={() => act(() => api.reprobe(selected))}
+            ><ScanSearchIcon />Read tracks again</ContextMenu.Item
+          >
+          <ContextMenu.Separator />
+          <ContextMenu.Item variant="destructive" onSelect={() => remove()}
+            ><Trash2Icon />Remove{menuCount}</ContextMenu.Item
+          >
+          <ContextMenu.Item variant="destructive" onSelect={confirmRemoval}
+            ><Trash2Icon />Remove and delete work folders…</ContextMenu.Item
+          >
+        </ContextMenu.Content>
+      </ContextMenu.Root>
       <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t p-2 text-xs">
         <span
           >Showing {slots.length ? currentPage * QUEUE_PAGE_SIZE + 1 : 0}–{Math.min(

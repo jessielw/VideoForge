@@ -781,6 +781,25 @@ test("Index on one job it can't take says why, about that one job", async ({ pag
   expect(errors).toEqual([])
 })
 
+test('right-click on a job: the menu acts on it, or on the selection it belongs to', async ({ page }) => {
+  const { errors, calls } = await queueFixture(page, 4, ['ready'])
+  await page.locator('[data-job="job-0"]').click()
+  await page.locator('[data-job="job-1"]').click({ modifiers: ['Shift'] })
+  // outside the selection: it becomes the selection
+  await page.locator('[data-job="job-3"]').click({ button: 'right' })
+  await expect(page.locator('[data-job="job-3"]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('[data-job="job-0"]')).toHaveAttribute('aria-pressed', 'false')
+  await page.getByRole('menuitem', { name: 'Remove', exact: true }).click()
+  expect(calls.find((c) => c.path === '/api/jobs/remove')?.body.ids).toEqual(['job-3'])
+  // inside it: the whole selection, with its count
+  await page.locator('[data-job="job-0"]').click()
+  await page.locator('[data-job="job-1"]').click({ modifiers: ['Shift'] })
+  await page.locator('[data-job="job-1"]').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Queue (2)' }).click()
+  expect(calls.find((c) => c.path === '/api/queue/enqueue')?.body.ids).toEqual(['job-0', 'job-1'])
+  expect(errors).toEqual([])
+})
+
 test('queue rows of one kind are one height, with or without format tags', async ({ page }) => {
   const { errors } = await queueFixture(page, 3, ['ready'], null, null, null, (i) => ({
     resolution: '1920x1080',
