@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- On a narrow window (320 px), a filter row's name no longer gets cut off: its readout moves below the name when the row has no room for both.
+
 ## [0.2.9] - 2026-12-13
 
 ### Added

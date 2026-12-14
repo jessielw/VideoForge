@@ -238,7 +238,7 @@
             text={fixed ? `Go to the ${s.name} section` : expanded === i ? 'Hide its settings' : 'Show its settings'}
           >
             <button
-              class="flex min-w-0 flex-1 items-center gap-x-1 text-left"
+              class="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 text-left"
               aria-expanded={fixed ? undefined : expanded === i}
               onclick={(e) => (fixed ? goTo(s.category, e.currentTarget) : (expanded = expanded === i ? null : i))}
             >
