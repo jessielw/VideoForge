@@ -113,7 +113,9 @@ async function fixture(page: Page) {
     const stage = url.searchParams.get('stage') ?? 'output'
     if (path.endsWith('/video/frame')) {
       frames.push(`${stage}:${url.searchParams.get('n')}`)
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="36"><rect width="64" height="36" fill="${COLOURS[stage]}"/></svg>`
+      // The crop stage's top row is black: a dirty border line for the edge readout.
+      const dirty = stage === 'crop' ? '<rect width="64" height="1" fill="#000"/>' : ''
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="36"><rect width="64" height="36" fill="${COLOURS[stage]}"/>${dirty}</svg>`
       const headers: Record<string, string> = { 'X-Frame-Type': 'I' }
       if (stage === 'crop') headers['X-Crop-View'] = '1' // the margins are on: the crop lines are drawn
       return route.fulfill({ body: svg, contentType: 'image/svg+xml', headers })
@@ -298,6 +300,31 @@ test("a crop change saves without moving the page: the edges keep their size whi
   await expect(page.getByRole('status', { name: 'Saving the change' })).toHaveCount(0)
   const heights = await page.evaluate(() => (window as unknown as { heights: number[] }).heights)
   expect(new Set(heights).size).toBe(1)
+  expect(errors).toEqual([])
+})
+
+test("each edge panel reads its first kept lines' brightness and flags a dirty one", async ({ page }) => {
+  const { errors } = await fixture(page)
+  await page.getByRole('button', { name: 'Edges', exact: true }).click()
+  const top = page.locator('[data-edge-read="top"]')
+  // #204060 is luma 60; the black first row is 0, and off the steady level.
+  await expect(top.locator('[data-v]')).toHaveText(['0', '60', '60', '60', '60'])
+  await expect(top.locator('[data-off]')).toHaveText('0')
+  await expect(page.locator('[data-edge-read="bottom"] [data-v]')).toHaveText(['60', '60', '60', '60', '60'])
+  await expect(page.locator('[data-edge-read="bottom"] [data-off]')).toHaveCount(0)
+  // Cropped off, the black row leaves the readout: it starts at the first kept row.
+  await page.getByRole('button', { name: 'Crop 2 px more from the top' }).click()
+  await expect(top.locator('[data-v]')).toHaveText(['60', '60', '60', '60', '60'])
+  await expect(top.locator('[data-off]')).toHaveCount(0)
+  // Each chip stays inside its panel, the narrow side ones too.
+  for (const side of ['top', 'left', 'right', 'bottom']) {
+    const panel = (await page.locator(`[data-edge="${side}"]`).boundingBox())!
+    const chip = (await page
+      .getByRole('group', { name: `${side[0].toUpperCase()}${side.slice(1)} crop` })
+      .boundingBox())!
+    expect(chip.x).toBeGreaterThanOrEqual(panel.x)
+    expect(chip.x + chip.width).toBeLessThanOrEqual(panel.x + panel.width + 0.5)
+  }
   expect(errors).toEqual([])
 })
 

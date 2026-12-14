@@ -834,6 +834,7 @@
     {#if edging && shown && crop}
       <EdgeView
         src={shown}
+        raw={src!}
         {frame}
         {W}
         {H}

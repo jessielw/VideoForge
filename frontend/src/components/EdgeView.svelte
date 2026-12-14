@@ -20,6 +20,7 @@
 
   let {
     src,
+    raw,
     frame,
     W,
     H,
@@ -34,7 +35,8 @@
     onzoom,
     onkey,
   }: {
-    src: string
+    src: string // the frame as shown (boosted, with Boost on)
+    raw: string // the frame as rendered, for the edge readout
     frame: number
     W: number // the frame's size, px
     H: number
@@ -96,6 +98,79 @@
   })
   // Where each panel looks along its edge: the frame pixel at its middle (null: the edge's middle).
   let along = $state<Record<Side, number | null>>({ top: null, left: null, right: null, bottom: null })
+  // --- the edge readout: how bright the first kept rows (columns) are, from the crop line in ---
+  // Each value is the mean luma (Rec. 709 weights, 0..255 as in the 8-bit preview PNG) of one row or column,
+  // over the kept span only, so bars on the other sides don't pull it down. A value is flagged when it's off
+  // the steady level (the median of the next REF lines) by more than max(3, 10%): a dim or bright border line.
+  const READ = 5
+  const REF = 10
+  let pixels = $state.raw<ImageData | null>(null) // the frame's pixels: the last one's until the new one is read
+  $effect(() => {
+    const url = raw
+    let live = true
+    const img = new Image()
+    img.onload = () => {
+      if (!live || !img.naturalWidth) return
+      const canvas = document.createElement('canvas')
+      canvas.width = img.naturalWidth
+      canvas.height = img.naturalHeight
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      ctx.drawImage(img, 0, 0)
+      pixels = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    }
+    img.src = url
+    return () => {
+      live = false
+    }
+  })
+
+  // The mean luma of the i-th kept line in from a side's crop line (null past the kept picture).
+  function lineLuma(px: ImageData, c: Crop, side: Side, i: number): number | null {
+    const { width: w, height: h, data } = px
+    const x0 = c.left,
+      x1 = w - c.right,
+      y0 = c.top,
+      y1 = h - c.bottom
+    if (x1 <= x0 || y1 <= y0) return null
+    const row = side === 'top' ? y0 + i : side === 'bottom' ? y1 - 1 - i : -1
+    const col = side === 'left' ? x0 + i : side === 'right' ? x1 - 1 - i : -1
+    if (row >= 0 ? row < y0 || row >= y1 : col < x0 || col >= x1) return null
+    let sum = 0
+    let n = 0
+    if (row >= 0)
+      for (let x = x0, k = (row * w + x0) * 4; x < x1; x++, k += 4, n++)
+        sum += 0.2126 * data[k] + 0.7152 * data[k + 1] + 0.0722 * data[k + 2]
+    else
+      for (let y = y0, k = (y0 * w + col) * 4; y < y1; y++, k += w * 4, n++)
+        sum += 0.2126 * data[k] + 0.7152 * data[k + 1] + 0.0722 * data[k + 2]
+    return sum / n
+  }
+
+  function readout(px: ImageData, c: Crop, side: Side) {
+    const lines: number[] = []
+    for (let i = 0; i < READ + REF; i++) {
+      const v = lineLuma(px, c, side, i)
+      if (v === null) break
+      lines.push(v)
+    }
+    const rest = lines.slice(READ).sort((a, b) => a - b)
+    const ref = rest.length ? rest[Math.floor(rest.length / 2)] : null
+    return lines.slice(0, READ).map((v) => ({
+      v: Math.round(v),
+      off: ref !== null && Math.abs(v - ref) > Math.max(3, ref * 0.1),
+    }))
+  }
+
+  // Each side's readout at the crop shown (a dragged line's draft too), in the PNG's pixels (the frame's).
+  const reads = $derived.by(() => {
+    const px = pixels
+    if (!px) return null
+    return Object.fromEntries(SIDES.map((s) => [s, readout(px, crop, s)])) as Record<
+      Side,
+      { v: number; off: boolean }[]
+    >
+  })
+
   let hover = $state<Side | null>(null) // the panel under the pointer: its box on the map stands out
   let near = $state<Side | null>(null) // the pointer is on this panel's line, so a press drags it
   // A line being dragged: the picture holds where it was (cross) until it's let go.
@@ -327,37 +402,61 @@
       <!-- The side's chip, in its outer corner: its crop, a 2 px nudge either way, and back to 0. -->
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions (the press stays off the panel) -->
       <div
-        class="absolute {CORNERS[side]} flex items-stretch bg-black/75 text-xs whitespace-nowrap text-white shadow"
+        class="absolute {CORNERS[side]} flex max-w-[calc(100%-0.75rem)] flex-col {side === 'right'
+          ? 'items-end'
+          : 'items-start'} gap-px text-xs whitespace-nowrap text-white"
         onpointerdown={(e) => e.stopPropagation()}
         role="group"
         aria-label="{NAMES[side]} crop"
       >
-        <span class="readout px-1.5 py-0.5" data-edge-label={side}>{NAMES[side]} {crop[side]}</span>
-        {#if editable}
-          <button
-            type="button"
-            class={CHIP_BUTTON}
-            aria-label="Crop 2 px less from the {side}"
-            title="Crop 2 px less"
-            disabled={crop[side] <= 0}
-            onclick={() => setSide(side, crop[side] - 2)}>−</button
-          >
-          <button
-            type="button"
-            class={CHIP_BUTTON}
-            aria-label="Crop 2 px more from the {side}"
-            title="Crop 2 px more"
-            onclick={() => setSide(side, crop[side] + 2)}>+</button
-          >
-          {#if crop[side] > 0}
+        <!-- Never wider than the panel: the buttons wrap under the name in a narrow one. -->
+        <div class="flex max-w-full flex-wrap items-stretch bg-black/75 shadow">
+          <span class="readout px-1.5 py-0.5" data-edge-label={side}>{NAMES[side]} {crop[side]}</span>
+          {#if editable}
             <button
               type="button"
-              class="{CHIP_BUTTON} hover:bg-destructive focus-visible:bg-destructive"
-              aria-label="Reset the {side} crop to 0"
-              title="Reset to 0"
-              onclick={() => setSide(side, 0)}>×</button
+              class={CHIP_BUTTON}
+              aria-label="Crop 2 px less from the {side}"
+              title="Crop 2 px less"
+              disabled={crop[side] <= 0}
+              onclick={() => setSide(side, crop[side] - 2)}>−</button
             >
+            <button
+              type="button"
+              class={CHIP_BUTTON}
+              aria-label="Crop 2 px more from the {side}"
+              title="Crop 2 px more"
+              onclick={() => setSide(side, crop[side] + 2)}>+</button
+            >
+            {#if crop[side] > 0}
+              <button
+                type="button"
+                class="{CHIP_BUTTON} hover:bg-destructive focus-visible:bg-destructive"
+                aria-label="Reset the {side} crop to 0"
+                title="Reset to 0"
+                onclick={() => setSide(side, 0)}>×</button
+              >
+            {/if}
           {/if}
+        </div>
+        {#if reads && reads[side].length}
+          <!-- The first kept lines' brightness, from the crop line in; one off the steady level is flagged. -->
+          <!-- The right side's read right to left, so the edge's value sits by the edge. -->
+          <span
+            class="readout flex max-w-full flex-wrap gap-x-2 bg-black/75 px-1.5 py-0.5 shadow {side === 'right'
+              ? 'flex-row-reverse'
+              : ''}"
+            title="Average brightness (0–255) of the first {READ} kept {across(side)
+              ? 'rows'
+              : 'columns'}, from the crop line in. Red: off the steady level of the next {REF}, a dirty border line. Limited-range black is about 16."
+            data-edge-read={side}
+          >
+            {#each reads[side] as r, i (i)}<span
+                class={r.off ? 'font-semibold text-red-400' : 'text-white/85'}
+                data-v
+                data-off={r.off || undefined}>{r.v}</span
+              >{/each}
+          </span>
         {/if}
       </div>
     </div>
