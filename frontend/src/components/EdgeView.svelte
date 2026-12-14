@@ -10,6 +10,7 @@
   // Ctrl+wheel zooms all four, Shift+wheel moves along the edge. The keys go to the preview's handler (onkey).
   // The same frame image is in all four, laid out with the main view's arithmetic: whole device pixels, the
   // anamorphic shape (ax) across, the margins tinted and a one-pixel line just outside the kept picture.
+  // A panel's label has a × that puts its side back to 0; the panel under the pointer has its map box picked out.
   import type { Crop } from '../lib/types'
 
   type Side = keyof Crop
@@ -81,6 +82,7 @@
   })
   // Where each panel looks along its edge: the frame pixel at its middle (null: the edge's middle).
   let along = $state<Record<Side, number | null>>({ top: null, left: null, right: null, bottom: null })
+  let hover = $state<Side | null>(null) // the panel under the pointer: its box on the map stands out
   let near = $state<Side | null>(null) // the pointer is on this panel's line, so a press drags it
   // A line being dragged: the picture holds where it was (cross) until it's let go.
   let held = $state<{ side: Side; id: number; from: number; at: number; cross: number } | null>(null)
@@ -258,7 +260,11 @@
       onpointermove={(e) => onpointermove(side, e)}
       {onpointerup}
       onpointercancel={onpointerup}
-      onpointerleave={() => !held && (near = null)}
+      onpointerenter={() => (hover = side)}
+      onpointerleave={() => {
+        hover = null
+        if (!held) near = null
+      }}
       data-edge={side}
       role="group"
       aria-label="{NAMES[side]} edge"
@@ -289,10 +295,20 @@
           ></div>
         </div>
       </div>
-      <span
-        class="readout pointer-events-none absolute top-1.5 left-1.5 bg-black/70 px-1.5 py-0.5 text-xs text-white"
-        data-edge-label={side}>{NAMES[side]} {crop[side]}</span
-      >
+      <div class="absolute top-1.5 left-1.5 flex items-stretch bg-black/70 text-xs text-white">
+        <span class="readout pointer-events-none px-1.5 py-0.5" data-edge-label={side}>{NAMES[side]} {crop[side]}</span>
+        {#if editable && crop[side] > 0}
+          <!-- Back to 0: this side uncropped. -->
+          <button
+            type="button"
+            class="cursor-pointer border-l border-white/20 px-1.5 hover:bg-destructive focus-visible:bg-destructive focus-visible:outline-none"
+            aria-label="Reset the {side} crop to 0"
+            title="Reset the {side} crop to 0"
+            onpointerdown={(e) => e.stopPropagation()}
+            onclick={() => setSide(side, 0)}>×</button
+          >
+        {/if}
+      </div>
     </div>
   {/each}
   <!-- The middle: the whole frame, a box where each panel looks. -->
@@ -332,7 +348,12 @@
           {#each SIDES as side (side)}
             {@const v = seen(side)}
             <div
-              class="absolute box-border border-2 border-primary"
+              class="absolute box-border {hover === side
+                ? 'z-10 border-2 border-white shadow-[0_0_0_1px_rgb(0_0_0/0.7)]'
+                : hover
+                  ? 'border border-primary/50'
+                  : 'border-2 border-primary'}"
+              data-hover={hover === side || undefined}
               style="left:{v.x}%;top:{v.y}%;width:{v.w}%;height:{v.h}%"
               data-seen={side}
             ></div>

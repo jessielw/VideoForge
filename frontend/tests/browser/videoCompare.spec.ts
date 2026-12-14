@@ -218,6 +218,12 @@ test("Edges shows the four crop edges at once, at a close zoom; the wheel moves 
   await page.mouse.wheel(0, 100)
   await expect(top.locator('[data-edge-label]')).toHaveText('Top 2')
   await expect(view.locator('[data-edge-label="bottom"]')).toHaveText('Bottom 0')
+  // Its box on the map stands out while the pointer is on it; the label's × puts the side back to 0.
+  await expect(view.locator('[data-seen="top"]')).toHaveAttribute('data-hover', 'true')
+  await expect(view.getByRole('button', { name: 'Reset the bottom crop to 0' })).toHaveCount(0)
+  await top.getByRole('button', { name: 'Reset the top crop to 0' }).click()
+  await expect(top.locator('[data-edge-label]')).toHaveText('Top 0')
+  await expect(top.getByRole('button', { name: 'Reset the top crop to 0' })).toHaveCount(0)
 
   // E (with the view focused) goes back to the whole frame.
   await view.focus()
