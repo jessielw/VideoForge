@@ -126,7 +126,7 @@
   <ol class="divide-y rounded-lg border text-sm" class:opacity-50={disabled}>
     {#each filters as s, i (i)}
       {@const fixed = s.category === 'crop' || s.category === 'resize'}
-      <li>
+      <li class="step" class:open={expanded === i}>
         <div class="flex items-center gap-1 py-1 pr-1 pl-2">
           {#if fixed}
             <span class="size-4 shrink-0"></span>
@@ -164,41 +164,44 @@
               <span class="readout ml-auto shrink-0 text-xs text-muted-foreground">{summary(s)}</span>
             </button>
           </Tip>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Move {s.name} up"
-            disabled={disabled || i === 0}
-            onclick={() => set(moveStep(filters, i, -1))}
-          >
-            <ChevronUpIcon />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Move {s.name} down"
-            disabled={disabled || i === filters.length - 1}
-            onclick={() => set(moveStep(filters, i, 1))}
-          >
-            <ChevronDownIcon />
-          </Button>
-          {#if fixed}
-            <span class="size-6 shrink-0"></span>
-          {:else}
+          <!-- Move and remove: shown on the hovered, focused or open row (a touch screen always shows them). -->
+          <span class="step-tools flex shrink-0 items-center gap-1">
             <Button
               variant="ghost"
               size="icon-xs"
-              class="hover:text-destructive"
-              aria-label="Remove {s.name}"
-              {disabled}
-              onclick={() => {
-                expanded = null
-                set(filters.filter((_, j) => j !== i))
-              }}
+              aria-label="Move {s.name} up"
+              disabled={disabled || i === 0}
+              onclick={() => set(moveStep(filters, i, -1))}
             >
-              <XIcon />
+              <ChevronUpIcon />
             </Button>
-          {/if}
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Move {s.name} down"
+              disabled={disabled || i === filters.length - 1}
+              onclick={() => set(moveStep(filters, i, 1))}
+            >
+              <ChevronDownIcon />
+            </Button>
+            {#if fixed}
+              <span class="size-6 shrink-0"></span>
+            {:else}
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                class="hover:text-destructive"
+                aria-label="Remove {s.name}"
+                {disabled}
+                onclick={() => {
+                  expanded = null
+                  set(filters.filter((_, j) => j !== i))
+                }}
+              >
+                <XIcon />
+              </Button>
+            {/if}
+          </span>
         </div>
         {#if expanded === i && !fixed}
           {@const sides = readSides(s.script)}
@@ -234,3 +237,15 @@
     {/each}
   </ol>
 </section>
+
+<style>
+  /* With a mouse, a row is its name and readout until it's pointed at or tabbed into. */
+  .step-tools {
+    transition: opacity 120ms;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .step:not(:hover, :focus-within, .open) .step-tools {
+      opacity: 0;
+    }
+  }
+</style>

@@ -480,3 +480,28 @@ test("an edge filter's sides are boxes that write its lines; its row reads out t
     })
   expect(errors).toEqual([])
 })
+
+test("a filter row's move and remove buttons show on the row pointed at, tabbed into or open", async ({ page }) => {
+  const { errors } = await fixture(page)
+  const item = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Deband/ }) })
+  const remove = item.getByRole('button', { name: 'Remove Deband' })
+  const shown = () => remove.evaluate((el) => getComputedStyle(el.parentElement!).opacity)
+  await expect.poll(shown).toBe('0')
+  await item.hover()
+  await expect.poll(shown).toBe('1')
+  await page.mouse.move(0, 0)
+  await expect.poll(shown).toBe('0')
+  await item.getByRole('checkbox').focus() // tabbing in
+  await expect.poll(shown).toBe('1')
+  await item.getByRole('button', { name: /^Deband/ }).click()
+  await page.mouse.move(0, 0)
+  await page.locator('body').click({ position: { x: 0, y: 0 } })
+  await expect.poll(shown).toBe('1') // open
+  await page
+    .locator('section', { has: page.getByText('Filters', { exact: true }) })
+    .last()
+    .screenshot({
+      path: '../build/queue-browser-results/filter-chain-quiet.png',
+    })
+  expect(errors).toEqual([])
+})
