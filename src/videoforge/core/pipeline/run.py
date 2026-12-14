@@ -19,10 +19,11 @@ from videoforge.core.execute import process
 from videoforge.core.execute.process import Cancelled, CancelToken, LogFn, ToolError
 from videoforge.core.job import JobResult, JobSpec, JobState, JobStatus, OutputPolicy, StepRecord, StepRun, StepStatus
 from videoforge.core.models import Issue, JobInputs, Plan, Severity, SourceInfo
+from videoforge.core.pairing import VIDEO_REUSE_CONTAINERS
 from videoforge.core.pipeline.build import build_steps, output_path
 from videoforge.core.pipeline.share import Sharing
 from videoforge.core.pipeline.steps import Held, ProgressFn, Runner, run_steps
-from videoforge.core.probe import probe
+from videoforge.core.probe import ProbeError, probe
 from videoforge.core.tools import tool_issues
 from videoforge.core.video import hdr, info
 
@@ -196,7 +197,10 @@ def _run(
             started = time.monotonic()
             # Probe temporary bytes, but validate the intended container/name (e.g. MP4, not .partial).
             found = replace(prober(path, app.tools.mkvmerge), path=output, name=output.name)
-            issues = rule_set.validate_output(plan, found)
+            if found.video is None:
+                issues = [Issue(Severity.BLOCK, "video.missing", "The output has no video track")]
+            else:
+                issues = rule_set.validate_output(plan, found)
             if spec.encodes_video:
                 issues += hdr.output_issues(plan.source.video, spec.encoder, found, spec.video_output)
                 found_info = info.read(work / info.SCRIPT_INFO)
@@ -311,4 +315,20 @@ def run_plan(
     """Run a ready-made plan (plan.json; the encode already exists)."""
     spec = spec_from_plan(plan, out_dir)
     spec.output_policy = output_policy
+    encode = plan.encode_path
+    if (
+        not plan.blocked
+        and plan.encode_video is None
+        and encode is not None
+        and encode.suffix.lower() in VIDEO_REUSE_CONTAINERS
+        and encode.is_file()
+    ):
+        # Plans saved before the video track was recorded can still be run directly.
+        try:
+            video = probe(encode, app.tools.mkvmerge, video_track_id=spec.inputs.encode_track_id).video
+        except (ProbeError, OSError, ValueError) as ex:
+            return JobResult(plan, JobStatus.FAILED, error=str(ex))
+        if video is None:
+            return JobResult(plan, JobStatus.FAILED, error=f"No selected video track in {encode.name}")
+        plan = replace(plan, encode_video=video)
     return run_job(spec, plan, rule_set, app, **kwargs)

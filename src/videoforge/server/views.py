@@ -62,6 +62,7 @@ ISSUE_TABS: tuple[tuple[str, str], ...] = (
     ("hdr.svt_build", "tools"),
     ("hdr.dv_bake_bs", "video"),
     ("hdr.dv_custom", "video"),
+    ("input.encode_video", "video"),
     ("video.interlaced", "video"),
     ("video.field", "video"),
     ("video.pulldown", "video"),

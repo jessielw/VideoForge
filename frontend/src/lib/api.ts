@@ -46,6 +46,7 @@ import type {
   Priority,
   ProfileList,
   RuleSet,
+  ReusableVideoTrack,
   QueueState,
   ReuseJob,
   StepOutput,
@@ -118,6 +119,7 @@ export interface InputSlots {
   work_subfolder?: string
   assign?: Record<string, string | null> // file -> source (null: no source), matched by hand
   subtitle_languages?: Record<string, string> // file -> language for matched subtitles tagged und
+  encode_tracks?: Record<string, number | null> // reuse file -> mkvmerge video track ID
 }
 
 // A job's files, each replaced when given (a folder adds its files of that kind).
@@ -126,6 +128,7 @@ export interface InputChanges {
   audio?: string[]
   chapters?: string | null
   encode?: string | null
+  encode_track_id?: number | null
 }
 
 export type SpecChanges = Partial<
@@ -275,6 +278,7 @@ export const api = {
   removeDir: (path: string) => post<{ path: string }>('/api/fs/rmdir', { path }), // empty folders only
 
   match: (slots: InputSlots) => post<MatchResult>('/api/match', slots),
+  videoTracks: (path: string) => get<ReusableVideoTrack[]>(`/api/video-tracks?path=${encodeURIComponent(path)}`),
   // Whether each text subtitle's last line fits its source's length ({subtitle: source}); slow on a share.
   matchTiming: (pairs: Record<string, string>) => post<Record<string, SubtitleTiming>>('/api/match/timing', { pairs }),
   // Name patterns remembered from sets matched by hand; forget one (by shape) or all.

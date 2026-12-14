@@ -683,19 +683,22 @@ class JobQueue:
     # --- probing and planning --------------------------------------------------------
 
     def probe(self, ids: Iterable[str]) -> None:
-        for job_id in ids:
-            e = self.get(job_id)
-            if e.running:
-                continue
-            e.probing, e.probe_error, e.probed, e.plan = True, "", None, None
-            self._changed(e)
-            self._probes.submit(self._probe, e)
+        with self._lock:
+            for job_id in ids:
+                e = self.get(job_id)
+                if e.running:
+                    continue
+                e.probing, e.probe_error, e.probed, e.plan = True, "", None, None
+                self._changed(e)
+                self._probes.submit(self._probe, e, replace(e.spec))
 
-    def _probe(self, e: Entry) -> None:
+    def _probe(self, e: Entry, spec: JobSpec) -> None:
         try:
-            probed = self.services.probe(e.spec, self.app)
+            probed = self.services.probe(spec, self.app)
         except Exception as ex:  # shown on the job
             with self._lock:
+                if spec.inputs is not e.spec.inputs:
+                    return  # a newer probe is reading the changed inputs
                 e.probing, e.probe_error = False, f"{type(ex).__name__}: {ex}"
                 if e.queued:
                     e.queued = False
@@ -704,6 +707,8 @@ class JobQueue:
             logger.warning("%s: probe failed: %s", e.spec.name, e.probe_error)
         else:
             with self._lock:
+                if spec.inputs is not e.spec.inputs:
+                    return
                 e.probing, e.probed = False, probed
                 if self._apply_tracks(e):
                     self._save(e)
@@ -950,7 +955,12 @@ class JobQueue:
             if inputs is not None and inputs != s.inputs:
                 if inputs.source != s.inputs.source:
                     raise ValueError("A job's source can't change")
-                reprobe = e.probed is None or inputs.encode != s.inputs.encode or inputs.audio != s.inputs.audio
+                reprobe = (
+                    e.probed is None
+                    or inputs.encode != s.inputs.encode
+                    or inputs.encode_track_id != s.inputs.encode_track_id
+                    or inputs.audio != s.inputs.audio
+                )
                 s.inputs = inputs
                 if not reprobe and e.probed is not None:
                     ext, issues = external_tracks(e.probed.source, inputs.subtitles, inputs.subtitle_languages)
@@ -990,13 +1000,13 @@ class JobQueue:
             e.state.status, e.state.error, e.state.issues = None, "", []
             if not reprobe:
                 self._apply_tracks(e)
-            self._replan(e)
+                self._replan(e)
             self._save(e)
-            if not reprobe and self._claim_lane(e):
+            if reprobe:
+                self.probe([e.id])
+            elif self._claim_lane(e):
                 self.index([e.id])
         self._changed(e)
-        if reprobe:
-            self.probe([e.id])
         return e
 
     def remove(self, ids: Iterable[str]) -> list[str]:

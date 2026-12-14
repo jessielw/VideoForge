@@ -212,6 +212,7 @@ class VideoInfo:
     # MediaInfo's Format (AVC, HEVC, AV1, ...); a planned encode's is its encoder's (Encoder.video_format), so a rule
     # set's plan sees the codec the job will write. "" = not read (a job probed before it was).
     format: str = ""
+    number: int | None = None  # the container's track number, independent of mkvmerge's id
 
     @property
     def interlaced(self) -> bool:
@@ -261,6 +262,7 @@ class JobInputs:
     encode_state: EncodeState = EncodeState.UNKNOWN
     audio: list[Path] = field(default_factory=list)  # added audio files; their tracks join the source's
     subtitle_languages: dict[str, str] = field(default_factory=dict)  # file path -> language set at import
+    encode_track_id: int | None = None  # a reused video's mkvmerge id; None takes the first video track
 
     def files(self) -> tuple[Path, ...]:
         paths = (self.source, self.encode, self.chapters, *self.subtitles, *self.audio)
@@ -520,6 +522,7 @@ class Plan:
     overrides: Overrides = field(default_factory=Overrides)  # what produced this plan; kept for replanning
     rule_set: str = ""  # id of the rule set whose rules made this plan (and whose checks validate it)
     inputs: JobInputs | None = None  # the files it was planned from; Load re-probes these and replans
+    encode_video: VideoInfo | None = None  # the video track selected from the encode
 
     @staticmethod
     def upgrade_json(data: dict) -> dict:

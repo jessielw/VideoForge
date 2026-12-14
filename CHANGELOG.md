@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.8] - 2026-12-13
+## [0.2.9] - 2026-12-13
 
 ### Added
 
@@ -19,6 +19,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Moving or removing a filter no longer opens a different filter's script in its place.
 - The Video tab no longer jumps while a change saves: the preview's spinner shows the save instead of a line above it.
 - On Windows, the tray's **Enable network access…** box closes on OK, Cancel or the X. Clicking the tray while a box was open stacked an identical box on it, and OK opened a second box with the same title, so the box seemed to stay. Now only one box opens at a time and a second click brings it to the front. Enabling needs one OK, and the box says to restart VideoForge and allow it through Windows Firewall.
+
+## [0.2.8] - 2026-12-5
+
+### Added
+
+- **New jobs → Reuse video** copies video directly from an MKV or MP4 while the job encodes audio from its source. Pick a video track in **Matched files** or on the job's **Video** tab. Raw H.264 and HEVC files still work.
+- **Add audio files** on the **Audio** tab accepts MKV and MP4 files, including when you import a folder. Choose which audio tracks to copy or encode.
+
+### Fixed
+
+- Reused video can come from a container where audio appears first. Validation marks an output without video invalid.
+- MP4 muxing copies the selected audio track using its container track ID and applies the planned default flag, even if that track was disabled in the input.
 
 ## [0.2.7] - 2026-12-5
 

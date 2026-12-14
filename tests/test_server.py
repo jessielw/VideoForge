@@ -200,6 +200,55 @@ def test_match_suggests_sources_and_takes_files_matched_by_hand(tmp_path):
         assert len(added["added"]) == 2 and added["unmatched"] == []  # set to no source on purpose
 
 
+def test_reuse_video_track_survives_add_and_reprobe(tmp_path, monkeypatch):
+    make_files(tmp_path)
+    donor = tmp_path / "Donor.mp4"
+    donor.touch()
+    monkeypatch.setattr(
+        "videoforge.server.routes.jobs.mkvmerge_identify",
+        lambda *_: {
+            "tracks": [
+                {"id": 0, "type": "audio"},
+                {"id": 1, "type": "video", "codec": "AVC"},
+                {"id": 2, "type": "video", "codec": "HEVC", "properties": {"pixel_dimensions": "1920x1080"}},
+            ]
+        },
+    )
+
+    def probe(spec, app):
+        found = fake_probe(spec, app)
+        found.encode = source(name=spec.inputs.encode.name)
+        found.encode.path = spec.inputs.encode
+        found.encode.video.id = spec.inputs.encode_track_id if spec.inputs.encode_track_id is not None else 1
+        return found
+
+    body = {
+        "sources": [str(tmp_path / "src")],
+        "encodes": [str(donor)],
+        "encode_tracks": {str(donor): 2},
+    }
+    with make_client(tmp_path, probe=probe) as client:
+        tracks = client.get("/api/video-tracks", params={"path": str(donor)}).json()
+        assert tracks == [
+            {"id": 1, "codec": "AVC", "dimensions": "", "title": ""},
+            {"id": 2, "codec": "HEVC", "dimensions": "1920x1080", "title": ""},
+        ]
+        assert client.post("/api/match", json=body).json()["jobs"][0]["encode_track_id"] == 2
+        assert client.post("/api/match", json=body | {"encode_tracks": {str(donor): True}}).status_code == 422
+        (job_id,) = add(client, tmp_path, **body)
+        job = wait_for(client, job_id, "ready", "warn")
+        assert job["spec"]["inputs"]["encode_track_id"] == 2
+        assert job["plan"]["encode_video"]["id"] == 2
+
+    with make_client(tmp_path, probe=probe) as client:
+        job = wait_for(client, job_id, "ready", "warn")
+        assert job["spec"]["inputs"]["encode_track_id"] == 2
+        assert client.patch(f"/api/jobs/{job_id}", json={"inputs": {"encode_track_id": None}}).is_success
+        job = wait_for(client, job_id, "ready", "warn")
+        assert job["spec"]["inputs"]["encode_track_id"] is None
+        assert job["plan"]["encode_video"]["id"] == 1
+
+
 def test_subtitle_languages_from_matching_survive_add_reprobe_and_edit(tmp_path):
     make_files(tmp_path, "S01E01", "S01E02")
     folder = tmp_path / "src"

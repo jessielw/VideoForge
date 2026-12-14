@@ -252,7 +252,7 @@ def mp4_audio_steps(plan: Plan, work: Path, app: AppConfig) -> tuple[list[Step],
                     weight=0.5,
                 )
             )
-        audio[pos] = replace(a, source=replace(track, id=0, external_path=out))
+        audio[pos] = replace(a, source=replace(track, id=0, number=None, external_path=out))
     return steps, replace(plan, audio=audio)
 
 
@@ -789,7 +789,8 @@ def build_steps(
     container = spec.container(rule_set)
     steps = video_steps(spec, plan, app, container, encoded) if spec.encodes_video else []
     video = plan.source.video
-    timestamps = work / vfr.TIMESTAMPS if vfr.carries(video, container) and video is not None else None
+    raw_reuse = spec.inputs.encode is not None and spec.inputs.encode.suffix.lower() in app.matching.encode_extensions
+    timestamps = work / vfr.TIMESTAMPS if (spec.encodes_video or raw_reuse) and vfr.carries(video, container) else None
     if timestamps is not None and video is not None:
         copied, mkv, track = mkvextract_input(
             app, plan.source.path, "video", video.id, timestamps.with_suffix(".mkv"), "timestamps.remux"

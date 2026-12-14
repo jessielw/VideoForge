@@ -293,11 +293,21 @@ export interface TemplateChoice {
 export interface JobInputs {
   source: string
   encode: string | null
+  encode_track_id?: number | null
   subtitles: string[]
   subtitle_languages?: Record<string, string>
   chapters: string | null
   encode_state: string
   audio: string[]
+}
+
+export const VIDEO_REUSE_CONTAINERS = ['.mkv', '.mp4', '.m4v']
+
+export interface ReusableVideoTrack {
+  id: number
+  codec: string
+  dimensions: string
+  title: string
 }
 
 export interface JobSpec {

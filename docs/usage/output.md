@@ -73,15 +73,17 @@ The completed [job record](../job-record.md#chapters) states where the chapters 
 
 ## Reuse an existing video encode
 
-Add the encode with the source on **New jobs**. The source still supplies the audio, subtitles, and other source information, while the supplied encode becomes the output video.
+On **New jobs**, add the file that supplies the audio, subtitles, and chapters under **Sources**. Under **More inputs → Reuse video**, add an MKV, MP4, or raw H.264 / HEVC stream with the video you want to copy. Use files with the same cut and timing.
 
-Automatic pairing recognizes configured suffixes such as `_job`, `_out`, and `_new`, and matches TV episodes by their `SxxEyy` token. Raw H.264 / HEVC streams and MKVs without audio can count as encodes. Inspect the pairing before starting a batch.
+The first video track is used by default. For an MKV or MP4, open **Choose video track** in **Matched files** to pick another track. You can change the choice on the job's **Video** tab. On **Audio**, choose which source tracks to encode or copy.
+
+Automatic pairing recognizes configured suffixes such as `_job`, `_out`, and `_new`, and matches TV episodes by their `SxxEyy` token. Inspect the pairing before starting a batch.
 
 Pairing can also read a StaxRip `<source>_temp` folder for its running status and chapter file. See [configuration](../configuration/settings.md#pairing-settings) for the matching switches.
 
 ## Variable frame rate
 
-For a compatible MKV encode, VideoForge carries the source's variable-frame-rate timestamps when they still fit the output. Frame-changing filters can invalidate that relationship. Check the resulting timing and any issues when using deinterlacing, decimation, or custom scripts.
+For a new encode or a reused raw stream in MKV, VideoForge carries the source's variable-frame-rate timestamps when they still fit the output. Video copied directly from an MKV or MP4 into an MKV uses the chosen track's timing. Frame-changing filters can invalidate the source timestamps for a new encode. Check the resulting timing and any issues when using deinterlacing, decimation, or custom scripts.
 
 ## After the run
 

@@ -22,7 +22,13 @@
   import { app } from '../lib/state.svelte'
   import { groupByFolder } from '../lib/templateFolders'
   import { defaultGroupName } from '../lib/queueView'
-  import { ENCODERS, type EncoderSettings, type MatchResult, type SubtitleTiming } from '../lib/types'
+  import {
+    ENCODERS,
+    VIDEO_REUSE_CONTAINERS,
+    type EncoderSettings,
+    type MatchResult,
+    type SubtitleTiming,
+  } from '../lib/types'
   import LanguagePicker from '../components/LanguagePicker.svelte'
   import MatchDialog from '../components/MatchDialog.svelte'
   import MatchTable from '../components/MatchTable.svelte'
@@ -46,6 +52,7 @@
     autoCrop?: boolean
     completion?: ImportResult | null
     assign?: Record<string, string | null>
+    encodeTracks?: Record<string, number | null>
     subtitleLanguages?: Record<string, string>
   }
   const restored = drafts.read<Draft>('new-jobs')
@@ -63,6 +70,7 @@
   let replacements = $state<string[]>([])
   let excluded = $state<string[]>([]) // subtitles unticked in Matched files
   let assign = $state<Record<string, string | null>>(restored?.assign ?? {}) // file -> source (null: none), by hand
+  let encodeTracks = $state<Record<string, number | null>>(restored?.encodeTracks ?? {})
   let subtitleLanguages = $state<Record<string, string>>(restored?.subtitleLanguages ?? {})
   let subtitleLanguage = $state('')
   // Review matches: open, on which file, and the last match result, shown while the batch matches again.
@@ -174,6 +182,7 @@
         autoCrop,
         completion,
         assign,
+        encodeTracks,
         subtitleLanguages,
       }),
     )
@@ -355,6 +364,7 @@
     replacements = []
     excluded = []
     assign = {}
+    encodeTracks = {}
     subtitleLanguages = {}
     subtitleLanguage = ''
     completion = null
@@ -412,6 +422,7 @@
     try {
       const r = await api.addJobs({
         ...JSON.parse(settledKey),
+        encode_tracks: Object.keys(encodeTracks).length ? encodeTracks : undefined,
         replace_existing: replacements,
         exclude_subtitles: excluded,
         original_language: language || null,
@@ -433,6 +444,7 @@
         result = null
         excluded = []
         assign = {}
+        encodeTracks = {}
         subtitleLanguages = {}
         subtitleLanguage = ''
       }
@@ -471,14 +483,14 @@
         />
         <details open={!!(encodes.length || subtitles.length || chapters.length)}>
           <summary class="cursor-pointer text-sm text-muted-foreground select-none">
-            More inputs: encodes, subtitles, chapters
+            More inputs: reuse video, subtitles, chapters
           </summary>
           <div class="mt-3 space-y-3">
             <PathSlot
-              label="Encodes"
-              hint="Optional. Video you've already encoded goes into the output instead of a new encode. Each one is matched to its source by name or SxxEyy."
+              label="Reuse video"
+              hint="Add an MKV, MP4 or raw H.264 / HEVC file to copy its video. Choose the track in Matched files. Audio and subtitles still come from Sources."
               bind:paths={encodes}
-              extensions={['.mkv', '.h264', '.264', '.hevc', '.265', '.h265', '.avc']}
+              extensions={[...VIDEO_REUSE_CONTAINERS, '.h264', '.264', '.hevc', '.265', '.h265', '.avc']}
             />
             {#if takesSubs}
               <PathSlot
@@ -677,8 +689,8 @@
                 size="sm"
                 variant="outline"
                 disabled={!result || !subtitleLanguage || subtitleLanguage === 'und'}
-                onclick={setSubtitleLanguages}
-              >Set language for {plural(languageTargets.size, 'und subtitle')}</Button>
+                onclick={setSubtitleLanguages}>Set language for {plural(languageTargets.size, 'und subtitle')}</Button
+              >
             {/if}
             {#if hasAssignedLanguages}
               <Button size="sm" variant="ghost" onclick={() => (subtitleLanguages = {})}
@@ -694,6 +706,7 @@
               bind:replacements
               bind:excluded
               bind:assign
+              bind:encodeTracks
               {odd}
               {timing}
               qpf={template?.data.qpf ?? true}

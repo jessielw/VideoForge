@@ -18,6 +18,7 @@ from videoforge.core.models import JobInputs, Overrides
 from videoforge.core.pairing import (
     AUDIO_EXTENSIONS,
     SUB_FORMATS,
+    VIDEO_REUSE_CONTAINERS,
     MatchResult,
     learn_patterns,
     match_files,
@@ -28,7 +29,7 @@ from videoforge.core.pairing import (
 )
 from videoforge.core.pipeline.build import build_steps, output_path
 from videoforge.core.plan_io import from_json, to_json
-from videoforge.core.probe import mediainfo_report
+from videoforge.core.probe import ProbeError, mediainfo_report, mkvmerge_identify
 from videoforge.core.template import Template
 from videoforge.core.video.settings import Crop, EncoderSettings, VideoSettings
 from videoforge.core.workdir import plain_work_path, work_dir_size, work_subfolder
@@ -67,12 +68,25 @@ def _match(request: Request, body: dict[str, Any]) -> MatchResult:
         rules,
     )
     result = match_files(sets, rules, _assign(body), match_patterns.load(request.app.state.store))
+    track_ids = body.get("encode_tracks", {})
+    if not isinstance(track_ids, dict) or not all(isinstance(path, str) for path in track_ids):
+        raise HTTPException(422, "encode_tracks must map video file paths to track IDs")
+    tracks = {Path(path): _encode_track_id(value) for path, value in track_ids.items()}
+    for job in result.jobs:
+        if job.encode is not None:
+            job.encode_track_id = tracks.get(job.encode)
     if rule_set.external_subtitles and (languages := _subtitle_languages(body)):
         for job in result.jobs:
             job.subtitle_languages = {
                 str(p): languages[p] for p in job.subtitles if p in languages and name_language(p.stem) is None
             }
     return result
+
+
+def _encode_track_id(value: Any) -> int | None:
+    if value is not None and (not isinstance(value, int) or isinstance(value, bool) or value < 0):
+        raise HTTPException(422, "A video track ID must be a nonnegative integer or null")
+    return value
 
 
 def _assign(body: dict[str, Any]) -> dict[Path, Path | None]:
@@ -172,6 +186,32 @@ def match_timing(request: Request, body: dict[str, Any] = Body(...)) -> dict[str
         forced = "forced" in subtitle_label(s)["tags"]
         out[str(s)] = {"verdict": sub_timing.verdict(last, length, forced=forced), "last_ms": last, "source_ms": length}
     return out
+
+
+@router.get("/video-tracks")
+def video_tracks(request: Request, path: str) -> list[dict[str, Any]]:
+    """Video tracks available for direct reuse from a container."""
+    file = Path(path)
+    if file.suffix.lower() not in VIDEO_REUSE_CONTAINERS or not file.is_file():
+        raise HTTPException(422, "Choose an existing MKV or MP4 video file")
+    try:
+        found = mkvmerge_identify(file, queue_of(request).app.tools.mkvmerge)
+    except (ProbeError, OSError, ValueError) as ex:
+        raise HTTPException(422, str(ex)) from None
+    tracks = []
+    for track in found.get("tracks", []):
+        if track["type"] != "video":
+            continue
+        props = track.get("properties", {})
+        tracks.append(
+            {
+                "id": track["id"],
+                "codec": track.get("codec", ""),
+                "dimensions": props.get("pixel_dimensions", ""),
+                "title": props.get("track_name", ""),
+            }
+        )
+    return tracks
 
 
 @router.get("/match/patterns")
@@ -363,9 +403,14 @@ def _inputs(current: JobInputs, body: dict[str, Any]) -> JobInputs:
 
     subs = _files(body["subtitles"], set(SUB_FORMATS)) if "subtitles" in body else current.subtitles
     audio = _files(body["audio"], set(AUDIO_EXTENSIONS)) if "audio" in body else current.audio
+    encode = one("encode", current.encode)
+    track = current.encode_track_id if encode == current.encode else None
+    track = _encode_track_id(body["encode_track_id"]) if "encode_track_id" in body else track
+    if track is not None and encode is None:
+        raise HTTPException(422, "Choose a video file before selecting its track")
     return JobInputs(
         current.source,
-        encode=one("encode", current.encode),
+        encode=encode,
         subtitles=subs,
         chapters=one("chapters", current.chapters),
         encode_state=current.encode_state,
@@ -373,6 +418,7 @@ def _inputs(current: JobInputs, body: dict[str, Any]) -> JobInputs:
         subtitle_languages={
             str(p): current.subtitle_languages[str(p)] for p in subs if str(p) in current.subtitle_languages
         },
+        encode_track_id=track,
     )
 
 
@@ -380,7 +426,7 @@ def _inputs(current: JobInputs, body: dict[str, Any]) -> JobInputs:
 def update_job(request: Request, job_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     """Change a job: any of template, video, encoder, overrides, output_dir, output_name, label, qpf, rule_set, mux,
     container, and inputs
-    ({subtitles?, audio?: [paths or folders], chapters?: path | null, encode?: path | null})."""
+    ({subtitles?, audio?: [paths or folders], chapters?: path | null, encode?: path | null, encode_track_id?: int})."""
     q = queue_of(request)
     e = _entry(q, job_id)
     try:

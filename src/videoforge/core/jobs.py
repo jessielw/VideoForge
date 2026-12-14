@@ -134,7 +134,11 @@ def probe_inputs(inputs: JobInputs, app: AppConfig) -> ProbedInputs:
         v.hdr = hdr.dual_layer(inputs.source, app.tools, v.hdr)  # a UHD Blu-ray M2TS: MediaInfo sees HDR10 only
     elif v is not None and v.hdr.dv_profile == 7 and "EL" in v.hdr.dv_layers and locate(app.tools.dovi_tool):
         v.hdr.dv_el = hdr.read_el_type(inputs.source, app.tools)  # MediaInfo can't tell FEL from MEL
-    encode = probe(inputs.encode, mkvmerge) if inputs.encode else None
+    encode = (
+        probe(inputs.encode, mkvmerge, app.tools.ffprobe, video_track_id=inputs.encode_track_id)
+        if inputs.encode
+        else None
+    )
     ext, ext_issues = external_tracks(source, inputs.subtitles, inputs.subtitle_languages)
     ext_audio, audio_issues = external_audio_tracks(inputs.audio, mkvmerge)
     return ProbedInputs(inputs, source, encode, ext, ext_issues + audio_issues, ext_audio)
@@ -160,7 +164,12 @@ def plan_job(
     plan = rule_set.plan(probed, original_language, overrides)
     plan.rule_set = rule_set.id
     plan.inputs = inputs
+    if probed.encode is not None and plan.encode_path == probed.encode.path:
+        plan.encode_video = probed.encode.video
     plan.issues[:0] = probed.issues
+    if inputs.encode is not None and (probed.encode is None or probed.encode.video is None):
+        track = "a video track" if inputs.encode_track_id is None else f"video track {inputs.encode_track_id}"
+        plan.issues.insert(0, Issue(Severity.BLOCK, "input.encode_video", f"{inputs.encode.name} has no {track}"))
     # A subtitle burned into the video leaves the mux, whatever the rule set chose for it.
     marked = burn.picked(probed.source.subs + probed.external_subs, overrides) if inputs.encode is None else []
     if marked:
