@@ -58,7 +58,7 @@ A job queued while the queue runs is picked up in its turn, in queue order. Queu
 
 ### Start at a set time
 
-The alarm clock beside **Run selected** starts the queue later. Pick a time of day: the next time it comes round (today, or tomorrow once it has passed). At that time the queue starts with whatever is queued then, so you can keep queueing jobs until it starts. While a start is set, the button shows the time; click it to change it or **Cancel schedule**. **Start queue** cancels the schedule and starts now.
+The alarm clock beside **Run selected** starts the queue later. Pick a day and a time, in your computer's local time. **Next** means the next time that time comes round (today, or tomorrow once it has passed); the list also has the coming week, and **Other date…** opens a date field for further ahead. At that time the queue starts with whatever is queued then, so you can keep queueing jobs until it starts. While a start is set, the button shows the time; click it to change it or **Cancel schedule**. **Start queue** cancels the schedule and starts now.
 
 The schedule is kept if VideoForge restarts, but VideoForge has to be running at that time. If the time passes while it's closed, or the computer sleeps through it for more than 10 minutes, the start is skipped, not run late, and the Queue page says so. Pair it with the [Shut down the computer](../actions.md#shut-down-and-sleep) action (Settings › Automation) to run overnight and power off when done.
 

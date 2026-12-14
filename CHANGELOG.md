@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Start at**: the alarm clock beside Run selected starts the queue at a set time of day, with the jobs queued then. The schedule survives a restart. If VideoForge isn't running at that time (or the computer sleeps through it), the start is skipped and the Queue page tells you instead of starting late.
+- **Start at**: the alarm clock beside Run selected starts the queue at a set time, with the jobs queued then: the next time that time comes round, a day in the coming week, or any later date. The schedule survives a restart. If VideoForge isn't running at that time (or the computer sleeps through it), the start is skipped and the Queue page tells you instead of starting late.
 
 ### Fixed
 

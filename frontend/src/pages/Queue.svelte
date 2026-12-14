@@ -429,33 +429,51 @@
     }
   }
 
-  // Start at: a time of day, the next one to come (today, or tomorrow once it's past).
+  // Start at: a day (Next: today, or tomorrow once the time has passed; the coming week; Other date… for
+  // further ahead) and a time of day, both the browser's local time.
   let scheduleOpen = $state(false)
   let scheduleTime = $state('')
+  let scheduleDay = $state('next') // 'next', a YYYY-MM-DD of the coming week, or 'other'
+  let scheduleDate = $state('') // Other date…: YYYY-MM-DD
   const pad = (n: number) => String(n).padStart(2, '0')
-  function nextAt(hhmm: string): Date | null {
-    const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm)
-    if (!m) return null
-    const at = new Date()
-    at.setHours(Number(m[1]), Number(m[2]), 0, 0)
-    if (at.getTime() <= Date.now()) at.setDate(at.getDate() + 1)
-    return at
+  const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  function inDays(n: number): Date {
+    const d = new Date()
+    d.setDate(d.getDate() + n)
+    return d
   }
-  const scheduleAt = $derived(nextAt(scheduleTime))
-  const scheduled = $derived(app.queue.scheduled_start ? new Date(app.queue.scheduled_start * 1000) : null)
   function dayWord(d: Date): string {
-    const today = new Date()
-    if (d.toDateString() === today.toDateString()) return 'today'
-    today.setDate(today.getDate() + 1)
-    return d.toDateString() === today.toDateString() ? 'tomorrow' : d.toLocaleDateString([], { weekday: 'long' })
+    const day = isoDay(d)
+    if (day === isoDay(inDays(0))) return 'today'
+    if (day === isoDay(inDays(1))) return 'tomorrow'
+    for (let n = 2; n < 7; n++) if (day === isoDay(inDays(n))) return d.toLocaleDateString([], { weekday: 'long' })
+    return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
   }
+  const weekDays = $derived(
+    scheduleOpen ? Array.from({ length: 7 }, (_, n) => ({ value: isoDay(inDays(n)), label: dayWord(inDays(n)) })) : [],
+  )
+  function scheduleFor(day: string, date: string, hhmm: string): Date | null {
+    const t = /^(\d{1,2}):(\d{2})$/.exec(hhmm)
+    if (!t) return null
+    const iso = day === 'next' ? isoDay(new Date()) : day === 'other' ? date : day
+    const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+    if (!d) return null
+    const at = new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2]))
+    if (day === 'next' && at.getTime() <= Date.now()) at.setDate(at.getDate() + 1)
+    return at.getTime() > Date.now() ? at : null
+  }
+  const scheduleAt = $derived(scheduleFor(scheduleDay, scheduleDate, scheduleTime))
+  const scheduled = $derived(app.queue.scheduled_start ? new Date(app.queue.scheduled_start * 1000) : null)
   const clock = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const capital = (s: string) => s[0].toUpperCase() + s.slice(1)
   function openSchedule(open: boolean) {
     scheduleOpen = open
-    if (open) {
-      const d = scheduled ?? new Date(Date.now() + 60 * 60 * 1000)
-      scheduleTime = `${pad(d.getHours())}:${pad(d.getMinutes())}`
-    }
+    if (!open) return
+    const d = scheduled ?? new Date(Date.now() + 60 * 60 * 1000)
+    scheduleTime = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+    scheduleDate = isoDay(d)
+    const week = Array.from({ length: 7 }, (_, n) => isoDay(inDays(n)))
+    scheduleDay = !scheduled ? 'next' : week.includes(isoDay(d)) ? isoDay(d) : 'other'
   }
   async function setSchedule(at: Date | null) {
     await act(async () => {
@@ -1204,7 +1222,7 @@
                   {/snippet}
                 </Popover.Trigger>
               </Tip>
-              <Popover.Content align="start" class="w-64 space-y-2">
+              <Popover.Content align="start" class="w-72 space-y-2">
                 <form
                   class="space-y-2"
                   onsubmit={(e) => {
@@ -1212,11 +1230,23 @@
                     if (scheduleAt) void setSchedule(scheduleAt)
                   }}
                 >
-                  <label class="block text-sm font-medium" for="schedule-time">Start the queue at</label>
-                  <Input id="schedule-time" type="time" bind:value={scheduleTime} required />
+                  <label class="block text-sm font-medium" for="schedule-day">Start the queue</label>
+                  <div class="flex gap-1">
+                    <NativeSelect id="schedule-day" aria-label="Day" bind:value={scheduleDay}>
+                      <option value="next">Next</option>
+                      {#each weekDays as d (d.value)}<option value={d.value}>{capital(d.label)}</option>{/each}
+                      <option value="other">Other date…</option>
+                    </NativeSelect>
+                    <Input aria-label="Time" type="time" bind:value={scheduleTime} required />
+                  </div>
+                  {#if scheduleDay === 'other'}
+                    <Input aria-label="Date" type="date" min={isoDay(new Date())} bind:value={scheduleDate} required />
+                  {/if}
                   <p class="text-xs text-muted-foreground">
                     {#if scheduleAt}
-                      {dayWord(scheduleAt)[0].toUpperCase() + dayWord(scheduleAt).slice(1)}, with the jobs queued then.
+                      {capital(dayWord(scheduleAt))} at {clock(scheduleAt)}, with the jobs queued then.
+                    {:else if scheduleTime}
+                      That time has passed.
                     {/if}
                     If VideoForge isn't running at that time, the start is skipped.
                   </p>
