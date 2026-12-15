@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Start at popover shows the time now, ticking. When the computer VideoForge runs on has another time zone or clock (such as a Docker container without `TZ`), it shows that time too, since Start when idle's hours follow it.
 - **API key** (Settings › Access): lets a Stream Deck, Home Assistant or a script start, stop, pause, resume and schedule the queue without the login, in an `X-Api-Key` header or `?apikey=` in the URL. It reaches the queue's controls and state only, not files, jobs or settings.
 
+### Changed
+
+- Updated backend deps.
+
 ### Fixed
 
 - On a narrow window (320 px), a filter row's name no longer gets cut off: its readout moves below the name when the row has no room for both.
