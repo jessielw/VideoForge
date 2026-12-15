@@ -45,14 +45,14 @@
 </script>
 
 <div
-  class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 @min-[40rem]/import:grid-cols-[8rem_minmax(0,1fr)_auto]"
+  class="grid grid-cols-[minmax(0,1fr)] items-start gap-2 @min-[40rem]/import:grid-cols-[8rem_minmax(0,1fr)_auto] @min-[40rem]/import:gap-3"
 >
-  <div class="col-span-2 pt-1.5 text-sm text-muted-foreground @min-[40rem]/import:col-span-1">
+  <div class="pt-1.5 text-sm text-muted-foreground">
     {label}{#if paths.length > 1}<span class="tabular-nums">{` · ${paths.length}`}</span>{/if}
   </div>
   <Tip class="grid min-w-0" text="Paste paths here (Explorer: select, Ctrl+Shift+C, then Ctrl+V)">
     <div
-      class="flex max-h-24 min-h-8 min-w-0 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-input px-2 py-1 outline-none focus-visible:border-ring
+      class="flex {paths.length ? 'max-h-24 overflow-y-auto' : ''} min-h-8 min-w-0 flex-wrap gap-1.5 rounded-lg border border-input px-2 py-1 outline-none focus-visible:border-ring
       focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
       role={paths.length ? 'list' : 'group'}
       aria-label={label}
@@ -79,7 +79,7 @@
       {/each}
     </div>
   </Tip>
-  <div class="flex gap-2">
+  <div class="flex flex-wrap gap-2">
     <Button variant="outline" onclick={() => (browsing = true)}><FolderOpenIcon />Browse…</Button>
     {#if mode === 'files' && paths.length}
       <Tip text={`Clear all ${label.toLowerCase()}`}>

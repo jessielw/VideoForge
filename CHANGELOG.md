@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - On a narrow window (320 px), a filter row's name no longer gets cut off: its readout moves below the name when the row has no room for both.
+- Mobile layout on input page.
 
 ## [0.2.9] - 2026-12-13
 
