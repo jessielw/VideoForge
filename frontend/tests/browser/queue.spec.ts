@@ -191,6 +191,7 @@ test('10,000 jobs: bounded rows, combined filters, counts, and explicit action s
   await expect(page.getByRole('status')).toContainText('2500 of 10000 jobs match')
   await page.getByRole('button', { name: 'Select matching jobs', exact: true }).click()
   await expect(page.getByRole('status')).toContainText('2500 selected')
+  await page.mouse.move(0, 0) // the pointer left on Select matching opens its tooltip over Move up
   await page.getByRole('searchbox').fill('no matches')
   await expect(page.getByRole('status')).toContainText('2500 hidden by filters')
   await page.getByRole('button', { name: 'Move selected jobs up', exact: true }).click()
