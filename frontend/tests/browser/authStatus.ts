@@ -1,4 +1,4 @@
-import type { AuthStatus } from '../../src/lib/auth.svelte'
+import type { AuthStatus } from '../../src/lib/auth.svelte.ts'
 
 // GET /api/auth/status with no login set up: what every page asks for (the sidebar's Log out button).
 export const authStatus: AuthStatus = {

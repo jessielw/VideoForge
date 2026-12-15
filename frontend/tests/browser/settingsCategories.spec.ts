@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { ActionSetting, ConfigState, NotificationDestination, RuleSet, Template } from '../../src/lib/types.ts'
-import { authStatus } from './authStatus'
+import { authStatus } from './authStatus.ts'
 
 // extra: config values a test needs; a PUT /api/config merges into the config and answers with it, as the server does
 async function fixture(page: Page, extra: Partial<ConfigState> = {}) {

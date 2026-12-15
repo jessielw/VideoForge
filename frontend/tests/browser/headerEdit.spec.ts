@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { HeaderChange, HeaderFile, HeaderFlag, HeaderTrack } from '../../src/lib/types.ts'
-import { authStatus } from './authStatus'
+import { authStatus } from './authStatus.ts'
 
 const OFF: Record<HeaderFlag, boolean> = {
   default: false,

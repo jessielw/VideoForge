@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { test, expect, type Page } from '@playwright/test'
 import type { EncoderBundle, EncoderSettings, Presets, RuleSet, Template } from '../../src/lib/types.ts'
-import { authStatus } from './authStatus'
+import { authStatus } from './authStatus.ts'
 
 const defaults: EncoderSettings = {
   encoder: 'x264',

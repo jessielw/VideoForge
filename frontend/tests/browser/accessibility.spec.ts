@@ -1,7 +1,7 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import type { AudioTrack, ConfigState, JobDetail, RuleSet, SubTrack, Template } from '../../src/lib/types.ts'
-import { authStatus } from './authStatus'
+import { authStatus } from './authStatus.ts'
 
 // Every page, job tab and main dialog passes axe (WCAG 2.2 AA), in light and dark mode and in every palette.
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']

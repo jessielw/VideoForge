@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { authStatus } from './authStatus'
+import { authStatus } from './authStatus.ts'
 import type {
   AudioEncodeInfo,
   AudioPresetSettings,

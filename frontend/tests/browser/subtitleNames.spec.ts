@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { JobDetail, Overrides, RuleSet, SubTrack } from '../../src/lib/types.ts'
-import { authStatus } from './authStatus'
+import { authStatus } from './authStatus.ts'
 
 const sub = (id: number, language: string, title: string, flags: Partial<SubTrack> = {}): SubTrack => ({
   key: `id:${id}`,

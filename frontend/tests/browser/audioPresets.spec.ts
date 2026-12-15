@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { test, expect, type Page } from '@playwright/test'
-import { authStatus } from './authStatus'
+import { authStatus } from './authStatus.ts'
 import type {
   AudioBundle,
   AudioEncodeInfo,

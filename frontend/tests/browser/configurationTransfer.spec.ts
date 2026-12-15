@@ -10,7 +10,7 @@ import type {
   Template,
 } from '../../src/lib/types.ts'
 import { presetPack } from '../../src/lib/presetPack.ts'
-import { authStatus } from './authStatus'
+import { authStatus } from './authStatus.ts'
 
 async function fixture(page: Page) {
   const errors: string[] = []

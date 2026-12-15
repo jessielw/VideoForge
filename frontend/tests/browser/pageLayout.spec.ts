@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import type { ConfigState, NamePolicy, RuleSet, Template } from '../../src/lib/types.ts'
-import { authStatus } from './authStatus'
+import { authStatus } from './authStatus.ts'
 
 /** others: rule sets installed beside Manual (a plugin's), each like Manual but for its id and name; mux: the
  * template's muxer settings over its own. */

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import type { ConfigState, ManagedPlugin, ManagedPreset, PluginInventory } from '../../src/lib/types.ts'
-import { authStatus } from './authStatus'
+import { authStatus } from './authStatus.ts'
 
 const EMPTY_PRESETS = { video: [], encoder: [], audio: [], template: [], template_defaults: {}, encoder_starters: [] }
 

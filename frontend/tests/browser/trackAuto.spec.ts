@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { AudioEncodeInfo, AudioTrack, JobDetail, Overrides, RuleSet, SubTrack } from '../../src/lib/types.ts'
-import { authStatus } from './authStatus'
+import { authStatus } from './authStatus.ts'
 
 // A rule set with its own rules (track_editor + picks_tracks): the editor starts from each track's auto values.
 const sub = (id: number, language: string, title: string, format: string, auto: SubTrack['auto']): SubTrack => ({

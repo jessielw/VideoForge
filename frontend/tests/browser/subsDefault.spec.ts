@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { ConfigState, Presets, RuleSet, Template, TemplateSubs } from '../../src/lib/types.ts'
-import { authStatus } from './authStatus'
+import { authStatus } from './authStatus.ts'
 
 test('Settings: default subtitle rules save as they change, naming included, and turn off', async ({ page }) => {
   const errors: string[] = []

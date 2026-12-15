@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { ConfigState, EncoderSettings, Presets, RuleSet, Template, TrackOverride } from '../../src/lib/types.ts'
-import { authStatus } from './authStatus'
+import { authStatus } from './authStatus.ts'
 
 const video: EncoderSettings = {
   encoder: 'x264',

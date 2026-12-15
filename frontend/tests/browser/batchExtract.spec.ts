@@ -1,6 +1,6 @@
 import { test, expect, type WebSocketRoute } from '@playwright/test'
 import type { ExtractItem, ExtractSource, ExtractState } from '../../src/lib/types.ts'
-import { authStatus } from './authStatus'
+import { authStatus } from './authStatus.ts'
 
 function track(
   id: number,

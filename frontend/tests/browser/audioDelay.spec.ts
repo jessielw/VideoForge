@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { AudioTrack, JobDetail, Overrides, RuleSet } from '../../src/lib/types.ts'
-import { authStatus } from './authStatus'
+import { authStatus } from './authStatus.ts'
 
 async function fixture(page: Page, delay: number, correction = 0, title = '', trackEditor = true) {
   const errors: string[] = []
