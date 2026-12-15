@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { JobDetail, Overrides, RuleSet, SubTrack } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus'
 
 const sub = (id: number, language: string, title: string, flags: Partial<SubTrack> = {}): SubTrack => ({
   key: `id:${id}`,
@@ -185,6 +186,7 @@ async function fixture(page: Page, extra: SubTrack[] = []) {
       saves.push(structuredClone(job.spec.overrides))
     }
     const responses: Record<string, unknown> = {
+      '/api/auth/status': authStatus,
       '/api/jobs': [job],
       '/api/jobs/names': job,
       '/api/rule-sets': [ruleSet],

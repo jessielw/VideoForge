@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { ActionSetting, ConfigState, NotificationDestination, RuleSet, Template } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus'
 
 // extra: config values a test needs; a PUT /api/config merges into the config and answers with it, as the server does
 async function fixture(page: Page, extra: Partial<ConfigState> = {}) {
@@ -112,6 +113,7 @@ async function fixture(page: Page, extra: Partial<ConfigState> = {}) {
     if (path === '/api/config' && route.request().method() === 'PUT')
       Object.assign(config, route.request().postDataJSON())
     const responses: Record<string, unknown> = {
+      '/api/auth/status': authStatus,
       '/api/preset-packs/managed': { presets: [], problems: [] },
       '/api/jobs': [],
       '/api/rule-sets': [ruleSet],
@@ -147,6 +149,7 @@ const ORDER = [
   'Tools',
   'Plugins',
   'Automation',
+  'Access',
   'Appearance',
   'Profiles',
   'Import & export',
@@ -248,7 +251,7 @@ test('the global work folder saves and can be cleared', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
-test('Settings lists ten categories in order, with the version and Shut down below', async ({ page }) => {
+test('Settings lists eleven categories in order, with the version and Shut down below', async ({ page }) => {
   const errors = await fixture(page)
   await page.goto('/#/settings')
   const nav = sections(page)

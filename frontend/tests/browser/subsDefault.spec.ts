@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { ConfigState, Presets, RuleSet, Template, TemplateSubs } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus'
 
 test('Settings: default subtitle rules save as they change, naming included, and turn off', async ({ page }) => {
   const errors: string[] = []
@@ -108,6 +109,7 @@ test('Settings: default subtitle rules save as they change, naming included, and
       return route.fulfill({ json: presets })
     }
     const responses: Record<string, unknown> = {
+      '/api/auth/status': authStatus,
       '/api/preset-packs/managed': { presets: [], problems: [] },
       '/api/jobs': [],
       '/api/rule-sets': [ruleSet],

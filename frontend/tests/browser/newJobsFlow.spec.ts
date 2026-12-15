@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { ConfigState, EncoderSettings, Presets, RuleSet, Template } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus'
 
 const video: EncoderSettings = {
   encoder: 'x264',
@@ -153,6 +154,7 @@ async function fixture(page: Page, posted: Record<string, unknown>[], qpf = true
       return route.fulfill({ json: { added: ['a', 'b'], skipped: [], unmatched: [], kept: [] } })
     }
     const responses: Record<string, unknown> = {
+      '/api/auth/status': authStatus,
       '/api/jobs': [],
       '/api/match/patterns': [],
       '/api/match/timing': {},

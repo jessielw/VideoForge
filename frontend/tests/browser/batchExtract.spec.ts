@@ -1,5 +1,6 @@
 import { test, expect, type WebSocketRoute } from '@playwright/test'
 import type { ExtractItem, ExtractSource, ExtractState } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus'
 
 function track(
   id: number,
@@ -85,6 +86,7 @@ test('Tools › Batch extract: paste a folder, tick by filter, extract, and see 
       return route.fulfill({ json: { running: true, folder: null, files } })
     }
     const responses: Record<string, unknown> = {
+      '/api/auth/status': authStatus,
       '/api/tools/extract': idle,
       '/api/jobs': [],
       '/api/rule-sets': [],

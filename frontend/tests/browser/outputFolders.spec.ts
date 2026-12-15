@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { ConfigState, EncoderSettings, Presets, RuleSet, Template } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus'
 
 const video: EncoderSettings = {
   encoder: 'x264',
@@ -102,6 +103,7 @@ async function fixture(page: Page, folders: { path: string; pinned: boolean }[])
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname
     const responses: Record<string, unknown> = {
+      '/api/auth/status': authStatus,
       '/api/jobs': [],
       '/api/rule-sets': [ruleSet],
       '/api/presets': presets,

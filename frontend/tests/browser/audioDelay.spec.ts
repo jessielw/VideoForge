@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { AudioTrack, JobDetail, Overrides, RuleSet } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus'
 
 async function fixture(page: Page, delay: number, correction = 0, title = '', trackEditor = true) {
   const errors: string[] = []
@@ -202,6 +203,7 @@ async function fixture(page: Page, delay: number, correction = 0, title = '', tr
       saves.push(structuredClone(job.spec.overrides))
     }
     const responses: Record<string, unknown> = {
+      '/api/auth/status': authStatus,
       '/api/jobs': [job],
       '/api/jobs/delay': job,
       '/api/rule-sets': [ruleSet],

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import type { ConfigState, ManagedPlugin, ManagedPreset, PluginInventory } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus'
 
 const EMPTY_PRESETS = { video: [], encoder: [], audio: [], template: [], template_defaults: {}, encoder_starters: [] }
 
@@ -165,6 +166,7 @@ async function fixture(
       return
     }
     const responses: Record<string, unknown> = {
+      '/api/auth/status': authStatus,
       '/api/preset-packs/managed': { presets: managed, problems: [] },
       '/api/jobs': [],
       '/api/rule-sets': [],

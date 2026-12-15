@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page, type WebSocketRoute } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import type { JobDetail, JobSummary, Status, Template, Tracks, VideoColor, VideoHdr } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus'
 
 async function queueFixture(
   page: Page,
@@ -117,6 +118,7 @@ async function queueFixture(
     if (request.method() !== 'GET') calls.push({ path, body: request.postDataJSON() })
     let json: unknown
     if (path === '/api/jobs') json = jobs
+    else if (path === '/api/auth/status') json = authStatus
     else if (path === '/api/health') json = { ok: true, version: 'test' }
     else if (path === '/api/profiles') json = { profiles: [{ id: 'default', name: 'Default' }], active: 'default' }
     else if (path === '/api/presets')
