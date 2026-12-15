@@ -12,7 +12,7 @@ It works the way Sonarr and Radarr do: one username and password, a login page, 
     - **From every address**: every browser logs in, the home network included.
 3. Enter a username and a password of at least 6 characters, then select **Turn on login**.
 
-The browser you're using stays logged in. A login lasts 30 days. Changing the username or password logs out every other browser. **Log out** on the same tab ends this browser's login.
+The browser you're using stays logged in. A login lasts 30 days. Changing the username or password logs out every other browser. **Log out**, in the sidebar or on the same tab, ends this browser's login. The login page has the theme button too, top right.
 
 ## What it covers
 

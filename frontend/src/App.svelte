@@ -16,6 +16,7 @@
   import * as Tooltip from '$lib/components/ui/tooltip'
   import KeyboardShortcuts from './components/KeyboardShortcuts.svelte'
   import LoginForm from './components/LoginForm.svelte'
+  import LogoutButton from './components/LogoutButton.svelte'
   import StalePluginPresets from './components/StalePluginPresets.svelte'
   import ThemeToggle from './components/ThemeToggle.svelte'
   import Tip from './components/Tip.svelte'
@@ -165,6 +166,7 @@
       <div class="mt-auto flex flex-col gap-0.5 px-2 pb-1 {navCollapsed ? 'items-center' : ''}">
         <KeyboardShortcuts compact={navCollapsed} />
         <ThemeToggle compact={navCollapsed} />
+        <LogoutButton compact={navCollapsed} />
         <Tip side="right" class="grid max-lg:hidden" text={navCollapsed ? 'Expand the menu' : 'Collapse the menu'}>
           <Button
             variant="ghost"

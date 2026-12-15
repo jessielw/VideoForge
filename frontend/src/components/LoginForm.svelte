@@ -2,7 +2,9 @@
   // Shown over the app when the server asks this browser to log in (Settings > Access).
   import { Button } from '$lib/components/ui/button'
   import { Input } from '$lib/components/ui/input'
+  import * as Tooltip from '$lib/components/ui/tooltip'
   import { api } from '../lib/api'
+  import ThemeToggle from './ThemeToggle.svelte'
 
   let username = $state('')
   let password = $state('')
@@ -25,6 +27,10 @@
 </script>
 
 <div class="fixed inset-0 z-50 flex items-center justify-center bg-background p-6">
+  <!-- The app's own provider sits below this screen, so the toggle's tooltip brings one. -->
+  <Tooltip.Provider delayDuration={400}>
+    <div class="absolute top-3 right-3"><ThemeToggle compact /></div>
+  </Tooltip.Provider>
   <form class="w-full max-w-xs space-y-4" onsubmit={submit} aria-labelledby="login-heading">
     <div class="flex flex-col items-center gap-2 text-center">
       <img src="/favicon.svg" alt="" class="size-12" />
