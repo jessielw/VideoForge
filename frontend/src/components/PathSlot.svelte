@@ -17,6 +17,7 @@
     paths = $bindable([]),
     extensions = [],
     mode = 'files',
+    disabled = false,
     actions,
   }: {
     label: string
@@ -24,17 +25,21 @@
     paths?: string[]
     extensions?: string[]
     mode?: 'files' | 'folder'
+    /** dimmed, no list and no Browse or drop: the hint says what is used instead */
+    disabled?: boolean
     actions?: Snippet
   } = $props()
 
   let browsing = $state(false)
   // Shown in the order a person reads names (E2 before E10), whatever order they were added in.
   const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-  const shown = $derived(mode === 'files' ? [...paths].sort((a, b) => byName.compare(basename(a), basename(b))) : paths)
+  const shown = $derived(
+    disabled ? [] : mode === 'files' ? [...paths].sort((a, b) => byName.compare(basename(a), basename(b))) : paths,
+  )
 
   function add(picked: string[]) {
     browsing = false
-    if (!picked.length) return
+    if (!picked.length || disabled) return
     if (mode === 'folder') {
       paths = picked.slice(0, 1)
       return
@@ -48,13 +53,15 @@
   class="grid grid-cols-[minmax(0,1fr)] items-start gap-2 @min-[40rem]/import:grid-cols-[8rem_minmax(0,1fr)_auto] @min-[40rem]/import:gap-3"
 >
   <div class="pt-1.5 text-sm text-muted-foreground">
-    {label}{#if paths.length > 1}<span class="tabular-nums">{` · ${paths.length}`}</span>{/if}
+    {label}{#if paths.length > 1 && !disabled}<span class="tabular-nums">{` · ${paths.length}`}</span>{/if}
   </div>
   <Tip class="grid min-w-0" text="Paste paths here (Explorer: select, Ctrl+Shift+C, then Ctrl+V)">
     <div
-      class="flex {paths.length ? 'max-h-24 overflow-y-auto' : ''} min-h-8 min-w-0 flex-wrap gap-1.5 rounded-lg border border-input px-2 py-1 outline-none focus-visible:border-ring
+      class="flex {shown.length ? 'max-h-24 overflow-y-auto' : ''} {disabled
+        ? 'opacity-60'
+        : ''} min-h-8 min-w-0 flex-wrap gap-1.5 rounded-lg border border-input px-2 py-1 outline-none focus-visible:border-ring
       focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
-      role={paths.length ? 'list' : 'group'}
+      role={shown.length ? 'list' : 'group'}
       aria-label={label}
       use:pathDrop={{ rule: { mode: mode === 'folder' ? 'folder' : 'files', extensions, label }, accept: add }}
     >
@@ -80,8 +87,8 @@
     </div>
   </Tip>
   <div class="flex flex-wrap gap-2">
-    <Button variant="outline" onclick={() => (browsing = true)}><FolderOpenIcon />Browse…</Button>
-    {#if mode === 'files' && paths.length}
+    <Button variant="outline" {disabled} onclick={() => (browsing = true)}><FolderOpenIcon />Browse…</Button>
+    {#if mode === 'files' && paths.length && !disabled}
       <Tip text={`Clear all ${label.toLowerCase()}`}>
         <Button
           variant="outline"

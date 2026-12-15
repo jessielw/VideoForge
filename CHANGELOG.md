@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Next to source** on New jobs: a checkbox beside the output folder that saves each job in the folder its source is in, so a batch from several folders keeps each output beside its source. This browser remembers it.
 - **Start at**: the alarm clock beside Run selected starts the queue at a set time, with the jobs queued then: the next time that time comes round, a day in the coming week, or any later date. The schedule survives a restart. If VideoForge isn't running at that time (or the computer sleeps through it), the start is skipped and the Queue page tells you instead of starting late.
 - **Start when idle**: in the same popover, the queue starts whenever jobs are queued and the computer has had no input for a set time (60 minutes by default), optionally only between two times of day. A run it started pauses while you use the computer and resumes after 5 idle minutes. Works on Windows, macOS and Linux X11 (with `xprintidle`).
 - **Right-click menu on queue rows**: right-click a job (or press the Menu key) for the toolbar's actions with their names: Run now, Queue or Unqueue, Cancel job, Move up and down, Group, Duplicate, Index, Save job file, Read tracks again and Remove. It acts on the selection; a job outside the selection is selected on its own first. It adds Move to top and bottom, Copy source and output paths, Show log, and Show output file and Show work folder, which open your file manager when the browser is on the computer VideoForge runs on.

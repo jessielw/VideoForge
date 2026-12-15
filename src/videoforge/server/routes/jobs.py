@@ -260,7 +260,8 @@ def add_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, An
             raise HTTPException(422, str(ex)) from None
     template = _template(body) or _default_template(request, body)
     location = q.new_work_location(template.work_subfolder if template else "")
-    out_dir = Path(body["output_dir"]) if body.get("output_dir") else None
+    beside = _optional_bool(body, "output_beside_source") or False  # each job saves in its source's folder
+    out_dir = Path(body["output_dir"]) if body.get("output_dir") and not beside else None
     if out_dir is not None:
         store = request.app.state.store
         store.set_setting("output_dir", str(out_dir))
@@ -273,6 +274,7 @@ def add_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, An
         body.get("rule_set") or request.app.state.default_rule_set,
         original_language=body.get("original_language") or None,
         output_dir=out_dir,
+        output_beside_source=beside,
         video=from_json(VideoSettings, body["video"]) if body.get("video") else None,
         encoder=from_json(EncoderSettings, body["encoder"]) if body.get("encoder") else None,
         template=template,

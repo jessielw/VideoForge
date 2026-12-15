@@ -308,6 +308,8 @@ export const api = {
       replace_existing?: string[]
       exclude_subtitles?: string[] // unticked in Matched files
       output_dir: string | null
+      /** each job saves in its source's folder; output_dir is not used */
+      output_beside_source?: boolean
       video?: Partial<VideoSettings>
       encoder?: EncoderSettings
       template?: Template

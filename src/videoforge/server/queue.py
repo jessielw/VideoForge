@@ -525,6 +525,7 @@ class JobQueue:
         *,
         original_language: str | None = None,
         output_dir: Path | None = None,
+        output_beside_source: bool = False,
         video: VideoSettings | None = None,
         encoder: EncoderSettings | None = None,
         template: Template | None = None,
@@ -541,6 +542,7 @@ class JobQueue:
         A source already in the queue is kept unless its exact job ID is explicitly replaced.
         auto_index / auto_crop override Settings' for this batch (None: the setting).
         group_name: the new jobs go in a queue group of that name, when there are two or more.
+        output_beside_source: each job's output folder is its source's folder (output_dir is not used).
         Returns (new jobs, names skipped because they are busy)."""
         if group_name is not None:
             group_name = clean_group_name(group_name)
@@ -569,7 +571,7 @@ class JobQueue:
                     video=v,
                     encoder=enc,
                     mux=rule_set.mux_defaults(),
-                    output_dir=output_dir,
+                    output_dir=inputs.source.parent if output_beside_source else output_dir,
                     work_location=work_location,
                 )
                 if template is not None:

@@ -189,6 +189,16 @@ def test_partial_and_zero_imports_explain_kept_jobs(tmp_path):
         assert len(again["kept"]) == 2
 
 
+def test_output_beside_source_saves_each_job_in_its_source_folder(tmp_path):
+    make_files(tmp_path)
+    with make_client(tmp_path) as client:
+        payload = {"sources": [str(tmp_path / "src")], "output_dir": None, "output_beside_source": True}
+        result = client.post("/api/jobs", json=payload).json()
+        job = client.get(f"/api/jobs/{result['added'][0]}").json()
+        assert Path(job["spec"]["output_dir"]) == tmp_path / "src"
+        assert client.post("/api/jobs", json=payload | {"output_beside_source": "yes"}).status_code == 422
+
+
 def test_match_suggests_sources_and_takes_files_matched_by_hand(tmp_path):
     make_files(tmp_path, "S01E01", "S01E02")
     stray = tmp_path / "English.srt"
