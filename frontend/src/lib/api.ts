@@ -160,8 +160,14 @@ export const api = {
   login: (username: string, password: string) => post<{ ok: boolean }>('/api/auth/login', { username, password }),
   logout: () => post<{ ok: boolean }>('/api/auth/logout'),
   // enabled false removes the login; a password left out keeps the current one
-  saveAuth: (body: { enabled: boolean; username?: string; password?: string; required?: AuthMode }) =>
-    request<AuthStatus>('PUT', '/api/auth/settings', body),
+  saveAuth: (body: {
+    enabled: boolean
+    username?: string
+    password?: string
+    required?: AuthMode
+    trust_cgnat?: boolean
+  }) => request<AuthStatus>('PUT', '/api/auth/settings', body),
+  newApiKey: () => post<AuthStatus>('/api/auth/api-key'),
   health: () => get<{ ok: boolean; version: string; local: boolean }>('/api/health'),
   // this server session's app log: its last lines, its file (null: none could be made) and the logs folder
   appLog: (tail?: number) =>

@@ -8,7 +8,7 @@ It works the way Sonarr and Radarr do: one username and password, a login page, 
 
 1. Open **Settings › Access**.
 2. Choose **Ask for it**:
-    - **Except from local addresses** (the default): this computer and private networks (`192.168.x.x`, `10.x.x.x`, `172.16.x.x` to `172.31.x.x`, IPv6 `fc00::/7` and link-local) skip the login. Everyone else logs in.
+    - **Except from local addresses** (the default): this computer and private networks (`192.168.x.x`, `10.x.x.x`, `172.16.x.x` to `172.31.x.x`, IPv6 `fc00::/7` and link-local) skip the login. Everyone else logs in. Tick **Count Tailscale addresses as local** to add `100.64.0.0/10`, the range Tailscale gives your devices. Leave it off otherwise: some internet providers use that range for their customers.
     - **From every address**: every browser logs in, the home network included.
 3. Enter a username and a password of at least 6 characters, then select **Turn on login**.
 
@@ -18,7 +18,35 @@ The browser you're using stays logged in. A login lasts 30 days. Changing the us
 
 Every page of VideoForge, its API (`/api/...`) and its live updates need the login. Only `/api/health` stays open, which VideoForge uses to find a copy that's already running. The page's own files load either way, so it can show the login form.
 
-A script or another app (a Stream Deck button, Home Assistant) on a local address can still use the API while **Except from local addresses** is chosen. Outside it, the API needs the login's cookie. There's no API key yet.
+A script or another app on a local address can still use the whole API while **Except from local addresses** is chosen. Anywhere else, it needs the API key.
+
+After 10 wrong passwords from one address within 15 minutes, that address has to wait until the oldest of them is 15 minutes old. Other addresses can still log in.
+
+## API key
+
+The API key lets an app or script control the queue without the login: a Stream Deck button, Home Assistant, a scheduled task on another computer. VideoForge makes one when you turn the login on. Copy it from **Settings › Access**; **New key** replaces it, and the old one stops working at once. Changing the password keeps the key.
+
+It reaches only the queue's state and controls:
+
+| Request | Does |
+| --- | --- |
+| `GET /api/queue` | The queue's state: running, paused, the current job, how many are queued |
+| `POST /api/queue/start` | Starts the queued jobs |
+| `POST /api/queue/stop` | Stops after the current job |
+| `POST /api/queue/cancel` | Cancels the running job |
+| `POST /api/queue/pause` / `resume` | Pauses or resumes the running job's tools |
+| `POST /api/queue/schedule` | Starts the queue at a time (`{"at": <epoch seconds>}`, or `null` to cancel) |
+| `POST /api/queue/idle-start` | The Start when idle rule |
+
+Everything else, such as files, jobs, templates and settings, still needs the login. Send the key in an `X-Api-Key` header:
+
+```sh
+curl -X POST -H "X-Api-Key: <key>" http://192.168.1.50:8765/api/queue/start
+```
+
+An app that can only call a URL (a webhook) can put it in the URL instead: `http://192.168.1.50:8765/api/queue/start?apikey=<key>`. Prefer the header where you can: a URL can end up in logs and browser history.
+
+Use VideoForge's IP address, or add the hostname with `--allow-host` / `VIDEOFORGE_ALLOW_HOST`, or the request gets _Host is not allowed_.
 
 ## Behind a reverse proxy
 

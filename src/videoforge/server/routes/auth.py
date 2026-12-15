@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
+import secrets
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Request, Response
 
-from videoforge.server.auth import REQUIRED, SESSION_DAYS, Auth, AuthSettings, hash_password, headers_secure, is_local
+from videoforge.server.auth import REQUIRED, SESSION_DAYS, Auth, AuthSettings, hash_password, headers_secure
 
 router = APIRouter(prefix="/api/auth")
 
@@ -45,10 +47,12 @@ def _status(request: Request, *, just_logged_in: bool = False) -> dict[str, Any]
         "enabled": auth.enabled,
         "required": not allowed,
         "logged_in": logged_in,
-        "local": is_local(request),
+        "local": auth.local(request),
         # what the Settings page shows; only to a browser that may use VideoForge
         "mode": s.required if s and allowed else None,
         "username": s.username if s and allowed else None,
+        "api_key": s.api_key if s and allowed else None,
+        "trust_cgnat": bool(s and allowed and s.trust_cgnat),
         "listening_locally": request.app.state.settings.is_loopback,
     }
 
@@ -61,9 +65,16 @@ async def login(request: Request, response: Response, body: dict = Body(...)) ->
         raise HTTPException(409, "No login is set")
     if not isinstance(username, str) or not isinstance(password, str):
         raise HTTPException(422, "username and password: expected text")
+    if wait := auth.locked_for(request):
+        minutes = -(-wait // 60)
+        raise HTTPException(
+            429, f"Too many wrong passwords. Try again in {minutes} minute{'s' if minutes != 1 else ''}."
+        )
     if not await asyncio.to_thread(auth.check, username, password):
+        auth.failed(request)
         await asyncio.sleep(FAILED_LOGIN_DELAY)
         raise HTTPException(401, "Wrong username or password")
+    auth.succeeded(request)
     _set_session(request, response, auth)
     return {"ok": True}
 
@@ -96,7 +107,29 @@ async def save_settings(request: Request, response: Response, body: dict = Body(
         raise HTTPException(422, "password: required")
     if password and len(password) < 6:
         raise HTTPException(422, "password: at least 6 characters")
+    trust_cgnat = body.get("trust_cgnat", old.trust_cgnat if old else False)
+    if not isinstance(trust_cgnat, bool):
+        raise HTTPException(422, "trust_cgnat: expected true or false")
     hashed = await asyncio.to_thread(hash_password, password) if password else old.password  # type: ignore[union-attr]
-    auth.save(AuthSettings(username.strip(), hashed, required, old.secret if old else ""))
+    auth.save(
+        AuthSettings(
+            username.strip(),
+            hashed,
+            required,
+            old.secret if old else "",
+            api_key=old.api_key if old else "",
+            trust_cgnat=trust_cgnat,
+        )
+    )
     _set_session(request, response, auth)
     return _status(request, just_logged_in=True)
+
+
+@router.post("/api-key")
+def new_api_key(request: Request) -> dict[str, Any]:
+    """A new API key; the old one stops working."""
+    auth = _auth(request)
+    if auth.settings is None:
+        raise HTTPException(409, "No login is set")
+    auth.save(replace(auth.settings, api_key=secrets.token_hex(16)))
+    return _status(request)

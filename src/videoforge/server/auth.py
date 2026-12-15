@@ -15,6 +15,7 @@ import hmac
 import ipaddress
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import secrets
@@ -51,6 +52,20 @@ LOCAL_NETWORKS = tuple(
         "fc00::/7",
     )
 )
+CGNAT = ipaddress.ip_network("100.64.0.0/10")  # Tailscale's addresses (and carrier-grade NAT): local only if trusted
+# What the API key can reach: the queue's state and its controls, nothing that reads files or changes settings.
+KEY_ROUTES = frozenset(
+    {("GET", "/api/queue")}
+    | {
+        ("POST", f"/api/queue/{action}")
+        for action in ("start", "stop", "cancel", "pause", "resume", "schedule", "idle-start")
+    }
+)
+KEY_HEADER = "x-api-key"
+KEY_QUERY = "apikey"  # for apps that can only call a URL (a webhook); a URL can end up in logs, the header can't
+# Wrong passwords from one address: this many within the window, and it waits until the oldest leaves it.
+MAX_FAILURES = 10
+FAILURE_WINDOW = 15 * 60
 
 
 def hash_password(password: str, *, iterations: int | None = None) -> str:
@@ -71,18 +86,25 @@ def check_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(got.hex(), digest)
 
 
-def is_local(conn: HTTPConnection) -> bool:
-    """Loopback or a private network (192.168.x, 10.x, 172.16-31.x, fd00::/8, link-local), and not via a proxy."""
+def client_ip(conn: HTTPConnection) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        ip = ipaddress.ip_address(conn.client.host if conn.client else "")
+    except ValueError:
+        return None
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        return ip.ipv4_mapped
+    return ip
+
+
+def is_local(conn: HTTPConnection, *, trust_cgnat: bool = False) -> bool:
+    """Loopback or a private network (192.168.x, 10.x, 172.16-31.x, fd00::/8, link-local), and not via a proxy.
+    `trust_cgnat` adds 100.64.0.0/10, which Tailscale gives its devices."""
     if any(name in conn.headers for name in FORWARDED):
         return False
-    host = conn.client.host if conn.client else ""
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
+    ip = client_ip(conn)
+    if ip is None:
         return False
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
-    return any(ip in network for network in LOCAL_NETWORKS)
+    return any(ip in network for network in LOCAL_NETWORKS) or (trust_cgnat and ip in CGNAT)
 
 
 @dataclass(slots=True)
@@ -91,9 +113,13 @@ class AuthSettings:
     password: str  # hash_password's result
     required: Required = "local"
     secret: str = ""  # signs session cookies; a new one logs every browser out
+    api_key: str = ""  # opens KEY_ROUTES to apps and scripts (shown in Settings, so kept as it is)
+    trust_cgnat: bool = False  # Tailscale's 100.64.0.0/10 counts as local
 
     def __post_init__(self) -> None:
         self.secret = self.secret or secrets.token_hex(32)
+        self.api_key = self.api_key or secrets.token_hex(16)
+        self.trust_cgnat = self.trust_cgnat is True
         if self.required not in REQUIRED:
             self.required = "enabled"  # a hand-edited value asks for the login rather than skipping it
 
@@ -105,11 +131,13 @@ class Auth:
         self.path = data_dir / FILE
         self.cookie = f"videoforge_session_{port}"  # one per port: two VideoForges on one host don't clash
         self.settings = self._load()
+        self._failures: dict[str, list[float]] = {}  # address -> times of its recent wrong passwords
 
     def _load(self) -> AuthSettings | None:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            settings = AuthSettings(**{k: data[k] for k in ("username", "password", "required", "secret") if k in data})
+            fields = ("username", "password", "required", "secret", "api_key", "trust_cgnat")
+            settings = AuthSettings(**{k: data[k] for k in fields if k in data})
         except FileNotFoundError:
             return None
         except (OSError, ValueError, TypeError) as e:
@@ -118,6 +146,8 @@ class Auth:
             return AuthSettings(username="", password="!", required="enabled")  # noqa: S106 (no hash matches "!")
         if not settings.username or not settings.password:
             return None
+        if "api_key" not in data:  # made before API keys: keep the one just made, or it changes every start
+            self.save(settings)
         return settings
 
     def save(self, settings: AuthSettings | None) -> None:
@@ -139,7 +169,43 @@ class Auth:
     def needs_login(self, conn: HTTPConnection) -> bool:
         if self.settings is None:
             return False
-        return not (self.settings.required == "local" and is_local(conn))
+        return not (self.settings.required == "local" and self.local(conn))
+
+    def local(self, conn: HTTPConnection) -> bool:
+        return is_local(conn, trust_cgnat=self.settings is not None and self.settings.trust_cgnat)
+
+    def key_allowed(self, conn: HTTPConnection) -> bool:
+        """The API key, in its header or the URL, on one of KEY_ROUTES."""
+        s = self.settings
+        if s is None or (conn.scope.get("method"), conn.url.path) not in KEY_ROUTES:
+            return False
+        given = conn.headers.get(KEY_HEADER) or conn.query_params.get(KEY_QUERY) or ""
+        return hmac.compare_digest(given.encode(), s.api_key.encode())
+
+    # --- wrong passwords -------------------------------------------------------------
+
+    def _recent_failures(self, conn: HTTPConnection) -> list[float]:
+        key = str(client_ip(conn) or "")
+        cutoff = time.monotonic() - FAILURE_WINDOW
+        recent = [t for t in self._failures.get(key, []) if t > cutoff]
+        if recent:
+            self._failures[key] = recent
+        else:
+            self._failures.pop(key, None)
+        return recent
+
+    def locked_for(self, conn: HTTPConnection) -> int:
+        """Seconds until this address may try a password again (0: now)."""
+        recent = self._recent_failures(conn)
+        if len(recent) < MAX_FAILURES:
+            return 0
+        return max(1, math.ceil(recent[-MAX_FAILURES] + FAILURE_WINDOW - time.monotonic()))
+
+    def failed(self, conn: HTTPConnection) -> None:
+        self._failures.setdefault(str(client_ip(conn) or ""), []).append(time.monotonic())
+
+    def succeeded(self, conn: HTTPConnection) -> None:
+        self._failures.pop(str(client_ip(conn) or ""), None)
 
     def authenticated(self, conn: HTTPConnection) -> bool:
         return self.settings is not None and self._valid(conn.cookies.get(self.cookie, ""))
@@ -191,7 +257,8 @@ class AuthGate:
             or not self.auth.enabled
             or not path.startswith("/api/")
             or path in OPEN_PATHS
-            or self.auth.allowed(HTTPConnection(scope))
+            or self.auth.allowed(conn := HTTPConnection(scope))
+            or self.auth.key_allowed(conn)
         ):
             await self.app(scope, receive, send)
             return

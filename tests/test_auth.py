@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 from fastapi import FastAPI, WebSocket
@@ -166,3 +167,98 @@ def test_unreadable_file_refuses_logins(tmp_path):
 
 def test_hand_edited_mode_falls_back_to_enabled():
     assert AuthSettings("a", "b", required="nonsense").required == "enabled"  # type: ignore[arg-type]
+
+
+def key_app(tmp_path):
+    app = make_app(tmp_path)
+
+    @app.post("/api/queue/start")
+    def start():
+        return {"started": True}
+
+    @app.post("/api/queue/enqueue")
+    def enqueue():
+        return {"ok": True}
+
+    @app.get("/api/jobs")
+    def jobs():
+        return []
+
+    return app
+
+
+def test_api_key_reaches_only_the_queue_controls(tmp_path):
+    app = key_app(tmp_path)
+    cookies = enable(app)
+    with client(app) as c:
+        c.cookies.update(cookies)
+        key = c.get("/api/auth/status").json()["api_key"]
+    assert key
+    with client(app) as remote:  # a Stream Deck, Home Assistant: no cookie
+        assert remote.post("/api/queue/start", headers={"X-Api-Key": key}).status_code == 200
+        assert remote.post(f"/api/queue/start?apikey={key}").status_code == 200  # a webhook URL
+        assert remote.get("/api/queue", headers={"X-Api-Key": key}).status_code == 200
+        assert remote.post("/api/queue/start", headers={"X-Api-Key": "wrong"}).status_code == 401
+        assert remote.post("/api/queue/start").status_code == 401
+        # anything else stays behind the login
+        assert remote.post("/api/queue/enqueue", headers={"X-Api-Key": key}).status_code == 401
+        assert remote.get("/api/jobs", headers={"X-Api-Key": key}).status_code == 401
+        assert remote.get("/api/queue/start", headers={"X-Api-Key": key}).status_code in {401, 405}
+        assert remote.get("/api/auth/status", headers={"X-Api-Key": key}).json()["api_key"] is None
+
+
+def test_new_api_key_replaces_the_old_and_survives_a_password_change(tmp_path):
+    app = key_app(tmp_path)
+    cookies = enable(app)
+    with client(app) as c:
+        c.cookies.update(cookies)
+        old = c.get("/api/auth/status").json()["api_key"]
+        c.put("/api/auth/settings", json={"enabled": True, "username": "Me", "password": "another1"})
+        assert c.get("/api/auth/status").json()["api_key"] == old
+        new = c.post("/api/auth/api-key").json()["api_key"]
+    assert new and new != old
+    with client(app) as remote:
+        assert remote.post("/api/queue/start", headers={"X-Api-Key": old}).status_code == 401
+        assert remote.post("/api/queue/start", headers={"X-Api-Key": new}).status_code == 200
+
+
+def test_tailscale_addresses_count_as_local_only_when_trusted(tmp_path):
+    app = make_app(tmp_path)
+    cookies = enable(app, required="local")
+    tailscale = ("100.101.102.103", 1)
+    with client(app, tailscale) as c:
+        assert c.get("/api/queue").status_code == 401
+    with client(app) as c:
+        c.cookies.update(cookies)
+        assert c.put("/api/auth/settings", json={"enabled": True, "username": "Me", "trust_cgnat": True}).json()[
+            "trust_cgnat"
+        ]
+    with client(app, tailscale) as c:
+        assert c.get("/api/queue").status_code == 200
+    assert Auth(tmp_path, 8765).settings.trust_cgnat is True
+
+
+def test_wrong_passwords_lock_the_address_out_for_a_while(tmp_path, monkeypatch):
+    app = make_app(tmp_path)
+    enable(app)
+    now = [1000.0]
+    monkeypatch.setattr(auth_mod.time, "monotonic", lambda: now[0])
+    wrong = {"username": "me", "password": "nope-nope"}
+    right = {"username": "me", "password": "hunter22"}
+    with client(app) as c:
+        for _ in range(auth_mod.MAX_FAILURES):
+            assert c.post("/api/auth/login", json=wrong).status_code == 401
+        r = c.post("/api/auth/login", json=right)
+        assert r.status_code == 429 and "15 minutes" in r.json()["detail"]
+    with client(app, LAN) as other:  # another address isn't held up
+        assert other.post("/api/auth/login", json=right).status_code == 200
+    now[0] += auth_mod.FAILURE_WINDOW + 1
+    with client(app) as c:
+        assert c.post("/api/auth/login", json=right).status_code == 200
+
+
+def test_a_file_without_an_api_key_gets_one_that_lasts(tmp_path):
+    old = {"username": "Me", "password": hash_password("hunter22"), "required": "local"}
+    (tmp_path / "auth.json").write_text(json.dumps(old), encoding="utf-8")
+    key = Auth(tmp_path, 8765).settings.api_key
+    assert key and Auth(tmp_path, 8765).settings.api_key == key
