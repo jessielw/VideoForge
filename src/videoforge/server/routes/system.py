@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 import os
 from pathlib import Path
 import re
@@ -26,6 +27,19 @@ router = APIRouter(prefix="/api")
 def health(request: Request) -> dict[str, Any]:
     """`local`: the browser is on this computer, so Show in folder can open its file manager."""
     return {"ok": True, "version": version(), "local": reveal.local(request)}
+
+
+@router.get("/clock")
+def clock() -> dict[str, Any]:
+    """This computer's time and time zone: Start when idle's hours follow it, which can differ from the
+    browser's (a Docker container without TZ runs on UTC)."""
+    now = datetime.now().astimezone()
+    offset = now.utcoffset()
+    return {
+        "now": now.timestamp(),
+        "utc_offset": round(offset.total_seconds() / 60) if offset else 0,  # minutes east of UTC
+        "zone": now.tzname() or "",
+    }
 
 
 APP_LOG_LINES = 2000

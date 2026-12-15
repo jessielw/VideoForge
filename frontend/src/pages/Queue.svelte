@@ -2,6 +2,7 @@
   // The queue: jobs on the left (click, Ctrl/Shift-click, drag across rows, Shift+arrows or Ctrl+A to
   // select several), the selected job's editor on the right, or a batch panel when several are selected.
   import EncoderPanel from '../components/EncoderPanel.svelte'
+  import ScheduleClock from '../components/ScheduleClock.svelte'
   import FileBrowser from '../components/FileBrowser.svelte'
   import OutputFolderMenu from '../components/OutputFolderMenu.svelte'
   import PathSlot from '../components/PathSlot.svelte'
@@ -1291,6 +1292,7 @@
               </Popover.Trigger>
             </Tip>
             <Popover.Content align="start" class="w-[22rem] space-y-3">
+              <ScheduleClock />
               {#if app.queue.running}
                 <p class="text-xs text-muted-foreground">
                   The queue is running. A start time can be set once it stops.

@@ -3125,3 +3125,12 @@ def test_a_templates_field_auto_sets_each_jobs_field_step_from_its_scan(tmp_path
         done = wait_for(client, job, "ready", "warn")
         assert [f["name"] for f in done["spec"]["video"]["filters"]][0] == "Bwdif"
         assert "video.field_kind" in [i["code"] for i in done["issues"]]  # deinterlacing film, as the scan says
+
+
+def test_clock_reports_this_computers_time_and_offset(tmp_path):
+    import time
+
+    body = make_client(tmp_path).get("/api/clock").json()
+    assert abs(body["now"] - time.time()) < 5
+    assert isinstance(body["utc_offset"], int) and -14 * 60 <= body["utc_offset"] <= 14 * 60
+    assert isinstance(body["zone"], str)

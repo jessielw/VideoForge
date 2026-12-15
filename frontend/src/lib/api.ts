@@ -169,6 +169,8 @@ export const api = {
   }) => request<AuthStatus>('PUT', '/api/auth/settings', body),
   newApiKey: () => post<AuthStatus>('/api/auth/api-key'),
   health: () => get<{ ok: boolean; version: string; local: boolean }>('/api/health'),
+  // the server computer's time: now (epoch seconds), its offset east of UTC in minutes, its zone's name
+  clock: () => get<{ now: number; utc_offset: number; zone: string }>('/api/clock'),
   // this server session's app log: its last lines, its file (null: none could be made) and the logs folder
   appLog: (tail?: number) =>
     get<{ path: string | null; folder: string; lines: string[] }>(`/api/app-log${tail ? `?tail=${tail}` : ''}`),
