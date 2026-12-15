@@ -166,7 +166,7 @@
         <Button type="submit" disabled={busy}>{status.enabled ? 'Save' : 'Turn on login'}</Button>
         {#if status.enabled}
           <Button variant="outline" disabled={busy} onclick={turnOff}>Turn off login</Button>
-          {#if status.logged_in}<Button variant="ghost" onclick={logOut}>Log out</Button>{/if}
+          {#if status.logged_in}<Button variant="outline" onclick={logOut}>Log out</Button>{/if}
         {/if}
       </div>
     </form>
