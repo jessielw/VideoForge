@@ -143,7 +143,25 @@ def make_client(tmp_path: Path, run=None, detect_crop=None, runner=None, send=No
 def test_health_gives_the_version(tmp_path):
     from videoforge import version
 
-    assert make_client(tmp_path).get("/api/health").json() == {"ok": True, "version": version()}
+    # TestClient's browser isn't on loopback: Show in folder is off
+    assert make_client(tmp_path).get("/api/health").json() == {"ok": True, "version": version(), "local": False}
+
+
+def test_show_in_folder_is_only_for_a_browser_on_this_computer(tmp_path, monkeypatch):
+    from videoforge.server import reveal
+
+    opened: list[Path] = []
+    monkeypatch.setattr(reveal, "reveal", opened.append)
+    make_files(tmp_path)
+    with make_client(tmp_path) as client:
+        job = add(client, tmp_path)[0]
+        assert client.post(f"/api/jobs/{job}/reveal", json={"target": "work"}).status_code == 403
+        monkeypatch.setattr(reveal, "local", lambda _request: True)
+        assert client.get("/api/health").json()["local"] is True
+        r = client.post(f"/api/jobs/{job}/reveal", json={"target": "work"})
+        assert r.status_code == 200 and opened == [Path(r.json()["path"])]
+        assert client.post(f"/api/jobs/{job}/reveal", json={"target": "output"}).status_code == 404  # not run yet
+        assert client.post(f"/api/jobs/{job}/reveal", json={"target": "x"}).status_code == 422
 
 
 def test_partial_and_zero_imports_explain_kept_jobs(tmp_path):
@@ -169,6 +187,16 @@ def test_partial_and_zero_imports_explain_kept_jobs(tmp_path):
         again = client.post("/api/jobs", json=payload).json()
         assert again["added"] == []
         assert len(again["kept"]) == 2
+
+
+def test_output_beside_source_saves_each_job_in_its_source_folder(tmp_path):
+    make_files(tmp_path)
+    with make_client(tmp_path) as client:
+        payload = {"sources": [str(tmp_path / "src")], "output_dir": None, "output_beside_source": True}
+        result = client.post("/api/jobs", json=payload).json()
+        job = client.get(f"/api/jobs/{result['added'][0]}").json()
+        assert Path(job["spec"]["output_dir"]) == tmp_path / "src"
+        assert client.post("/api/jobs", json=payload | {"output_beside_source": "yes"}).status_code == 422
 
 
 def test_match_suggests_sources_and_takes_files_matched_by_hand(tmp_path):
@@ -2000,6 +2028,17 @@ def test_index_lane_stop(tmp_path):
             "waiting": {},
             "current": None,
             "stop_after_current": False,
+            "scheduled_start": None,
+            "missed_start": None,
+            "idle_start": {
+                "enabled": False,
+                "minutes": 60,
+                "start_from": None,
+                "until": None,
+                "pause_in_use": True,
+            },
+            "idle_supported": client.app.state.queue.idle_supported,
+            "idle_paused": False,
             "paused": False,
             "priority": None,
             "queued": 0,
@@ -3096,3 +3135,12 @@ def test_a_templates_field_auto_sets_each_jobs_field_step_from_its_scan(tmp_path
         done = wait_for(client, job, "ready", "warn")
         assert [f["name"] for f in done["spec"]["video"]["filters"]][0] == "Bwdif"
         assert "video.field_kind" in [i["code"] for i in done["issues"]]  # deinterlacing film, as the scan says
+
+
+def test_clock_reports_this_computers_time_and_offset(tmp_path):
+    import time
+
+    body = make_client(tmp_path).get("/api/clock").json()
+    assert abs(body["now"] - time.time()) < 5
+    assert isinstance(body["utc_offset"], int) and -14 * 60 <= body["utc_offset"] <= 14 * 60
+    assert isinstance(body["zone"], str)

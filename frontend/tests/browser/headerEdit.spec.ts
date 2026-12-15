@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { HeaderChange, HeaderFile, HeaderFlag, HeaderTrack } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus.ts'
 
 const OFF: Record<HeaderFlag, boolean> = {
   default: false,
@@ -69,6 +70,7 @@ test('Tools › Header edit: tick by filter, stage names, flags and titles, then
       return route.fulfill({ json: written(change) })
     }
     const responses: Record<string, unknown> = {
+      '/api/auth/status': authStatus,
       '/api/tools/extract': { running: false, folder: null, files: [] },
       '/api/jobs': [],
       '/api/rule-sets': [],

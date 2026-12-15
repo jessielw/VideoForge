@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { test, expect, type Page } from '@playwright/test'
+import { authStatus } from './authStatus.ts'
 import type {
   AudioBundle,
   AudioEncodeInfo,
@@ -148,6 +149,7 @@ async function fixture(page: Page) {
       await route.fulfill({ json: presets })
     } else {
       const responses: Record<string, unknown> = {
+        '/api/auth/status': authStatus,
         '/api/jobs': [],
         '/api/rule-sets': [ruleSet],
         '/api/presets': presets,

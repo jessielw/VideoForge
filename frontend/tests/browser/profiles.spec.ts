@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { ConfigState, Presets, ProfileList, Template } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus.ts'
 
 test('Settings: profiles are created, renamed, switched to and deleted', async ({ page }) => {
   const errors: string[] = []
@@ -125,6 +126,7 @@ test('Settings: profiles are created, renamed, switched to and deleted', async (
       return route.fulfill({ json: reply })
     }
     const responses: Record<string, unknown> = {
+      '/api/auth/status': authStatus,
       '/api/preset-packs/managed': { presets: [], problems: [] },
       '/api/jobs': [],
       '/api/rule-sets': [ruleSet],

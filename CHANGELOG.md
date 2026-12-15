@@ -4,6 +4,27 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Next to source** on New jobs: a checkbox beside the output folder that saves each job in the folder its source is in, so a batch from several folders keeps each output beside its source. This browser remembers it.
+- **Start at**: the alarm clock beside Run selected starts the queue at a set time, with the jobs queued then: the next time that time comes round, a day in the coming week, or any later date. The schedule survives a restart. If VideoForge isn't running at that time (or the computer sleeps through it), the start is skipped and the Queue page tells you instead of starting late.
+- **Start when idle**: in the same popover, the queue starts whenever jobs are queued and the computer has had no input for a set time (60 minutes by default), optionally only between two times of day. A run it started pauses while you use the computer and resumes after 5 idle minutes. Works on Windows, macOS and Linux X11 (with `xprintidle`).
+- **Right-click menu on queue rows**: right-click a job (or press the Menu key) for the toolbar's actions with their names: Run now, Queue or Unqueue, Cancel job, Move up and down, Group, Duplicate, Index, Save job file, Read tracks again and Remove. It acts on the selection; a job outside the selection is selected on its own first. It adds Move to top and bottom, Copy source and output paths, Show log, and Show output file and Show work folder, which open your file manager when the browser is on the computer VideoForge runs on.
+- **Login** (Settings › Access): an optional username and password, the way Sonarr and Radarr do it. By default, local addresses (this computer and private networks) skip it. Choose **From every address** to ask everyone. A login lasts 30 days, and a request through a reverse proxy never counts as local. It's kept in `auth.json` in the data folder: delete that file to turn the login off if you're locked out. Optionally, mesh VPN addresses (`100.64.x.x`: Tailscale, Headscale, NetBird) count as local too. After 10 wrong passwords in 15 minutes, an address waits before it can try again. A logged-in browser gets **Log out** in the sidebar, and the login page has the light/dark/system button.
+- The Start at popover shows the time now, ticking. When the computer VideoForge runs on has another time zone or clock (such as a Docker container without `TZ`), it shows that time too, since Start when idle's hours follow it.
+- **API key** (Settings › Access): lets a Stream Deck, Home Assistant or a script start, stop, pause, resume and schedule the queue without the login, in an `X-Api-Key` header or `?apikey=` in the URL. It reaches the queue's controls and state only, not files, jobs or settings.
+
+### Changed
+
+- Updated backend deps.
+
+### Fixed
+
+- On a narrow window (320 px), a filter row's name no longer gets cut off: its readout moves below the name when the row has no room for both.
+- Mobile layout on input page.
+
 ## [0.2.9] - 2026-12-13
 
 ### Added

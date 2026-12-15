@@ -64,7 +64,7 @@ You don't need to `chmod` anything on the host. With `PUID` / `PGID` set (the Co
 
 ## Network access
 
-VideoForge has **no login**. The Compose example binds the published port to the Docker host's loopback interface. If you need remote access, put it behind your own proxy with authentication. Publishing `8765:8765` exposes it on the host's network interfaces and lets other people who can reach that port run jobs and modify settings.
+The Compose example binds the published port to the Docker host's loopback interface. Publishing `8765:8765` exposes it on the host's network interfaces and lets other people who can reach that port run jobs and modify settings. Before you do, turn on the [login](../configuration/login.md) (Settings › Access). Choose **From every address** if people on your own network shouldn't use it either. From outside your network, put it behind a proxy with HTTPS too.
 
 On Unraid, add a port mapping for container port **8765**. Without a published port, the application cannot be reached outside the container. Restrict access to that published port or use an authenticated proxy.
 

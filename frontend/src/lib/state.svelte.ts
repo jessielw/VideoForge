@@ -51,6 +51,11 @@ class AppState {
     active_ids: [],
     waiting: {},
     stop_after_current: false,
+    scheduled_start: null,
+    missed_start: null,
+    idle_start: { enabled: false, minutes: 60, start_from: null, until: null, pause_in_use: true },
+    idle_supported: false,
+    idle_paused: false,
     paused: false,
     priority: null,
     queued: 0,
@@ -87,6 +92,7 @@ class AppState {
   })
   filterPresets = $state<FilterPreset[]>([])
   version = $state('') // the server's, for bug reports
+  local = $state(false) // the browser is on the server's computer: Show in folder can open its file manager
 
   #socket: WebSocket | null = null
   #refreshTimer: ReturnType<typeof setTimeout> | null = null
@@ -198,12 +204,14 @@ class AppState {
         this.filterPresets = filters
         this.encodes = encodes
         this.version = health.version
+        this.local = health.local
         this.connectionError = ''
         void this.loadProfiles()
         this.connect()
       } catch (e) {
         this.connectionError = e instanceof Error ? e.message : String(e)
         this.connection = 'offline'
+        if ((e as { status?: number }).status === 401) return // the login form shows; logging in reloads the page
         this.#scheduleRetry()
       }
     })().finally(() => {
@@ -244,6 +252,17 @@ class AppState {
     if (this.#samplesStopped.delete(job.id)) toast.info(`${job.name}: ${what} stopped`)
     else if (error) toast.error(`${job.name}: ${what} failed`, { description: error, action: open })
     else toast.success(`${job.name}: ${what} done`, { description: 'Its result is on the Encoder tab.', action: open })
+  }
+
+  // A scheduled start that was dropped: told once, then the server forgets it.
+  #missedStart(at: number): void {
+    const when = new Date(at * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+    toast.warning('Scheduled start was skipped', {
+      description: `The queue was set to start at ${when}, but VideoForge wasn't running then (or the computer was asleep). Nothing was started.`,
+      duration: Infinity,
+      closeButton: true,
+    })
+    void api.dismissMissedStart().catch(() => {})
   }
 
   // A toast when a run ends: done, or failed / invalid / cancelled with its first issue.
@@ -336,6 +355,8 @@ class AppState {
         const { type: _t, ...q } = event
         const was = this.queue
         this.queue = q as unknown as QueueState
+        if (this.queue.missed_start && this.queue.missed_start !== was.missed_start)
+          this.#missedStart(this.queue.missed_start)
         // A test encode indexes first: the lane isn't done until its encode is (which has its own toast).
         const idle = !this.queue.indexing && !this.queue.index_queued && !this.queue.sampling
         if (event.type === 'queue' && was.indexing && idle) {

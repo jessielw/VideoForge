@@ -47,6 +47,7 @@ import type {
   ProfileList,
   RuleSet,
   ReusableVideoTrack,
+  IdleStart,
   QueueState,
   ReuseJob,
   StepOutput,
@@ -58,6 +59,7 @@ import type {
   TemplateBundle,
   VideoSettings,
 } from './types'
+import { login, type AuthMode, type AuthStatus } from './auth.svelte'
 
 export type OutputFolder = { path: string; pinned: boolean }
 export type Settings = {
@@ -82,6 +84,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+  if (res.status === 401 && !path.startsWith('/api/auth/')) login.needed = true
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`
     try {
@@ -153,7 +156,21 @@ export type SpecChanges = Partial<
 }
 
 export const api = {
-  health: () => get<{ ok: boolean; version: string }>('/api/health'),
+  authStatus: () => get<AuthStatus>('/api/auth/status'),
+  login: (username: string, password: string) => post<{ ok: boolean }>('/api/auth/login', { username, password }),
+  logout: () => post<{ ok: boolean }>('/api/auth/logout'),
+  // enabled false removes the login; a password left out keeps the current one
+  saveAuth: (body: {
+    enabled: boolean
+    username?: string
+    password?: string
+    required?: AuthMode
+    trust_cgnat?: boolean
+  }) => request<AuthStatus>('PUT', '/api/auth/settings', body),
+  newApiKey: () => post<AuthStatus>('/api/auth/api-key'),
+  health: () => get<{ ok: boolean; version: string; local: boolean }>('/api/health'),
+  // the server computer's time: now (epoch seconds), its offset east of UTC in minutes, its zone's name
+  clock: () => get<{ now: number; utc_offset: number; zone: string }>('/api/clock'),
   // this server session's app log: its last lines, its file (null: none could be made) and the logs folder
   appLog: (tail?: number) =>
     get<{ path: string | null; folder: string; lines: string[] }>(`/api/app-log${tail ? `?tail=${tail}` : ''}`),
@@ -291,6 +308,8 @@ export const api = {
       replace_existing?: string[]
       exclude_subtitles?: string[] // unticked in Matched files
       output_dir: string | null
+      /** each job saves in its source's folder; output_dir is not used */
+      output_beside_source?: boolean
       video?: Partial<VideoSettings>
       encoder?: EncoderSettings
       template?: Template
@@ -335,6 +354,9 @@ export const api = {
   importJobs: (paths: string[]) =>
     post<{ added: string[]; skipped: { path: string; reason: string }[] }>('/api/jobs/import', { paths }),
   reorder: (ids: string[]) => post<{ ids: string[] }>('/api/jobs/reorder', { ids }),
+  // the file manager at the job's output file or work folder (only for a browser on the server's computer)
+  reveal: (id: string, target: 'output' | 'work') =>
+    post<{ path: string }>(`/api/jobs/${encodeURIComponent(id)}/reveal`, { target }),
   // the jobs go just before `before` (null: at the end), into queue group `group` ('' for none)
   move: (ids: string[], before: string | null, group: string) =>
     post<{ ids: string[] }>('/api/jobs/move', { ids, before, group }),
@@ -372,6 +394,10 @@ export const api = {
   enqueue: (ids: string[], reuse?: Record<string, string[]>) =>
     post<QueueState & { enqueued: string[] }>('/api/queue/enqueue', { ids, ...(reuse ? { reuse } : {}) }),
   dequeue: (ids: string[]) => post<QueueState>('/api/queue/dequeue', { ids }),
+  // Start at: epoch seconds, or null to take it back
+  schedule: (at: number | null) => post<QueueState>('/api/queue/schedule', { at }),
+  idleStart: (rule: IdleStart) => post<QueueState>('/api/queue/idle-start', rule),
+  dismissMissedStart: () => post<QueueState>('/api/queue/schedule/dismiss-missed'),
   stop: () => post<QueueState>('/api/queue/stop'),
   cancel: () => post<QueueState>('/api/queue/cancel'),
   cancelJob: (id: string) => post<QueueState>(`/api/queue/cancel/${encodeURIComponent(id)}`),

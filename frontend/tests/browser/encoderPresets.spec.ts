@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { test, expect, type Page } from '@playwright/test'
 import type { EncoderBundle, EncoderSettings, Presets, RuleSet, Template } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus.ts'
 
 const defaults: EncoderSettings = {
   encoder: 'x264',
@@ -97,6 +98,7 @@ async function fixture(page: Page) {
       await route.fulfill({ json: { presets, names } })
     } else {
       const responses: Record<string, unknown> = {
+        '/api/auth/status': authStatus,
         '/api/jobs': [],
         '/api/rule-sets': [ruleSet],
         '/api/presets': presets,

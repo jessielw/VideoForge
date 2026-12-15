@@ -33,7 +33,7 @@ from videoforge.core.probe import ProbeError, mediainfo_report, mkvmerge_identif
 from videoforge.core.template import Template
 from videoforge.core.video.settings import Crop, EncoderSettings, VideoSettings
 from videoforge.core.workdir import plain_work_path, work_dir_size, work_subfolder
-from videoforge.server import match_patterns, output_folders
+from videoforge.server import match_patterns, output_folders, reveal
 from videoforge.server.queue import LOG_LINES, Busy, JobQueue, clean_group_name
 from videoforge.server.routes.presets import default_template, subs_default
 from videoforge.server.views import detail, summary
@@ -260,7 +260,8 @@ def add_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, An
             raise HTTPException(422, str(ex)) from None
     template = _template(body) or _default_template(request, body)
     location = q.new_work_location(template.work_subfolder if template else "")
-    out_dir = Path(body["output_dir"]) if body.get("output_dir") else None
+    beside = _optional_bool(body, "output_beside_source") or False  # each job saves in its source's folder
+    out_dir = Path(body["output_dir"]) if body.get("output_dir") and not beside else None
     if out_dir is not None:
         store = request.app.state.store
         store.set_setting("output_dir", str(out_dir))
@@ -273,6 +274,7 @@ def add_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, An
         body.get("rule_set") or request.app.state.default_rule_set,
         original_language=body.get("original_language") or None,
         output_dir=out_dir,
+        output_beside_source=beside,
         video=from_json(VideoSettings, body["video"]) if body.get("video") else None,
         encoder=from_json(EncoderSettings, body["encoder"]) if body.get("encoder") else None,
         template=template,
@@ -543,6 +545,31 @@ def reorder_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[str
     q = queue_of(request)
     q.reorder(body.get("ids") or [])
     return {"ids": [e.id for e in q.entries()]}
+
+
+@router.post("/jobs/{job_id}/reveal")
+def reveal_job(request: Request, job_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+    """{target: "output" | "work"}: the file manager opens at the job's output file, or at its work folder (its own
+    folder, else the source's work folder, else the source's folder: the first that exists). Only for a browser
+    on this machine."""
+    if not reveal.local(request):
+        raise HTTPException(403, "Show in folder works only in a browser on the computer VideoForge runs on")
+    e = _entry(queue_of(request), job_id)
+    target = body.get("target")
+    if target == "output":
+        if not e.state.output or not Path(e.state.output).exists():
+            raise HTTPException(404, "The output file isn't there")
+        path = Path(e.state.output)
+    elif target == "work":
+        spec = e.spec
+        path = next((p for p in (spec.job_dir, spec.work_dir) if p.is_dir()), spec.inputs.source.parent)
+    else:
+        raise HTTPException(422, 'target is "output" or "work"')
+    try:
+        reveal.reveal(path)
+    except OSError as ex:
+        raise HTTPException(500, f"Couldn't open the file manager: {ex}") from None
+    return {"path": str(path)}
 
 
 def _ids(body: dict[str, Any]) -> list[str]:

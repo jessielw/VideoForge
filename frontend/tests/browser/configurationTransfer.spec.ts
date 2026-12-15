@@ -10,6 +10,7 @@ import type {
   Template,
 } from '../../src/lib/types.ts'
 import { presetPack } from '../../src/lib/presetPack.ts'
+import { authStatus } from './authStatus.ts'
 
 async function fixture(page: Page) {
   const errors: string[] = []
@@ -192,6 +193,7 @@ async function fixture(page: Page) {
       await route.fulfill({ json: { config, presets, warnings: [], ...profiles, profile } })
     } else {
       const responses: Record<string, unknown> = {
+        '/api/auth/status': authStatus,
         '/api/preset-packs/managed': { presets: [], problems: [] },
         '/api/jobs': [],
         '/api/rule-sets': [ruleSet],

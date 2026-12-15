@@ -1,6 +1,7 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import type { AudioTrack, ConfigState, JobDetail, RuleSet, SubTrack, Template } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus.ts'
 
 // Every page, job tab and main dialog passes axe (WCAG 2.2 AA), in light and dark mode and in every palette.
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
@@ -280,6 +281,7 @@ async function fixture(page: Page, mode: 'light' | 'dark', palette = 'gold') {
     plugins: { folder: 'plugins', loaded: [], disabled: [], failures: [] },
   }
   const responses: Record<string, unknown> = {
+    '/api/auth/status': authStatus,
     '/api/jobs': [job],
     '/api/jobs/a11y': job,
     '/api/jobs/a11y/log-snapshot': { seq: 0, steps: [], lines: [] },

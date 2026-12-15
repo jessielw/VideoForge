@@ -30,12 +30,14 @@ from videoforge.core.video.preview import Preview
 from videoforge.plugins.loader import PluginHost, load_plugins
 from videoforge.plugins.manager import PluginManager
 from videoforge.server import managed_presets
+from videoforge.server.auth import Auth, AuthGate
 from videoforge.server.boundary import BrowserBoundary
 from videoforge.server.events import EventHub
 from videoforge.server.extract_runner import ExtractRunner
 from videoforge.server.index_runner import IndexRunner
 from videoforge.server.queue import JobQueue, Services
 from videoforge.server.routes import (
+    auth as auth_routes,
     config,
     configuration,
     jobs,
@@ -162,7 +164,10 @@ def create_app(
     hosts = ["localhost", "127.0.0.1", "::1", *settings.allowed_hosts]
     if settings.host not in {"0.0.0.0", "::"}:  # noqa: S104 (a comparison)
         hosts.append(settings.host)
+    auth = Auth(settings.data_dir, settings.port)
+    app.add_middleware(AuthGate, auth=auth)  # added first, so it runs after the host and origin checks
     app.add_middleware(BrowserBoundary, hosts=hosts, origins=settings.allowed_origins)
+    app.state.auth = auth
     app.state.settings = settings
     app.state.base_config = base
     app.state.file_config = file_config
@@ -187,6 +192,7 @@ def create_app(
     app.state.rule_set_ids = ids
     app.state.default_rule_set = default
     for module in (
+        auth_routes,
         jobs,
         queue,
         video,

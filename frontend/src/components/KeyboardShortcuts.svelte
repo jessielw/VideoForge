@@ -21,6 +21,7 @@
         [['Ctrl / ⌘', 'Click'], 'Add a job to the selection, or take it out'],
         [['Shift', 'Click'], 'Select the jobs between'],
         [['Drag'], 'Select the rows dragged across'],
+        [['Right-click'], "The selection's actions (a job outside it is selected first)"],
         [['↑ / ↓'], 'The previous or next job'],
         [['Home / End'], 'The first or last job'],
         [['Shift', '↑ / ↓'], 'Grow the selection'],

@@ -38,7 +38,7 @@ Source → Index → VapourSynth → Video encode ─┐
 
 ## Current boundaries
 
-Sources are **MKV, MP4, and M2TS / TS**. Remux other containers to MKV before adding them. Filters run on the CPU. VideoForge is a single-user application and has no login. The [Docker guide](getting-started/docker.md#network-access) explains how to keep access local.
+Sources are **MKV, MP4, and M2TS / TS**. Remux other containers to MKV before adding them. Filters run on the CPU. VideoForge is a single-user application with an optional [login](configuration/login.md). The [Docker guide](getting-started/docker.md#network-access) explains how to keep access local.
 
 Dolby Vision and HDR10+ processing is available for supported x265 workflows; profile 8.4 (HLG) is not supported. See [Encoders and HDR](usage/encoders.md).
 

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+import { authStatus } from './authStatus.ts'
 import type {
   AudioEncodeInfo,
   AudioPresetSettings,
@@ -280,6 +281,7 @@ async function fixture(page: Page, empty = false) {
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname
     const responses: Record<string, unknown> = {
+      '/api/auth/status': authStatus,
       '/api/preset-packs/managed': { presets: [], problems: [] },
       '/api/jobs': [job],
       '/api/jobs/presets': job,

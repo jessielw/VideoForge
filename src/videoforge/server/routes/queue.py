@@ -6,8 +6,10 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Request
+from pydantic import ValidationError
 
 from videoforge.core.execute.control import Priority
+from videoforge.core.idle import IdleStart
 from videoforge.core.pipeline import crfsearch
 from videoforge.core.pipeline.sample import DEFAULT_PERCENT
 from videoforge.server.queue import JobQueue
@@ -69,6 +71,43 @@ def start(request: Request, body: dict[str, Any] | None = Body(None)) -> dict[st
     if (ids := (body or {}).get("ids")) is not None:
         q.enqueue(ids)
     q.start()
+    return q.queue_state()
+
+
+@router.post("/schedule")
+def schedule(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+    """Start the queue at `at` (epoch seconds) with whatever is queued then; `at` null takes it back.
+    400 for a time already past, or with the queue running."""
+    q = queue_of(request)
+    at = body.get("at")
+    if at is not None and (isinstance(at, bool) or not isinstance(at, int | float)):
+        raise HTTPException(400, "at: epoch seconds, or null")
+    try:
+        q.schedule_start(None if at is None else float(at))
+    except ValueError as ex:
+        raise HTTPException(400, str(ex)) from ex
+    return q.queue_state()
+
+
+@router.post("/idle-start")
+def idle_start(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+    """The Start when idle rule (core/idle.py IdleStart): 400 for a bad one, or turned on where this system's
+    idle time can't be read (queue state's idle_supported)."""
+    q = queue_of(request)
+    try:
+        q.set_idle_start(IdleStart.model_validate(body))
+    except ValidationError as ex:
+        raise HTTPException(400, "; ".join(e["msg"] for e in ex.errors())) from ex
+    except ValueError as ex:
+        raise HTTPException(400, str(ex)) from ex
+    return q.queue_state()
+
+
+@router.post("/schedule/dismiss-missed")
+def dismiss_missed(request: Request) -> dict[str, Any]:
+    """The user saw that a scheduled start was dropped (queue state's missed_start)."""
+    q = queue_of(request)
+    q.dismiss_missed_start()
     return q.queue_state()
 
 

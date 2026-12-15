@@ -63,6 +63,25 @@
   let subtitles = $state<string[]>(restored?.subtitles ?? [])
   let chapters = $state<string[]>(restored?.chapters ?? [])
   let output = $state<string[]>(restored?.output ?? [])
+  // Save each job next to its source instead of in the output folder; remembered in this browser.
+  const BESIDE_KEY = 'videoforge.outputBesideSource'
+  let beside = $state(readBeside())
+  function readBeside(): boolean {
+    try {
+      return localStorage.getItem(BESIDE_KEY) === '1'
+    } catch {
+      return false
+    }
+  }
+  function setBeside(on: boolean) {
+    beside = on
+    try {
+      localStorage.setItem(BESIDE_KEY, on ? '1' : '0')
+    } catch {
+      /* storage blocked: it lasts until reload */
+    }
+  }
+  const hasOutput = $derived(beside || output.length > 0)
   let result = $state<MatchResult | null>(null)
   let matching = $state(false)
   let error = $state('')
@@ -396,7 +415,7 @@
       `${plural(newJobs, 'job')}${groupsJobs ? ` in group ${groupName.trim()}` : ''}`,
       template?.name ?? 'no template',
       `will ${after}`,
-      output[0] ? `saved to ${output[0]}` : 'choose an output folder',
+      beside ? 'saved next to each source' : output[0] ? `saved to ${output[0]}` : 'choose an output folder',
     ].join(' · ')
   })
 
@@ -415,7 +434,7 @@
   })
 
   async function add() {
-    if (adding || matching || !newJobs || settledKey !== inputKey || !output.length) return
+    if (adding || matching || !newJobs || settledKey !== inputKey || !hasOutput) return
     adding = true
     const submittedKey = settledKey
     error = ''
@@ -426,7 +445,8 @@
         replace_existing: replacements,
         exclude_subtitles: excluded,
         original_language: language || null,
-        output_dir: output[0] ?? null,
+        output_dir: beside ? null : (output[0] ?? null),
+        output_beside_source: beside,
         auto_index: autoIndex,
         auto_crop: autoCrop,
         group_name: groupsJobs ? groupName.trim() : undefined,
@@ -508,8 +528,21 @@
             />
           </div>
         </details>
-        <PathSlot label="Output folder" hint="Where finished files are saved" bind:paths={output} mode="folder">
-          {#snippet actions()}<OutputFolderMenu onpick={(path) => (output = [path])} />{/snippet}
+        <PathSlot
+          label="Output folder"
+          hint={beside ? "Each job saves in its source's folder" : 'Where finished files are saved'}
+          bind:paths={output}
+          mode="folder"
+          disabled={beside}
+        >
+          {#snippet actions()}
+            <OutputFolderMenu disabled={beside} onpick={(path) => (output = [path])} />
+            <Tip text="Save each job in the folder its source is in. Remembered in this browser.">
+              <label class="flex h-8 items-center gap-2 text-sm">
+                <Checkbox checked={beside} onCheckedChange={(v) => setBeside(v === true)} />Next to source
+              </label>
+            </Tip>
+          {/snippet}
         </PathSlot>
         <div
           class="grid grid-cols-[minmax(0,1fr)] items-baseline gap-3 @min-[40rem]/import:grid-cols-[8rem_minmax(0,1fr)]"
@@ -801,7 +834,7 @@
         {/if}
         {#if error}<span class="text-sm text-destructive">{error}</span>{/if}
         {#if sources.length}<Button variant="outline" disabled={adding} onclick={clearAll}>Clear all</Button>{/if}
-        <Button disabled={!newJobs || matching || settledKey !== inputKey || adding || !output.length} onclick={add}>
+        <Button disabled={!newJobs || matching || settledKey !== inputKey || adding || !hasOutput} onclick={add}>
           {#if adding}<LoaderCircleIcon class="animate-spin" />Adding…{:else}<PlusIcon />Add {newJobs
               ? plural(newJobs, 'job')
               : 'jobs'}{/if}

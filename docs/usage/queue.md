@@ -42,6 +42,10 @@ Search matches job names, labels, source paths and each row's format, ignoring c
 
 **Select matching jobs** selects every match across pages. Ctrl/Cmd+A does the same when a job row has focus; it keeps its usual text-selection behavior in Search. Use arrows or Home/End to move between matching jobs, including across pages. Shift extends a selection, Ctrl/Cmd-click toggles a row, and dragging selects a range of matching rows. Tab leaves the row group after one stop instead of visiting every job. Press **?** (outside a text field), or **Shortcuts** in the menu, for every keyboard shortcut in the app.
 
+Right-click a job row (or press the Menu key or Shift+F10 on it) for a menu of the toolbar's actions, with names: **Run now**, **Queue** or **Unqueue**, **Cancel job** for a running job, **Move up**/**Move down**, **Move to top**/**Move to bottom** (a job in a group goes to its group's top or bottom), **Group…**, **Duplicate**, **Index**, **Save job file**, **Read tracks again** and the two **Remove** choices. It acts on the selection when the row is in it; right-clicking a row outside the selection selects that row alone first. A group header keeps its own **⋯** menu.
+
+It also has **Copy source path** and **Copy output path** (one path a line, for every selected job), and for one job **Show log**, which opens its log in a dialog. **Show output file** and **Show work folder** open your file manager there. They show only when the browser runs on the computer VideoForge runs on, not from another computer or a Docker container.
+
 Selections survive filters and live status changes. The count identifies jobs hidden by filters; **Clear selection** clears all selected jobs. **Run selected**, Index with a selection, and the other selected-job actions include selections on other pages and hidden by filters. **Start queue** runs every queued job, and Index without a selection uses all jobs. Move up/down changes positions in the full queue, including across filtered-out neighbors.
 
 Between 1130 and 1439 CSS pixels, opening one job collapses the menu to icons and keeps the list beside the editor, with each job's name and status. Below 1130 CSS pixels, opening one job collapses the list to a rail of numbered chips, each with a small mark for its status. **Show the queue list** opens search and filters over the editor; Escape closes it and restores focus to the opener. Below 1024 CSS pixels, the menu stays collapsed to icons even with no job open. Below 640 CSS pixels, the list fills the available width. Short windows allow scrolling to reach queue controls.
@@ -55,6 +59,20 @@ A job queued while the queue runs is picked up in its turn, in queue order. Queu
 ## Start a run
 
 **Start queue** runs the queued jobs; with none queued it's disabled. **Run selected** queues the selected jobs and starts, including completed jobs and failed or canceled runs to rerun or retry. Start and Index wait for pending editor saves. Failed saves offer **Retry saves** or **Discard unsaved changes** before work can start. Batch crop reports updated, skipped and failed jobs; imported encodes and busy jobs are skipped without stopping later eligible jobs. For episodes with different track orders, prefer template rules over track positions.
+
+### Start at a set time
+
+The alarm clock beside **Run selected** starts the queue later. Pick a day and a time, in the local time of the device you're browsing from. The top of the popover shows that time, ticking. **Next** means the next time that time comes round (today, or tomorrow once it has passed); the list also has the coming week, and **Other date…** opens a date field for further ahead. At that time the queue starts with whatever is queued then, so you can keep queueing jobs until it starts. While a start is set, the button shows the time; click it to change it or **Cancel schedule**. **Start queue** cancels the schedule and starts now.
+
+The schedule is kept if VideoForge restarts, but VideoForge has to be running at that time. If the time passes while it's closed, or the computer sleeps through it for more than 10 minutes, the start is skipped, not run late, and the Queue page says so. Pair it with the [Shut down the computer](../actions.md#shut-down-and-sleep) action (Settings › Automation) to run overnight and power off when done.
+
+### Start when idle
+
+The same popover has **Start when idle**, a standing rule: whenever jobs are queued, the queue isn't running and the computer has had no keyboard or mouse input for the minutes you set (60 by default), the queue starts. **Only between set times** limits it to a window of the day, such as 01:00 to 07:00; a window past midnight works. These hours follow the clock of the computer VideoForge runs on. When that clock differs from your device's (another time zone, or a Docker container without `TZ`, which runs on UTC), the popover shows both times. Watching a video without touching anything counts as idle, so the window is how you keep it to the hours you're away. While the rule is on, the alarm clock shows a moon.
+
+**Pause while I'm using the computer** (on by default) pauses a run the rule started as soon as you use the computer, and resumes it after 5 minutes without input. Pausing or resuming it yourself takes it over: the rule leaves that run alone. A queue you start yourself is never paused for use.
+
+The idle time is read from Windows and macOS directly, and on Linux from `xprintidle` under X11. Where it can't be read (Docker, Wayland, Linux without `xprintidle`), the popover says so and the rule can't be turned on.
 
 ## Concurrent jobs
 

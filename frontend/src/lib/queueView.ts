@@ -209,6 +209,24 @@ export function moveSelection(order: Grouped[], selected: ReadonlySet<string>, s
   return bubble(units, (u) => (u.group ? whole(u) : selected.has(u.ids[0]))).flatMap((u) => u.ids)
 }
 
+/** The queue order with the selection moved to the top (edge -1) or the bottom (1), as Move up or down pressed
+ * until it stops: a job in a group goes to its group's top or bottom, and a whole group selected moves as one. */
+export function moveSelectionToEdge(order: Grouped[], selected: ReadonlySet<string>, edge: -1 | 1): string[] {
+  const toEdge = <T>(items: T[], picked: (item: T) => boolean): T[] => {
+    const [some, rest] = [items.filter(picked), items.filter((i) => !picked(i))]
+    return edge < 0 ? [...some, ...rest] : [...rest, ...some]
+  }
+  const units: { group: string; ids: string[] }[] = []
+  for (const job of order) {
+    const last = units.at(-1)
+    if (job.group && last?.group === job.group) last.ids.push(job.id)
+    else units.push({ group: job.group ?? '', ids: [job.id] })
+  }
+  const whole = (u: { ids: string[] }) => u.ids.every((id) => selected.has(id))
+  for (const u of units) if (u.group && !whole(u)) u.ids = toEdge(u.ids, (id) => selected.has(id))
+  return toEdge(units, (u) => (u.group ? whole(u) : selected.has(u.ids[0]))).flatMap((u) => u.ids)
+}
+
 const EPISODE = /^(.*?)[ ._-]*S(\d{1,2})[ ._-]*E\d+/i
 const SEASON_FOLDER = /^(season|series|staffel|saison|s)[ ._-]*\d+$/i
 

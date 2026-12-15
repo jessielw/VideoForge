@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { AudioEncodeInfo, AudioTrack, JobDetail, Overrides, RuleSet, SubTrack } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus.ts'
 
 // A rule set with its own rules (track_editor + picks_tracks): the editor starts from each track's auto values.
 const sub = (id: number, language: string, title: string, format: string, auto: SubTrack['auto']): SubTrack => ({
@@ -235,6 +236,7 @@ async function fixture(page: Page, seed?: (job: JobDetail) => void) {
       saves.push(structuredClone(job.spec.overrides))
     }
     const responses: Record<string, unknown> = {
+      '/api/auth/status': authStatus,
       '/api/jobs': [job],
       '/api/jobs/auto': job,
       '/api/rule-sets': [ruleSet],

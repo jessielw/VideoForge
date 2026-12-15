@@ -52,6 +52,6 @@ encoder_priority = "below_normal"
 tool_priority = "normal"
 
 [actions]
-# Let the Settings page's command actions run. Off here: the web page has no login, so anyone who can
-# reach the container could run anything in it. Turn it on in a videoforge.local.toml if only you can.
+# Let the Settings page's command actions run. Off here: the login is optional and skips local addresses,
+# so anyone who can reach the container could run anything in it. Turn it on in a videoforge.local.toml if only you can.
 commands = false

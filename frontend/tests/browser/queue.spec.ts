@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page, type WebSocketRoute } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import type { JobDetail, JobSummary, Status, Template, Tracks, VideoColor, VideoHdr } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus.ts'
 
 async function queueFixture(
   page: Page,
@@ -117,6 +118,7 @@ async function queueFixture(
     if (request.method() !== 'GET') calls.push({ path, body: request.postDataJSON() })
     let json: unknown
     if (path === '/api/jobs') json = jobs
+    else if (path === '/api/auth/status') json = authStatus
     else if (path === '/api/health') json = { ok: true, version: 'test' }
     else if (path === '/api/profiles') json = { profiles: [{ id: 'default', name: 'Default' }], active: 'default' }
     else if (path === '/api/presets')
@@ -124,6 +126,7 @@ async function queueFixture(
     else if (path === '/api/queue/reuse') json = { jobs: [] }
     else if (path === '/api/config/video-options/x265') json = { dashes: '--', options: [] }
     else if (path === '/api/jobs/reorder') json = { ids: request.postDataJSON().ids }
+    else if (/^\/api\/jobs\/job-\d+\/log-snapshot$/.test(path)) json = { seq: 0, steps: [], lines: [] }
     else if (/^\/api\/jobs\/job-\d+$/.test(path)) json = detail(jobs.find((job) => job.id === path.split('/').at(-1))!)
     else if (path === '/api/jobs/remove') json = { removed: request.postDataJSON().ids, deleted: [], kept: {} }
     else if (path === '/api/queue/start') json = {}
@@ -188,6 +191,7 @@ test('10,000 jobs: bounded rows, combined filters, counts, and explicit action s
   await expect(page.getByRole('status')).toContainText('2500 of 10000 jobs match')
   await page.getByRole('button', { name: 'Select matching jobs', exact: true }).click()
   await expect(page.getByRole('status')).toContainText('2500 selected')
+  await page.mouse.move(0, 0) // the pointer left on Select matching opens its tooltip over Move up
   await page.getByRole('searchbox').fill('no matches')
   await expect(page.getByRole('status')).toContainText('2500 hidden by filters')
   await page.getByRole('button', { name: 'Move selected jobs up', exact: true }).click()
@@ -779,6 +783,61 @@ test("Index on one job it can't take says why, about that one job", async ({ pag
   await expect(why).toBeVisible()
   expect(await why.textContent()).toContain("1 left out: it's queued or running") // read now: the toast closes
   expect(errors).toEqual([])
+})
+
+test('right-click on a job: the menu acts on it, or on the selection it belongs to', async ({ page }) => {
+  const { errors, calls } = await queueFixture(page, 4, ['ready'])
+  await page.locator('[data-job="job-0"]').click()
+  await page.locator('[data-job="job-1"]').click({ modifiers: ['Shift'] })
+  // outside the selection: it becomes the selection
+  await page.locator('[data-job="job-3"]').click({ button: 'right' })
+  await expect(page.locator('[data-job="job-3"]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('[data-job="job-0"]')).toHaveAttribute('aria-pressed', 'false')
+  await page.getByRole('menuitem', { name: 'Remove', exact: true }).click()
+  expect(calls.find((c) => c.path === '/api/jobs/remove')?.body.ids).toEqual(['job-3'])
+  // inside it: the whole selection, with its count
+  await page.locator('[data-job="job-0"]').click()
+  await page.locator('[data-job="job-1"]').click({ modifiers: ['Shift'] })
+  await page.locator('[data-job="job-1"]').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Queue (2)' }).click()
+  expect(calls.find((c) => c.path === '/api/queue/enqueue')?.body.ids).toEqual(['job-0', 'job-1'])
+  expect(errors).toEqual([])
+})
+
+test('the row menu moves to the top, shows the work folder on this computer, and copies paths', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const { errors, calls } = await queueFixture(page, 4, ['ready'])
+  // this browser on the server's computer: routes added after the fixture's take over, then the app loads again
+  const revealed: unknown[] = []
+  await page.route('**/api/health', (route) => route.fulfill({ json: { ok: true, version: 'test', local: true } }))
+  await page.route('**/api/jobs/*/reveal', (route) => {
+    revealed.push([new URL(route.request().url()).pathname, route.request().postDataJSON()])
+    return route.fulfill({ json: { path: 'D:\\Show' } })
+  })
+  await page.reload()
+  await page.locator('[data-job="job-2"]').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Move to top' }).click()
+  expect(calls.find((c) => c.path === '/api/jobs/reorder')?.body.ids).toEqual(['job-2', 'job-0', 'job-1', 'job-3'])
+  await page.locator('[data-job="job-1"]').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Show work folder' }).click()
+  expect(revealed).toEqual([['/api/jobs/job-1/reveal', { target: 'work' }]])
+  await page.locator('[data-job="job-1"]').click({ button: 'right' })
+  await expect(page.getByRole('menuitem', { name: 'Show output file' })).toHaveCount(0) // not run yet
+  await page.getByRole('menuitem', { name: 'Copy source path' }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('D:\\Show\\Season1\\1.mkv')
+  expect(errors).toEqual([])
+})
+
+test('the row menu has no Show in folder for a browser on another computer', async ({ page }) => {
+  await queueFixture(page, 2, ['ready'])
+  await page.locator('[data-job="job-0"]').click({ button: 'right' })
+  await expect(page.getByRole('menuitem', { name: 'Move to bottom' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Show work folder' })).toHaveCount(0)
+  await page.getByRole('menuitem', { name: 'Show log' }).click()
+  await expect(page.getByRole('dialog', { name: 'Log: Episode 00000' })).toBeVisible()
 })
 
 test('queue rows of one kind are one height, with or without format tags', async ({ page }) => {

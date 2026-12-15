@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import type { ConfigState, NamePolicy, RuleSet, Template } from '../../src/lib/types.ts'
+import { authStatus } from './authStatus.ts'
 
 /** others: rule sets installed beside Manual (a plugin's), each like Manual but for its id and name; mux: the
  * template's muxer settings over its own. */
@@ -121,6 +122,7 @@ async function layoutFixture(
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname
     const responses: Record<string, unknown> = {
+      '/api/auth/status': authStatus,
       '/api/preset-packs/managed': { presets: [], problems: [] },
       '/api/jobs': [],
       '/api/rule-sets': [ruleSet, ...more],
