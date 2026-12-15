@@ -135,10 +135,11 @@
             aria-describedby="auth-cgnat-help"
           />
           <span>
-            <span id="auth-cgnat">Count Tailscale addresses as local</span>
+            <span id="auth-cgnat">Count VPN addresses (100.64.x.x) as local</span>
             <span id="auth-cgnat-help" class="block text-xs text-muted-foreground">
-              100.64.0.0/10, the addresses Tailscale gives your devices. Some internet providers use the same range for
-              their customers, so leave it off unless you use Tailscale.
+              100.64.0.0/10, the range Tailscale, Headscale and NetBird give your devices. Some internet providers use
+              the same range for their customers, so leave it off unless you use one of these. WireGuard and ZeroTier
+              usually use private addresses, which already count as local.
             </span>
           </span>
         </label>

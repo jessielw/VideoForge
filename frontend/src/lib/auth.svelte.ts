@@ -8,7 +8,7 @@ export type AuthStatus = {
   mode: AuthMode | null
   username: string | null
   api_key: string | null // opens the queue controls to apps and scripts
-  trust_cgnat: boolean // Tailscale's 100.64.0.0/10 counts as local
+  trust_cgnat: boolean // mesh VPNs' 100.64.0.0/10 counts as local
   listening_locally: boolean // the server only listens on its own computer
 }
 

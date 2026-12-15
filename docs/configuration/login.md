@@ -8,7 +8,7 @@ It works the way Sonarr and Radarr do: one username and password, a login page, 
 
 1. Open **Settings › Access**.
 2. Choose **Ask for it**:
-    - **Except from local addresses** (the default): this computer and private networks (`192.168.x.x`, `10.x.x.x`, `172.16.x.x` to `172.31.x.x`, IPv6 `fc00::/7` and link-local) skip the login. Everyone else logs in. Tick **Count Tailscale addresses as local** to add `100.64.0.0/10`, the range Tailscale gives your devices. Leave it off otherwise: some internet providers use that range for their customers.
+    - **Except from local addresses** (the default): this computer and private networks (`192.168.x.x`, `10.x.x.x`, `172.16.x.x` to `172.31.x.x`, IPv6 `fc00::/7` and link-local) skip the login. Everyone else logs in. Tick **Count VPN addresses (100.64.x.x) as local** to add `100.64.0.0/10`, the range Tailscale, Headscale and NetBird give your devices. Leave it off otherwise: some internet providers use that range for their customers. WireGuard and ZeroTier usually hand out private addresses, which count as local already.
     - **From every address**: every browser logs in, the home network included.
 3. Enter a username and a password of at least 6 characters, then select **Turn on login**.
 

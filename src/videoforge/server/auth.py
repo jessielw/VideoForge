@@ -52,7 +52,7 @@ LOCAL_NETWORKS = tuple(
         "fc00::/7",
     )
 )
-CGNAT = ipaddress.ip_network("100.64.0.0/10")  # Tailscale's addresses (and carrier-grade NAT): local only if trusted
+CGNAT = ipaddress.ip_network("100.64.0.0/10")  # mesh VPNs (and carrier-grade NAT): local only if trusted
 # What the API key can reach: the queue's state and its controls, nothing that reads files or changes settings.
 KEY_ROUTES = frozenset(
     {("GET", "/api/queue")}
@@ -98,7 +98,7 @@ def client_ip(conn: HTTPConnection) -> ipaddress.IPv4Address | ipaddress.IPv6Add
 
 def is_local(conn: HTTPConnection, *, trust_cgnat: bool = False) -> bool:
     """Loopback or a private network (192.168.x, 10.x, 172.16-31.x, fd00::/8, link-local), and not via a proxy.
-    `trust_cgnat` adds 100.64.0.0/10, which Tailscale gives its devices."""
+    `trust_cgnat` adds 100.64.0.0/10, which mesh VPNs (Tailscale, Headscale, NetBird) give their devices."""
     if any(name in conn.headers for name in FORWARDED):
         return False
     ip = client_ip(conn)
@@ -114,7 +114,7 @@ class AuthSettings:
     required: Required = "local"
     secret: str = ""  # signs session cookies; a new one logs every browser out
     api_key: str = ""  # opens KEY_ROUTES to apps and scripts (shown in Settings, so kept as it is)
-    trust_cgnat: bool = False  # Tailscale's 100.64.0.0/10 counts as local
+    trust_cgnat: bool = False  # mesh VPNs' 100.64.0.0/10 counts as local
 
     def __post_init__(self) -> None:
         self.secret = self.secret or secrets.token_hex(32)
