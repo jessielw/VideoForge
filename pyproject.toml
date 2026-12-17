@@ -12,7 +12,7 @@ requires-python = ">=3.12"
 dependencies = [
     "apprise>=2.4.0",
     "autoqpf>=0.3.0",
-    "fastapi>=0.168.2",
+    "fastapi>=0.168.3",
     "guessit>=4.5.5",
     "niquests>=3.21.5",
     "numpy>=2.5.5",
