@@ -98,6 +98,7 @@ from videoforge.core.record import JsonLines, RunRecorder, event
 from videoforge.core.rule_set import RuleSet
 from videoforge.core.template import CropMode, Template, apply_audio, apply_subs, template_choice
 from videoforge.core.tools import versions as tool_versions
+from videoforge.core.video import burn as burn_in
 from videoforge.core.video.script import ffms2_index
 from videoforge.core.video.settings import Crop, EncoderSettings, FilterCategory, VideoSettings
 from videoforge.core.workdir import WorkLocation, clean_job_dir, clean_work_dir, plain_work_path
@@ -373,6 +374,7 @@ class JobQueue:
         self.index_during_video = True  # ... but not while the encode only encodes video (a slow, light read)
         self.sample_quality = False  # a test encode measures its quality (SSIMULACRA2, XPSNR) after it
         self.auto_index = True  # a new job goes in the index lane once probed
+        burn_in.in_use = self._placed_in_use  # pruning placed subtitles keeps this queue's (one queue per app)
         self.auto_crop = True  # ... and its crop is detected (after the index; a template's fixed crop stays)
         # Settings' word on the name template's switches, by rule set id (NamePolicy): what a job takes with a
         # template or its rule set's defaults; its own Output tab edits come after.
@@ -1050,6 +1052,17 @@ class JobQueue:
                 self.index([e.id], first=True)  # only the subtitle's extract to run: the preview opens again
         self._changed(e)
         return e
+
+    def _placed_in_use(self) -> set[Path]:
+        """The placed subtitle files (burn.placed) of jobs with work under way or waiting for it: queued or running,
+        in the index lane, test encoding or scanning. burn._prune keeps them. Read without the lock, which a thread
+        placing a track for the preview must not wait on (it holds burn's own lock)."""
+        used = set()
+        for e in list(self._entries.values()):
+            if e.burn is not None and (e.busy or e.indexing or e.index_queued or e.sampling or e.scanning):
+                if (path := burn_in.placed(e.burn, e.spec.work_dir, e.spec.video.crop)) is not None:
+                    used.add(path)
+        return used
 
     def _burn_missing(self, e: Entry) -> bool:
         """An indexed source whose job now burns a subtitle that isn't extracted yet (ticking Burn in): its index

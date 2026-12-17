@@ -353,3 +353,21 @@ def test_a_crop_edit_keeps_the_newest_placed_files_and_reads_the_track_once(tmp_
     kept = sorted(p.name for p in job.work_dir.glob("burn.13.place-*.sup"))
     assert len(kept) == burn.KEEP_PLACED and "burn.13.place-0-12-0-12.sup" in kept
     assert len(reads) == 1
+
+
+def test_pruning_keeps_a_placed_file_that_work_under_way_reads(tmp_path, monkeypatch):
+    job, track, _extract = pgs_job(tmp_path, Crop(0, 140, 0, 140))
+    encoding = burn.placed(track, job.work_dir, Crop(0, 2, 0, 2))
+    monkeypatch.setattr(burn, "in_use", lambda: {encoding})  # a 2-pass encode of that crop, between its passes
+    for top in range(2, 2 + 2 * (burn.KEEP_PLACED + 2), 2):
+        burn.place(track, job.work_dir, Crop(0, top, 0, top), VideoInfo(1920, 1080))
+    kept = list(job.work_dir.glob("burn.13.place-*.sup"))
+    assert encoding in kept and len(kept) == burn.KEEP_PLACED + 1
+
+    # a hook that fails deletes nothing
+    def broken():
+        raise RuntimeError("queue gone")
+
+    monkeypatch.setattr(burn, "in_use", broken)
+    burn.place(track, job.work_dir, Crop(0, 40, 0, 40), VideoInfo(1920, 1080))
+    assert len(list(job.work_dir.glob("burn.13.place-*.sup"))) == burn.KEEP_PLACED + 2

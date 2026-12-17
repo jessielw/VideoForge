@@ -3168,3 +3168,28 @@ def test_ticking_burn_in_on_an_indexed_job_puts_its_extract_in_the_index_lane(tm
         lane.clear()
         client.patch(f"/api/jobs/{job_id}", json={"overrides": job["spec"]["overrides"]})  # untick: nothing to run
         assert lane == []
+
+
+def test_the_queue_says_which_placed_subtitles_its_work_reads(tmp_path):
+    from videoforge.core.video import burn as burn_in
+    from videoforge.core.video.settings import Crop
+
+    make_files(tmp_path, "S01E01")
+    with make_client(tmp_path) as client:
+        [job_id] = add(client, tmp_path)
+        job = wait_for(client, job_id, "ready", "warn")
+        q = client.app.state.queue
+        assert burn_in.in_use == q._placed_in_use
+        overrides = job["spec"]["overrides"] | {"tracks": {"id:10": {"burn": True}}}
+        client.patch(
+            f"/api/jobs/{job_id}",
+            json={
+                "overrides": overrides,
+                "video": job["spec"]["video"] | {"crop": {"left": 0, "top": 140, "right": 0, "bottom": 140}},
+            },
+        )
+        e = q.get(job_id)
+        assert e.burn is not None and e.spec.video.crop == Crop(0, 140, 0, 140)
+        assert q._placed_in_use() == set()  # idle: free to prune
+        e.index_queued = True
+        assert q._placed_in_use() == {burn_in.placed(e.burn, e.spec.work_dir, e.spec.video.crop)}

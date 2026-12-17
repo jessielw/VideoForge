@@ -191,6 +191,10 @@ def place(
 _placing = threading.Lock()
 _read: dict[Path, tuple[tuple[int, int], list[pgs.Caption]]] = {}  # the last track placed: a crop edit reads it once
 KEEP_PLACED = 4  # placed files kept per track (a crop edit writes one per crop): the newest
+# The placed files that work under way reads (the queue's: a run, a test encode, an index), which pruning leaves
+# alone: a 2-pass encode opens its script again for the second pass. Set by the app; it mustn't take locks a
+# thread placing a track (holding _placing) could be waiting on.
+in_use: Callable[[], set[Path]] = set
 
 
 def _captions(src: Path, stat: os.stat_result) -> list[pgs.Caption]:
@@ -203,8 +207,9 @@ def _captions(src: Path, stat: os.stat_result) -> list[pgs.Caption]:
 
 
 def _prune(out: Path) -> None:
-    """Deletes the track's older placed files, but the newest KEEP_PLACED (a 1080p movie's is tens of MB). One that
-    can't go (an encode has it open) stays; the burn.place step writes a missing one again."""
+    """Deletes the track's older placed files, but the newest KEEP_PLACED (a 1080p movie's is tens of MB) and the ones
+    work under way reads (in_use). One that can't go (open elsewhere) stays; the burn.place step writes a missing one
+    again."""
     stem = out.name.rsplit(".place-", 1)[0]
     others = []
     for f in out.parent.glob(f"{glob.escape(stem)}.place-*.sup"):
@@ -212,7 +217,14 @@ def _prune(out: Path) -> None:
             others.append((f.stat().st_mtime_ns, f))
         except OSError:
             continue
+    try:
+        busy = in_use()
+    except Exception:  # pruning is housekeeping: never fail a placement over it
+        logger.exception("Couldn't tell which placed subtitles are in use: none deleted")
+        return
     for _, f in sorted(others, reverse=True)[KEEP_PLACED:]:
+        if f in busy:
+            continue
         try:
             f.unlink()
         except OSError:
