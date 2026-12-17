@@ -2822,6 +2822,37 @@ def test_output_folders(tmp_path):
         assert client.put("/api/settings", json={"output_default": 3}).status_code == 422
 
 
+def test_recent_dirs_keep_the_newest_folders_picked_from(tmp_path):
+    from videoforge.server import recent_dirs
+
+    with make_client(tmp_path) as client:
+        assert client.get("/api/settings").json()["recent_dirs"] == []
+        client.put("/api/settings", json={"recent_dir": "/media"})
+        client.put("/api/settings", json={"recent_dir": "/out"})
+        assert client.put("/api/settings", json={"recent_dir": "/MEDIA"}).json()["recent_dirs"] == ["/MEDIA", "/out"]
+        for i in range(recent_dirs.MAX + 3):
+            client.put("/api/settings", json={"recent_dir": f"/d{i}"})
+        got = client.get("/api/settings").json()["recent_dirs"]
+        assert len(got) == recent_dirs.MAX and got[0] == f"/d{recent_dirs.MAX + 2}"
+        assert client.put("/api/settings", json={"recent_dirs": ["/a", "/A", "", 3]}).json()["recent_dirs"] == ["/a"]
+        for bad in ({"recent_dir": ""}, {"recent_dir": 3}, {"recent_dirs": "x"}):
+            assert client.put("/api/settings", json=bad).status_code == 422
+
+
+def test_an_output_folder_set_in_the_queue_is_remembered(tmp_path):
+    make_files(tmp_path)
+    with make_client(tmp_path) as client:
+        job = add(client, tmp_path)[0]
+        wait_for(client, job, "ready", "warn")
+        one, two = str(tmp_path / "encodes"), str(tmp_path / "other")
+        client.patch(f"/api/jobs/{job}", json={"output_dir": one})
+        client.post("/api/jobs/apply", json={"ids": [job], "output_dir": two})
+        paths = [f["path"] for f in client.get("/api/settings").json()["output_folders"]]
+        assert paths[:2] == [two, one]
+        client.patch(f"/api/jobs/{job}", json={"output_dir": None})  # clearing it remembers nothing
+        assert [f["path"] for f in client.get("/api/settings").json()["output_folders"]][:2] == [two, one]
+
+
 def test_each_browse_remembers_its_own_folder(tmp_path):
     """last_dirs keeps a folder per kind of Browse (New jobs' Sources, Output folder...); a PUT changes only the kinds
     it names, and last_dir stays the shared one."""

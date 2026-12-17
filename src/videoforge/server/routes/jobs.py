@@ -263,12 +263,8 @@ def add_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, An
     beside = _optional_bool(body, "output_beside_source") or False  # each job saves in its source's folder
     out_dir = Path(body["output_dir"]) if body.get("output_dir") and not beside else None
     if out_dir is not None:
-        store = request.app.state.store
-        store.set_setting("output_dir", str(out_dir))
-        store.set_setting(
-            output_folders.KEY,
-            output_folders.remember(output_folders.clean(store.get_setting(output_folders.KEY, [])), str(out_dir)),
-        )
+        request.app.state.store.set_setting("output_dir", str(out_dir))
+        _remember_output(request, out_dir)
     added, skipped = q.add(
         result.jobs,
         body.get("rule_set") or request.app.state.default_rule_set,
@@ -424,6 +420,15 @@ def _inputs(current: JobInputs, body: dict[str, Any]) -> JobInputs:
     )
 
 
+def _remember_output(request: Request, folder: Any) -> None:
+    """An output folder set on New jobs or in the queue goes to the front of the saved ones' recent list."""
+    if not folder:
+        return
+    store = request.app.state.store
+    saved = output_folders.clean(store.get_setting(output_folders.KEY, []))
+    store.set_setting(output_folders.KEY, output_folders.remember(saved, str(folder)))
+
+
 @router.patch("/jobs/{job_id}")
 def update_job(request: Request, job_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     """Change a job: any of template, video, encoder, overrides, output_dir, output_name, label, qpf, rule_set, mux,
@@ -440,6 +445,7 @@ def update_job(request: Request, job_id: str, body: dict[str, Any] = Body(...)) 
         raise HTTPException(409, str(ex)) from None
     except (KeyError, ValueError, TypeError) as ex:
         raise HTTPException(422, f"{type(ex).__name__}: {ex}") from None
+    _remember_output(request, body.get("output_dir"))
     return detail(e, q)
 
 
@@ -461,6 +467,8 @@ def apply_to_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[st
             updated.append(job_id)
         except (Busy, KeyError):
             skipped.append(job_id)
+    if updated:
+        _remember_output(request, body.get("output_dir"))
     return {"updated": updated, "skipped": skipped}
 
 

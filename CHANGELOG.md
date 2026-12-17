@@ -8,10 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Recent folders** in every **Browse…**: a button beside **Up** (or Alt+R) jumps to a folder you picked from lately, in any browser, or to a pinned output folder.
 - The Video tab names the subtitle a job burns in (under Filters) and says where it's drawn: placed on the cropped picture, on the full picture, or before the crop for VobSub.
 
 ### Changed
 
+- **Browse…** for an output folder opens in the folder already set (a job's output folder in the Queue, for one) instead of the last folder browsed; it falls back to the last one when that folder is gone.
+- An output folder set in the Queue (one job's Output tab or a batch) is saved with the other output folders, so **Saved** offers it next time.
 - Ticking Burn in on a job whose source is already indexed extracts the subtitle by itself (with Settings › Auto index on), so the preview comes back without pressing Index again.
 
 ### Fixed

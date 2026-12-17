@@ -10,7 +10,9 @@ Open **New jobs**, add an MKV, MP4, or M2TS / TS file, and choose the template t
 
 ### Browsing for files
 
-**Browse…** lists the folders and files the server can see. Every **Browse…** in the app uses the same browser.
+**Browse…** lists the folders and files the server can see. Every **Browse…** in the app uses the same browser. It opens in the folder already chosen (a job's output folder, for one), else in the last folder you browsed.
+
+- **Recent folders:** the clock-folder button beside **Up** (or Alt+R) lists the folders you last picked from, in any **Browse…**, newest first, and your pinned output folders. Pick one to go there.
 
 - **Tick several files:** click a file's row to tick it. Press on a row and drag over others to tick them all (starting on a ticked row unticks them instead). Shift+click ticks or unticks every row from the last one you clicked.
 - **Tick every file:** Ctrl+A (Cmd+A) or the box above the list ticks every file in the folder, and again unticks them. Folders are left as they are.

@@ -2335,7 +2335,7 @@
   <FileBrowser
     title="Output folder for {selected.length} jobs"
     mode="folder"
-    start={batchSource.spec.output_dir ?? ''}
+    at={batchSource.spec.output_dir ?? ''}
     onpick={(paths) => {
       browsingOutput = false
       if (paths[0]) applyOutput(paths[0])

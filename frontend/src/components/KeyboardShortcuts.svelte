@@ -42,6 +42,7 @@
         [['Space'], 'Tick the row, or untick it'],
         [['Enter'], 'Open the folder, or add (with nothing ticked: the file)'],
         [['Backspace'], 'Up a folder (Alt+↑ too)'],
+        [['Alt', 'R'], 'Recent folders and pinned output folders'],
         [['F5'], 'List the folder again'],
         [['Esc'], 'Clear the filter, then close'],
       ],

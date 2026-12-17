@@ -105,5 +105,12 @@
 </div>
 
 {#if browsing}
-  <FileBrowser title={label} {mode} {extensions} onpick={add} onclose={() => (browsing = false)} />
+  <FileBrowser
+    title={label}
+    {mode}
+    {extensions}
+    at={mode === 'folder' ? (paths[0] ?? '') : ''}
+    onpick={add}
+    onclose={() => (browsing = false)}
+  />
 {/if}

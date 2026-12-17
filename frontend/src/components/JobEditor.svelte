@@ -705,7 +705,7 @@
   <FileBrowser
     title="Output folder"
     mode="folder"
-    start={job.spec.output_dir ?? ''}
+    at={job.spec.output_dir ?? ''}
     onpick={(paths) => {
       browsing = null
       if (paths[0]) save({ output_dir: paths[0] })
