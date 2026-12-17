@@ -97,7 +97,7 @@ src/videoforge/
       starters.py        Starter encoder presets (x265 SDR / HDR10 / Dolby Vision, SVT-AV1, SVT-AV1-HDR VQ /
                          film grain), built in next to
                          each rule set's defaults in every encoder preset picker (/api/presets)
-    execute/             audio.py, mux.py, chapters.py, process.py (external tools, piping, cancel), jobobject.py (tools end with the server, Windows)
+    execute/             audio.py, mux.py, process.py (external tools, piping, cancel), jobobject.py (tools end with the server, Windows)
                          control.py: pause and priority for a tool and its children (Windows: a job of its own,
                          nested; POSIX: its process group); process.CancelToken holds a run's tools for them
                          mux.MUXERS: mkvmerge (MKV) and MP4Box (MP4), each with what its container can't hold

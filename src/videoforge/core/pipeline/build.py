@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING
 
 from videoforge.core import naming, pgs
 from videoforge.core.config import AppConfig, mkv_ui
-from videoforge.core.execute import chapters as ogm, loudness
+from videoforge.core.execute import loudness
 from videoforge.core.execute.audio import (
     audio_command,
     downmix_argv,
@@ -100,7 +100,8 @@ def job_output(spec: JobSpec, plan: Plan, rule_set: RuleSet) -> Path | None:
 
 def mp4_chapters_step(plan: Plan, work: Path) -> Step | None:
     """MP4Box takes OGM text only: a chapter XML, or the source's own chapters (mkvmerge carries
-    those by itself), become chapters_mp4.txt in the work folder. None when there's nothing to convert."""
+    those by itself), become chapters_mp4.txt in the work folder, through AutoQPF. None when there's nothing to
+    convert."""
     given = plan.chapters_path
     if given is not None and given.suffix.lower() != ".xml":
         return None
@@ -112,10 +113,13 @@ def mp4_chapters_step(plan: Plan, work: Path) -> Step | None:
     out = work / "chapters_mp4.txt"
 
     def convert(log: LogFn) -> None:
-        found = ogm.from_xml(src) if given is not None else ogm.from_source(src)
+        from auto_qpf import read_chapter_file, to_ogm
+        from auto_qpf.media import chapters_from_media_info, parse
+
+        found = read_chapter_file(src) if given is not None else chapters_from_media_info(parse(src, parse_speed=0.5))
         if not found:
             raise ToolError(f"No chapters could be read from {src.name}")
-        out.write_text(ogm.ogm_text(found), encoding="utf-8")
+        out.write_text(to_ogm(found), encoding="utf-8")
         log(f"{len(found)} chapters written for MP4Box")
 
     return Step("chapters.mp4", "Chapters for MP4", call=convert, outputs=(out,), inputs=(src,), weight=0.05)
