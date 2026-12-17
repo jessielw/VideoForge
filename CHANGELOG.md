@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Browse…** for an output folder opens in the folder already set (a job's output folder in the Queue, for one) instead of the last folder browsed; it falls back to the last one when that folder is gone.
 - An output folder set in the Queue (one job's Output tab or a batch) is saved with the other output folders, so **Saved** offers it next time.
 - Ticking Burn in on a job whose source is already indexed extracts the subtitle by itself (with Settings › Auto index on), so the preview comes back without pressing Index again.
+- Update fastapi and uvicorn.
 
 ### Fixed
 
