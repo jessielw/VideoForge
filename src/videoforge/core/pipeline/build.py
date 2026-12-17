@@ -68,7 +68,7 @@ from videoforge.core.video.encoders import (
     stats_path,
     vspipe_command,
 )
-from videoforge.core.video.qpf import given_chapters_path, make_qpf, qpf_from_chapters, qpf_paths
+from videoforge.core.video.qpf import make_qpf, qpf_from_chapters, qpf_paths
 from videoforge.core.video.script import build_script, ffms2_index, index_exists
 from videoforge.core.video.settings import Crop, EncoderSettings, SourceFilter, VideoSettings
 from videoforge.core.workdir import finished_files
@@ -559,7 +559,7 @@ def video_steps(
                 label, call, outputs, inputs = (
                     "Qpfile from the chapter file (AutoQPF)",
                     make_qpfile,
-                    (files.qpfile, given_chapters_path(home)),
+                    (files.qpfile,),
                     (given,),
                 )
             return Step(

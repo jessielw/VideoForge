@@ -60,14 +60,14 @@ wheels = [
 
 [[package]]
 name = "autoqpf"
-version = "0.2.5"
+version = "0.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pymediainfo" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/32/56/302de5dc57ae4e8a0d645b863c50a6fcaf2912e412b1e8fa9d232c3f0d01/autoqpf-0.2.5.tar.gz", hash = "sha256:dcfd91bd12610451d934fa5587438c53b4b8620dfb44c34fd6acb65eba9636d5", size = 11003, upload-time = "2025-11-17T01:37:18.58Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d6/39/2c7a90fe53d89815183aa35c36db5ec6e44f975c0a74f8459256e3e13214/autoqpf-0.3.0.tar.gz", hash = "sha256:51555171a2c75c6ebf0be79e63f1710a3bb0442d0d68fe9e30f2f88cc4faa6ee", size = 14217, upload-time = "2026-12-17T21:54:43.237Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f5/47/f9e785672924896cc27a3bb8a37d737016a0847d0365f6f0785b19bd0e80/autoqpf-0.2.5-py3-none-any.whl", hash = "sha256:0798b94bb5adcea0de5834b67b3617ef1c52ceb5049ad1b3f721241e5dc34fc8", size = 10665, upload-time = "2025-11-17T01:37:17.482Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/18/473a92801d35b083022d731cf417c9ce05c85945b9e3a1ab65818299de9e/autoqpf-0.3.0-py3-none-any.whl", hash = "sha256:80dc7aa1f9721d56d5394f8c352bd7304c64a69edbc274836c234c0fba49f10f", size = 12657, upload-time = "2026-12-17T21:54:42.482Z" },
 ]
 
 [[package]]
@@ -1645,7 +1645,7 @@ docs = [
 requires-dist = [
     { name = "adjust", marker = "extra == 'filters'", specifier = ">=0.1.0" },
     { name = "apprise", specifier = ">=2.4.0" },
-    { name = "autoqpf", specifier = ">=0.2.5" },
+    { name = "autoqpf", specifier = ">=0.3.0" },
     { name = "awsmfunc", marker = "extra == 'filters'", specifier = ">=1.3.5" },
     { name = "dfttest2", marker = "extra == 'filters'", specifier = ">=11.0.0" },
     { name = "fastapi", specifier = ">=0.168.2" },

@@ -492,15 +492,14 @@ def user_chapters_job(plan, tmp_path, name="user.txt", text=USER_OGM, encoder=No
 @pytest.mark.parametrize("encoder", [Encoder.X264, Encoder.X265])
 def test_the_users_chapters_make_the_qpfile(rule_set, tmp_path, encoder):
     """qpf on with the user's chapter file: AutoQPF makes the qpfile from it (an OGM file with a BOM, CRLF and a
-    blank line, written out in AutoQPF's strict form first), the encoder gets it, and the mux takes the user's
-    file."""
+    blank line), the encoder gets it, and the mux takes the user's file."""
     plan = make_plan(tmp_path)
     job, chapters = user_chapters_job(plan, tmp_path, encoder=EncoderSettings(encoder))
     assert job.makes_qpfile and not job.makes_chapters
     steps = {s.id: s for s in build_steps(job, plan, rule_set, APP, tmp_path / "out" / "Show.S01E01.mkv").steps}
     step = steps["chapters"]
     qpfile = job.job_dir / "chapters.qpf"
-    assert step.inputs == (chapters,) and step.outputs[0] == qpfile
+    assert step.inputs == (chapters,) and step.outputs == (qpfile,)
     assert job.job_dir / "chapters_chapters.txt" not in step.outputs  # AutoQPF writes no chapters of its own
     video = steps["video"].argvs[1]
     assert video[video.index("--qpfile") + 1] == str(qpfile) and qpfile in steps["video"].inputs
@@ -514,7 +513,7 @@ def test_the_users_chapters_make_the_qpfile(rule_set, tmp_path, encoder):
 
 
 def test_a_chapter_xml_makes_the_qpfile_too(rule_set, tmp_path):
-    """AutoQPF reads OGM text only: a Matroska chapter XML is written out as OGM for it."""
+    """A Matroska chapter XML makes the qpfile as an OGM file does."""
     plan = make_plan(tmp_path)
     job, chapters = user_chapters_job(plan, tmp_path, "user.xml", USER_XML)
     steps = {s.id: s for s in build_steps(job, plan, rule_set, APP, tmp_path / "out" / "Show.S01E01.mkv").steps}

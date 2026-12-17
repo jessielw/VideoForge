@@ -1,12 +1,10 @@
-"""Chapters and the encoder's qpfile from the source, through the user's AutoQPF library.
+"""Chapters and the encoder's qpfile, through the user's AutoQPF library (0.3+).
 
-AutoQPF reads the source's chapters (or generates them every N% of the runtime
-when there are none) into an OGM chapter file, then writes the qpfile: one
-"<frame> K" line per chapter start, so the encoder puts a keyframe there and the
-chapters land on clean cuts. A TS's program shows in MediaInfo as a menu with no
-chapters in it, which AutoQPF can't read: the chapters are generated here instead,
-and AutoQPF makes the qpfile from that chapter file. With the user's chapter file, the
-qpfile alone is made, from it (qpf_from_chapters): the mux takes the user's file.
+AutoQPF reads the source's chapters (MediaInfo's), or generates them every N% of the runtime when there are none,
+only tagged ones (names that are timestamps) or a TS's program menu without chapters, and gives their frames at the
+clip's rate. The qpfile has one "<frame> K" line per chapter start, so the encoder puts a keyframe there and the
+chapters land on clean cuts; the chapters go out as OGM text, muxed as the release's. With the user's chapter file
+(OGM text or Matroska XML), the qpfile alone is made, from it (qpf_from_chapters): the mux takes the user's file.
 """
 
 from __future__ import annotations
@@ -23,71 +21,35 @@ class QpfFiles:
 
 
 def qpf_paths(work_dir: Path) -> QpfFiles:
-    # AutoQPF names the chapter file after the qpfile: <stem>_chapters.txt
+    # the 0.2 names (AutoQPF's <qpf stem>_chapters.txt), which job records and plans already carry
     return QpfFiles(work_dir / "chapters.qpf", work_dir / "chapters_chapters.txt")
 
 
 def make_qpf(source: Path, work_dir: Path, fps: Fraction, chunk_percent: float = 5.0) -> QpfFiles | None:
-    """Write the qpfile and chapter file; None when the source has no usable chapters."""
-    from auto_qpf.qpf import QpfGenerator
-    from auto_qpf.qpf_exceptions import ChapterIndexError, ImproperChapterError, NoChapterDataError
+    """Write the qpfile and chapter file at the clip's exact rate; None when the source has neither chapters nor a
+    runtime to generate them from."""
+    from auto_qpf import ChapterType, NoChapterDataError, build_qpf
 
-    files = qpf_paths(work_dir)
     try:
-        try:
-            QpfGenerator().generate_qpf(
-                file_input=source,
-                file_output=files.qpfile,
-                fps=float(fps),
-                auto_detect_fps=False,  # the clip's exact rate, not MediaInfo's rounded one
-                generate_chapters=True,
-                generated_chapter_chunks=chunk_percent,
-            )
-        except ValueError:  # a menu without chapters (a TS's program)
-            if not _generate_chapters(source, files.chapters, chunk_percent):
-                return None
-            QpfGenerator().generate_qpf(
-                file_input=files.chapters, file_output=files.qpfile, fps=float(fps), auto_detect_fps=False
-            )
-    except (NoChapterDataError, ImproperChapterError, ChapterIndexError):
+        result = build_qpf(source, fps, chunk_percent=chunk_percent, keep=(ChapterType.NAMED, ChapterType.NUMBERED))
+    except NoChapterDataError:
         return None
-    return files if files.qpfile.is_file() and files.chapters.is_file() else None
-
-
-def given_chapters_path(work_dir: Path) -> Path:
-    """The user's chapter file as OGM text, which AutoQPF makes the qpfile from (the mux keeps the user's file)."""
-    return work_dir / "chapters_given.txt"
+    files = qpf_paths(work_dir)
+    files.chapters.write_text(result.ogm_text(), encoding="utf-8")
+    files.qpfile.write_text(result.qpf_text(), encoding="utf-8")
+    return files
 
 
 def qpf_from_chapters(chapters: Path, work_dir: Path, fps: Fraction) -> int:
-    """Write the qpfile from the user's chapter file (Matroska XML or OGM text): AutoQPF reads OGM text only, and
-    only in its strict form, so the chapters are written out as OGM first (given_chapters_path). The number of
-    chapters; 0 when none could be read (no qpfile is written)."""
-    from auto_qpf.qpf import QpfGenerator
+    """Write the qpfile from the user's chapter file (Matroska XML by its .xml suffix, OGM text otherwise). The
+    number of chapters; 0 when none could be read (no qpfile is written)."""
+    from auto_qpf import ImproperChapterError, frame_numbers, qpf_text, read_chapter_file
 
-    from videoforge.core.execute.chapters import from_file, ogm_text
-
-    found = from_file(chapters)
+    try:
+        found = read_chapter_file(chapters)
+    except ImproperChapterError:
+        return 0
     if not found:
         return 0
-    text = given_chapters_path(work_dir)
-    text.write_text(ogm_text(found), encoding="utf-8")
-    QpfGenerator().generate_qpf(
-        file_input=text, file_output=qpf_paths(work_dir).qpfile, fps=float(fps), auto_detect_fps=False
-    )
+    qpf_paths(work_dir).qpfile.write_text(qpf_text(frame_numbers(found, fps)), encoding="utf-8")
     return len(found)
-
-
-def _generate_chapters(source: Path, out: Path, chunk_percent: float) -> bool:
-    """Numbered chapters every chunk_percent of the source's runtime (MediaInfo's), from the start, as OGM text."""
-    from pymediainfo import MediaInfo
-
-    from videoforge.core.execute.chapters import ogm_text
-
-    general = MediaInfo.parse(str(source)).general_tracks
-    duration_ms = float(general[0].duration or 0) if general else 0
-    if duration_ms <= 0:
-        return False
-    count = max(1, int(100 / chunk_percent))
-    out.write_text(ogm_text([(round(duration_ms * n / count), "") for n in range(count)]), encoding="utf-8")
-    return True
