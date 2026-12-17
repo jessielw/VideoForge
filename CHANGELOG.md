@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Pause after pass 1** no longer shows on a job already on pass 2. Set then, it stayed on and paused the job's next run after pass 1 instead.
 - A burned-in PGS subtitle on a cropped video no longer loses captions that sit in the black bars. Each caption moves with the crop, and one the crop would cut off moves into the picture by the least that shows it all, plus a small margin (2% of the picture's height). Captions inside the picture keep their position, two lines stay together, and a sign at the top with dialogue at the bottom each stay on their own side. A single full-frame image with text at both the top and bottom is cut apart only at rows that draw nothing, and each part moves in on its own (an intertitle in the middle stays put). When nothing else fits, the caption is scaled down, so no caption is ever cut off. Only what a caption draws counts: transparent padding reaching into the bars doesn't move it. A caption that gains a line partway through moves as one from the start, so its first line doesn't jump. A UHD disc's 1080p track on a 2160p source works too. The job log says how many captions moved. VobSub is still drawn before the crop.
 
 ## [0.3.0] - 2026-12-14

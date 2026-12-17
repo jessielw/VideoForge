@@ -119,6 +119,7 @@ def summary(e: Entry, groups: Mapping[str, str] | None = None) -> dict[str, Any]
         "status": e.status.value,
         "pause_after_pass1": e.state.pause_after_pass1,
         "two_pass": s.encodes_video and s.encoder.passes == 2,
+        "past_pass1": e.past_pass1,  # running, its pass 1 done: Pause after pass 1 is too late
         "progress": e.progress,
         "issue": first.message if first else "",
         # the queue row's counts: errors and warnings (the job's Issues tab lists them)

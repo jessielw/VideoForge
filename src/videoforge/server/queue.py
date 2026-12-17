@@ -89,7 +89,7 @@ from videoforge.core.pipeline.build import (
     source_rpu,
 )
 from videoforge.core.pipeline.reuse import ReuseOffer, reuse_offers
-from videoforge.core.pipeline.run import OutputTarget, missing_inputs, run_job
+from videoforge.core.pipeline.run import PASS1, OutputTarget, missing_inputs, run_job
 from videoforge.core.pipeline.sample import PERCENTS, finish, prepare_steps, sample_steps
 from videoforge.core.pipeline.share import Sharing
 from videoforge.core.pipeline.steps import ProgressFn, Step, StepProgress, run_steps
@@ -250,6 +250,13 @@ class Entry:
     @property
     def busy(self) -> bool:
         return self.queued or self.running
+
+    @property
+    def past_pass1(self) -> bool:
+        """Running, and its video's pass 1 is done (or reused) in this run: too late to pause after it."""
+        return self.running and any(
+            r.id == PASS1 and r.status in (StepStatus.DONE, StepStatus.REUSED) for r in self.state.run
+        )
 
     @property
     def runnable(self) -> bool:
@@ -1501,13 +1508,15 @@ class JobQueue:
     def pause_after_pass1(self, ids: Iterable[str] | None, on: bool) -> list[str]:
         """Ask the given jobs (default: the running one) to stop once the video's pass 1 is done (status paused,
         the app can be closed; Run goes on with pass 2), or take the request back. Only a 2-pass encode has a
-        pass 1: the others are left out. Returns the jobs it set."""
+        pass 1, and a running one already past it is left out too. Returns the jobs it set."""
         changed = []
         with self._lock:
             wanted = set(ids) if ids is not None else set(list(self._runs)[:1])
             targets = [e for e in self.entries() if e.id in wanted]
             for e in targets:
                 if not (e.spec.encodes_video and e.spec.encoder.passes == 2) or e.state.pause_after_pass1 == on:
+                    continue
+                if on and e.past_pass1:  # on pass 2 already: it would pause after pass 1 of the next run instead
                     continue
                 e.state.pause_after_pass1 = on
                 self._save(e)

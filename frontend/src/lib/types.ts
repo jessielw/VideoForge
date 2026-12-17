@@ -164,6 +164,7 @@ export interface JobSummary {
   status: Status
   pause_after_pass1: boolean // stop once the video's pass 1 is done (a 2-pass encode)
   two_pass?: boolean
+  past_pass1?: boolean // running and its pass 1 is done: too late to pause after it
   progress: Progress | null
   issue: string
   issue_counts: { block: number; warn: number } // its errors and warnings (the Issues tab lists them)

@@ -106,7 +106,7 @@ Untick a queued job, or use **Unqueue** on selected queued jobs, to unlock their
 
 ## Pause after pass 1
 
-A 2-pass encode can be stopped between its passes. **Pause after pass 1** on the job’s row (while the job runs, or click it again to take it back) lets pass 1 finish, then ends the run as **Paused**. Nothing is canceled and the finished steps stay recorded, so you can close VideoForge. Run the job again, even after a restart, and it reuses pass 1 and goes on with pass 2. Audio encodes still running beside the video when the job pauses are stopped and made again on the next run. A job that is not a 2-pass encode has no pass 1 to stop after.
+A 2-pass encode can be stopped between its passes. **Pause after pass 1** on the job’s row (while the job runs, or click it again to take it back) lets pass 1 finish, then ends the run as **Paused**. Nothing is canceled and the finished steps stay recorded, so you can close VideoForge. Run the job again, even after a restart, and it reuses pass 1 and goes on with pass 2. Audio encodes still running beside the video when the job pauses are stopped and made again on the next run. A job that is not a 2-pass encode has no pass 1 to stop after. Once a running job is on pass 2, the button goes away: it's too late to stop after pass 1.
 
 ## Job files
 

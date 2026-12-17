@@ -424,6 +424,31 @@ def test_pause_after_pass_1_is_set_for_two_pass_jobs_only(tmp_path):
         assert client.get("/api/jobs").json()[0]["pause_after_pass1"] is False
 
 
+def test_pause_after_pass_1_is_refused_once_a_running_job_is_on_pass_2(tmp_path):
+    """Set on pass 2, the flag would outlive the run and pause the next one instead: it is left out."""
+    from videoforge.core.job import StepRun, StepStatus
+    from videoforge.core.video.settings import EncoderSettings, RateControl
+
+    make_files(tmp_path)
+    with make_client(tmp_path) as client:
+        job = add(client, tmp_path)[0]
+        wait_for(client, job, "ready", "warn")
+        two = EncoderSettings(rate_control=RateControl.TWO_PASS, bitrate_kbps=9000)
+        client.patch(f"/api/jobs/{job}", json={"encoder": to_json(two)})
+        e = client.app.state.queue.get(job)
+        e.running = True  # as if running pass 2
+        e.state.run = [
+            StepRun("video.pass1", "Video pass 1/2", status=StepStatus.DONE),
+            StepRun("video.pass2", "Video pass 2/2", status=StepStatus.RUNNING),
+        ]
+        assert client.get("/api/jobs").json()[0]["past_pass1"] is True
+        assert client.post("/api/queue/pause-after-pass1", json={"ids": [job]}).json()["set"] == []
+        e.state.run[0].status = StepStatus.RUNNING  # still on pass 1: allowed
+        assert client.get("/api/jobs").json()[0]["past_pass1"] is False
+        assert client.post("/api/queue/pause-after-pass1", json={"ids": [job]}).json()["set"] == [job]
+        e.running = False
+
+
 def test_output_directory_can_be_cleared_but_omission_keeps_it(tmp_path):
     make_files(tmp_path)
     with make_client(tmp_path) as client:

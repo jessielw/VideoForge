@@ -2019,7 +2019,7 @@
                         >
                           Cancel job
                         </Button>
-                        {#if job.two_pass}
+                        {#if job.two_pass && !job.past_pass1}
                           <Button
                             variant="outline"
                             size="sm"
