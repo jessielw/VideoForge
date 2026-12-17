@@ -83,6 +83,7 @@ from videoforge.core.pipeline.build import (
     auto_crop,
     field_scan_steps,
     index_steps,
+    indexed,
     job_output,
     script_reads,
     source_rpu,
@@ -1045,8 +1046,20 @@ class JobQueue:
                 self.probe([e.id])
             elif self._claim_lane(e):
                 self.index([e.id])
+            elif self.auto_index and self._burn_missing(e):
+                self.index([e.id], first=True)  # only the subtitle's extract to run: the preview opens again
         self._changed(e)
         return e
+
+    def _burn_missing(self, e: Entry) -> bool:
+        """An indexed source whose job now burns a subtitle that isn't extracted yet (ticking Burn in): its index
+        is the extract alone, the source's index reused."""
+        return (
+            e.burn is not None
+            and not e.index_queued
+            and indexed(e.spec, e.source_video, None)
+            and not indexed(e.spec, e.source_video, e.burn)
+        )
 
     def remove(self, ids: Iterable[str]) -> list[str]:
         removed = []

@@ -29,24 +29,7 @@ WHITE = (1, 235, 128, 128, 255)  # index, Y, Cr, Cb, alpha
 RED = (2, 63, 240, 102, 255)
 
 
-def rle_encode(rows: list[bytes]) -> bytes:
-    out = bytearray()
-    for row in rows:
-        i = 0
-        while i < len(row):
-            color = row[i]
-            n = 1
-            while i + n < len(row) and row[i + n] == color and n < 16383:
-                n += 1
-            if color and n < 3:
-                out += bytes((color,)) * n
-            elif color == 0:
-                out += b"\x00" + (bytes((n,)) if n < 64 else bytes((0x40 | n >> 8, n & 0xFF)))
-            else:
-                out += b"\x00" + (bytes((0x80 | n, color)) if n < 64 else bytes((0xC0 | n >> 8, n & 0xFF, color)))
-            i += n
-        out += b"\x00\x00"
-    return bytes(out)
+rle_encode = pgs.rle_encode
 
 
 def seg(kind: int, payload: bytes) -> bytes:
@@ -173,6 +156,158 @@ def test_forced_captions_are_written_as_display_sets_of_their_own():
         )
         assert pgs.render(got).tobytes() == pgs.render(only).tobytes()
     assert len(next(d for k, d in pgs.segments(pgs.read_sup(data)[-1].data) if k == pgs.ODS)) <= 65535
+
+
+def test_placing_moves_captions_by_the_crop_and_in_from_the_bars():
+    # 1920x1080 cropped 140 top and bottom: a 1920x800 picture, a 16 px margin (2%)
+    sets = [
+        pgs.DisplaySet(0, display_set([(0, 100, 500, False, box(40, 10))])),  # in the picture: only the crop
+        pgs.DisplaySet(9000, display_set([(0, 100, 1000, False, box(40, 10))], number=1)),  # in the bottom bar
+        pgs.DisplaySet(18000, display_set([(0, 100, 20, True, box(40, 10))], number=2)),  # in the top bar
+        # two lines in two objects, the second in the bar: they move together
+        pgs.DisplaySet(
+            27000, display_set([(0, 300, 900, False, box(30, 20)), (1, 300, 930, False, box(60, 20))], number=3)
+        ),
+        # a sign at the top and dialogue at the bottom, both in the bars: too far apart to move as one
+        pgs.DisplaySet(
+            36000, display_set([(0, 10, 0, False, box(30, 20)), (1, 10, 1050, False, box(60, 20))], number=4)
+        ),
+        pgs.DisplaySet(
+            45000, display_set([(0, 0, 0, False, box(10, 900))], number=5)
+        ),  # taller than the picture: scaled
+        pgs.DisplaySet(54000, display_set(number=6)),
+    ]
+    placed = pgs.place(sets, (0, 140, 0, 140))
+    assert (placed.width, placed.height, placed.moved, placed.split, placed.scaled) == (1920, 800, 5, 0, 1)
+    back = pgs.captions(pgs.read_sup(pgs.write_sup(placed.sets)))
+    assert [[(o.x, o.y) for o in c.objects] for c in back] == [
+        [(100, 360)],
+        [(100, 774)],
+        [(100, 16)],
+        [(300, 734), (300, 764)],
+        [(10, 16), (10, 764)],
+        [(1, 16)],  # 8x768: 900 lines into 800 less the margins, centred
+    ]
+    assert [(c.start_ms, c.end_ms) for c in back] == [
+        (0, 100),
+        (100, 200),
+        (200, 300),
+        (300, 400),
+        (400, 500),
+        (500, 600),
+    ]
+    assert {(c.video_width, c.video_height) for c in back} == {(1920, 800)}
+    assert [c.forced for c in back] == [False, False, True, False, False, False]
+    # back to back: no clear between captions, the last one's clear at its end
+    assert len(placed.sets) == len(back) + 1
+    # the bitmaps are kept (the sign and dialogue apart, so their box isn't the original's)
+    for i, (got, want) in enumerate(zip(back, pgs.captions(sets), strict=True)):
+        if i not in (4, 5):
+            assert pgs.render(got).tobytes() == pgs.render(want).tobytes()
+    assert [o.rle for o in back[4].objects] == [o.rle for o in pgs.captions(sets)[4].objects]
+
+
+INK = (0, 235, 128, 128, 255)  # index 0 draws: it isn't clear as such
+CLEAR = (5, 16, 128, 128, 0)
+
+
+def full_frame(lines: dict[int, int], spine: bool = False) -> list[bytes]:
+    """A 40x1080 object drawn in index 0 on clear index 5: lines {first row: rows}; spine draws a column through
+    every row, so no row is clear."""
+    rows = []
+    for r in range(1080):
+        inked = any(first <= r < first + n for first, n in lines.items())
+        row = bytearray(b"\x00" * 40 if inked else b"\x05" * 40)
+        if spine:
+            row[0] = 0
+        rows.append(bytes(row))
+    return rows
+
+
+def drawn_rows(cap: pgs.Caption) -> list[int]:
+    alpha = pgs.render(cap).getchannel("A")
+    return [y for y in range(alpha.height) if alpha.crop((0, y, alpha.width, y + 1)).getextrema()[1] > 0]
+
+
+def test_one_full_frame_object_is_cut_apart_at_clear_rows_and_each_part_moved_in():
+    # text at the top and bottom, both in the bars, and an intertitle in the middle: one object
+    lines = {10: 20, 530: 20, 1050: 20}
+    sets = [pgs.DisplaySet(0, display_set([(0, 100, 0, False, full_frame(lines))], (INK, CLEAR)))]
+    placed = pgs.place(sets, (0, 140, 0, 140))
+    assert (placed.moved, placed.split, placed.scaled) == (1, 1, 0)
+    [cap] = pgs.captions(placed.sets)
+    assert len(cap.objects) == 1 and cap.box == (100, 16, 40, 768)  # one object: FFmpeg draws two at most
+    runs = drawn_rows(cap)
+    # the top text moved down to the margin, the intertitle kept its place (390 - 16), the bottom text moved up
+    assert (runs[0], runs[19], runs[20], runs[39], runs[40], runs[-1]) == (0, 19, 374, 393, 748, 767)
+    assert len(runs) == 60  # every drawn row is there
+
+
+def test_a_caption_nothing_else_fits_is_scaled_down_whole():
+    # a column through every row: no clear row to cut at, so the whole 1080 lines are scaled into 768
+    lines = {10: 20, 1050: 20}
+    sets = [pgs.DisplaySet(0, display_set([(0, 100, 0, False, full_frame(lines, spine=True))], (INK, CLEAR)))]
+    placed = pgs.place(sets, (0, 140, 0, 140))
+    assert (placed.moved, placed.split, placed.scaled) == (1, 0, 1)
+    [cap] = pgs.captions(pgs.read_sup(pgs.write_sup(placed.sets)))
+    x, y, w, h = cap.box
+    assert (y, h) == (16, 768) and w == int(40 * 768 / 1080) and 0 <= x and x + w <= 1920
+    image = pgs.render(cap)
+    wide = [y for y in range(h) if sum(1 for x in range(w) if image.getpixel((x, y))[3] > 128) > w // 2]
+    assert wide and wide[0] < 30 and wide[-1] > h - 30  # the top and bottom text are both there, shrunk
+
+
+def test_only_what_an_object_draws_decides_whether_it_moves():
+    # 1080x1920-padded: a full-frame object whose only text (rows 500-519) is inside the picture, and a
+    # 40x100 object at 900 whose text is its top 20 rows (760-779 once cropped) and the rest clear padding
+    sets = [
+        pgs.DisplaySet(0, display_set([(0, 100, 0, False, full_frame({500: 20}))], (INK, CLEAR))),
+        pgs.DisplaySet(9000, display_set([(0, 100, 900, False, full_frame({0: 20})[:100])], (INK, CLEAR), number=1)),
+        pgs.DisplaySet(18000, display_set([(0, 0, 0, False, full_frame({}))], (INK, CLEAR), number=2)),  # nothing
+        pgs.DisplaySet(27000, display_set(number=3)),
+    ]
+    placed = pgs.place(sets, (0, 140, 0, 140))
+    assert (placed.captions, placed.moved, placed.split, placed.scaled) == (3, 0, 0, 0)
+    back = pgs.captions(placed.sets)
+    assert [c.box for c in back] == [(100, 360, 40, 20), (100, 760, 40, 20)]  # trimmed, where they were
+    assert back[1].end_ms == 200  # the caption that draws nothing isn't written: the one before is cleared at its end
+
+
+def test_a_captions_display_sets_are_placed_together_so_nothing_jumps():
+    line1 = (0, 300, 880, False, box(60, 20))  # 740-759 once cropped: inside on its own
+    line2 = (1, 300, 930, False, box(60, 20))  # 790-809: in the bar
+    sets = [
+        pgs.DisplaySet(0, display_set([line1])),
+        pgs.DisplaySet(9000, display_set([line1, line2], epoch=False, number=1)),  # the second line added
+        pgs.DisplaySet(18000, display_set(number=2)),
+        # another caption alone, after a gap, at the first line's place: placed on its own, so it stays
+        pgs.DisplaySet(27000, display_set([line1], number=3)),
+        pgs.DisplaySet(36000, display_set(number=4)),
+    ]
+    placed = pgs.place(sets, (0, 140, 0, 140))
+    back = pgs.captions(placed.sets)
+    # together: 740-809 moved up to end at the margin (800 - 70 - 16 = 714), the first line too, before the
+    # second one comes
+    assert [[o.y for o in c.objects] for c in back] == [[714], [714, 764], [740]]
+    assert placed.moved == 2
+
+
+def test_placing_without_a_crop_moves_nothing_and_a_crop_too_big_says_so():
+    sets = sample_sets()
+    placed = pgs.place(sets, (0, 0, 0, 0))
+    assert placed.moved == placed.split == placed.scaled == 0
+    assert [c.box for c in pgs.captions(placed.sets)] == [c.box for c in pgs.captions(sets)]
+    assert pgs.place([], (0, 140, 0, 140)).sets == []
+    with pytest.raises(pgs.PgsError):
+        pgs.place(sets, (1000, 0, 1000, 0))
+
+
+def test_a_track_made_for_another_size_has_the_crop_scaled_to_its_frame():
+    # a UHD disc's 1080p PGS on a 3840x2160 source cropped 280 top and bottom: 140 in the track's frame
+    sets = [pgs.DisplaySet(0, display_set([(0, 100, 1000, False, box(40, 10))]))]
+    placed = pgs.place(sets, (0, 280, 0, 280), source=(3840, 2160))
+    assert (placed.width, placed.height, placed.moved) == (1920, 800, 1)
+    assert [(o.x, o.y) for o in pgs.captions(placed.sets)[0].objects] == [(100, 774)]
 
 
 def test_sup_round_trip():

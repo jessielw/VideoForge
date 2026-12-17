@@ -3144,3 +3144,27 @@ def test_clock_reports_this_computers_time_and_offset(tmp_path):
     assert abs(body["now"] - time.time()) < 5
     assert isinstance(body["utc_offset"], int) and -14 * 60 <= body["utc_offset"] <= 14 * 60
     assert isinstance(body["zone"], str)
+
+
+def test_ticking_burn_in_on_an_indexed_job_puts_its_extract_in_the_index_lane(tmp_path, monkeypatch):
+    import videoforge.server.queue as queue_module
+
+    make_files(tmp_path, "S01E01")
+    # the source is indexed; a subtitle to burn isn't extracted until the lane runs
+    monkeypatch.setattr(queue_module, "indexed", lambda spec, video, burn: burn is None)
+    with make_client(tmp_path) as client:
+        [job_id] = add(client, tmp_path)
+        job = wait_for(client, job_id, "ready", "warn")
+        q = client.app.state.queue
+        lane: list[tuple[list[str], bool]] = []
+        monkeypatch.setattr(q, "index", lambda ids, first=False, in_order=False: lane.append((list(ids), first)))
+        overrides = job["spec"]["overrides"] | {"tracks": {"id:10": {"burn": True}}}
+        q.auto_index = False
+        client.patch(f"/api/jobs/{job_id}", json={"overrides": overrides})
+        assert lane == []  # Settings' auto index off: the preview asks for Index as before
+        q.auto_index = True
+        client.patch(f"/api/jobs/{job_id}", json={"overrides": overrides})
+        assert lane == [([job_id], True)]
+        lane.clear()
+        client.patch(f"/api/jobs/{job_id}", json={"overrides": job["spec"]["overrides"]})  # untick: nothing to run
+        assert lane == []

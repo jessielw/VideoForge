@@ -1,12 +1,13 @@
 """A job's steps from its spec and plan.
 
-    script -> (burned subtitle) extract -> index -> (Dolby Vision) RPU -> script info -> chapters/qpf -> (VFR)
+    script -> (burned subtitle) extract, place -> index -> (Dolby Vision) RPU -> script info -> chapters/qpf -> (VFR)
     timestamps -> audio encodes -> video (1 or 2 passes) -> mux
 
 The script info (vspipe --info) gives the encode's frame rate, which an IVTC or a double-rate deinterlace makes
 other than the source's: AutoQPF and the mux read it when their turn comes (Step.refresh). A VFR source's
 timestamps (core/video/vfr.py) time an MKV's encode instead, when they fit the script's frame count. A source
-subtitle track burned in (core/video/burn.py) is extracted with the index, so the preview can draw it too.
+subtitle track burned in (core/video/burn.py) is extracted with the index, so the preview can draw it too; a PGS
+track is placed on the cropped picture after it (burn.place).
 
 The audio encodes are background steps: with AppConfig.parallel_audio they run alongside the
 video encode (after the index, which reads the whole source too), and the mux waits for them. A target size's
@@ -28,7 +29,7 @@ from pathlib import Path
 import sys
 from typing import TYPE_CHECKING
 
-from videoforge.core import naming
+from videoforge.core import naming, pgs
 from videoforge.core.config import AppConfig, mkv_ui
 from videoforge.core.execute import chapters as ogm, loudness
 from videoforge.core.execute.audio import (
@@ -156,7 +157,9 @@ def auto_crop(spec: JobSpec, video: VideoInfo | None, dovi_tool: str, detected: 
 
 
 def job_script(spec: JobSpec, video: VideoInfo | None, burn: SubTrack | None = None) -> str:
-    """The job's VapourSynth script, as the encode runs it."""
+    """The job's VapourSynth script, as the encode runs it (a PGS track it burns is placed on the cropped picture
+    once it's extracted: burn.place)."""
+    burn_in.prepare(burn, spec.work_dir, spec.video.crop, video)
     return build_script(
         spec.video, spec.inputs.source, spec.work_dir, depth=spec.encoder.depth, el=baked_el(spec, video), burn=burn
     )
@@ -335,6 +338,28 @@ def index_steps(
                 inputs=(mkv,),
                 weight=0.5,
                 finalize=partial(burn_in.empty, burn, work),
+            )
+        )
+
+    crop = spec.video.crop
+    if burn is not None and spec.video.custom is None and (placed := burn_in.placed(burn, work, crop)) is not None:
+        size = (video.width, video.height) if video is not None else None
+
+        def place(log: LogFn) -> None:
+            try:
+                burn_in.place(burn, work, crop, video, log, again=True)
+            except pgs.PgsError as ex:
+                raise ToolError(f"{burn_in.label(burn)} can't be placed on the cropped picture: {ex}") from None
+
+        steps.append(
+            Step(
+                "burn.place",
+                "Place the subtitle on the cropped picture",
+                call=place,
+                inputs=burn_in.dependencies(burn, work),
+                outputs=(placed,),
+                key=f"crop {crop.left},{crop.top},{crop.right},{crop.bottom} source {size}",
+                weight=0.05,
             )
         )
 

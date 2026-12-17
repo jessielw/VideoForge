@@ -7,18 +7,28 @@ folder first (mkvextract, with the index); an added file is read where it is.
 
 StaxRip puts the filter right after the crop. Text is drawn there (libass lays it out on the cropped picture, so
 it can't land in black bars the crop removes). An image subtitle is a picture of the source's whole frame, which
-SubText stretches onto a clip of another size: it's drawn before the crop, on the frame it was made for.
+SubText stretches onto a clip of another size. A PGS track on a cropped picture is rewritten for it first
+(placed(), pgs.place: each caption moved by the crop, one in the black bars moved in) and drawn after the crop;
+a VobSub is drawn before the crop, on the frame it was made for, so a caption in the bars is cut off with them.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+import glob
 import hashlib
+import logging
+import os
 from pathlib import Path
+import threading
 
+from videoforge.core import pgs
 from videoforge.core.config import mkv_ui
 from videoforge.core.execute.process import ToolError
 from videoforge.core.models import Issue, Overrides, Severity, SubFormat, SubTrack, VideoInfo, track_key
+from videoforge.core.video.settings import Crop
+
+logger = logging.getLogger(__name__)
 
 # What SubText reads, and the extension mkvextract's file takes (VobSub: it writes the .idx and its .sub).
 EXTENSIONS = {SubFormat.SRT: ".srt", SubFormat.ASS: ".ass", SubFormat.PGS: ".sup", SubFormat.VOBSUB: ".idx"}
@@ -130,6 +140,102 @@ def present(track: SubTrack | None, work: Path) -> bool:
     return track is None or all(p.is_file() for p in dependencies(track, work))
 
 
-def lines(track: SubTrack, work: Path) -> list[str]:
+def placed(track: SubTrack, work: Path, crop: Crop | None) -> Path | None:
+    """A PGS track on a cropped picture: its .sup placed on what the crop leaves (place()), which the script draws
+    after the crop, so a caption in the black bars moves in instead of being cut off. None (an image subtitle is
+    drawn before the crop, on the frame it was made for): no crop, or VobSub."""
+    if track.format is not SubFormat.PGS or crop is None or crop.is_zero:
+        return None
+    src = file(track, work)
+    stem = src.stem
+    if src.parent != work:  # an added .sup, read where it is: two of one name can't share a file
+        stem += "." + hashlib.sha256(str(src.resolve()).encode("utf-8")).hexdigest()[:16]
+    return work / f"{stem}.place-{crop.left}-{crop.top}-{crop.right}-{crop.bottom}.sup"
+
+
+def place(
+    track: SubTrack,
+    work: Path,
+    crop: Crop | None,
+    video: VideoInfo | None,
+    log: Callable[[str], None] | None = None,
+    *,
+    again: bool = False,
+) -> pgs.Placement | None:
+    """Writes placed()'s file from the track's (once it's there): again rewrites one that's already newer than it.
+    The crop counts in the source's pixels (video's size); a track made for another size is scaled to it."""
+    out = placed(track, work, crop)
+    src = file(track, work)
+    if out is None or crop is None or not src.is_file():
+        return None
+    with _placing:  # the preview's requests come several at a time: one places, the others find its file
+        stat = src.stat()
+        if not again and out.is_file() and out.stat().st_mtime_ns >= stat.st_mtime_ns:
+            return None
+        size = (video.width, video.height) if video is not None else None
+        result = pgs.place(_captions(src, stat), (crop.left, crop.top, crop.right, crop.bottom), size)
+        partial = out.with_name(out.name + ".partial")
+        partial.write_bytes(pgs.write_sup(result.sets))
+        partial.replace(out)
+        _prune(out)
+    if log is not None:
+        log(
+            f"{label(track)} placed on the cropped {result.width}x{result.height} picture: "
+            f"{result.moved} of {result.captions} captions moved"
+            + (f", {result.split} cut apart at clear rows" if result.split else "")
+            + (f", {result.scaled} scaled down to fit" if result.scaled else "")
+        )
+    return result
+
+
+_placing = threading.Lock()
+_read: dict[Path, tuple[tuple[int, int], list[pgs.Caption]]] = {}  # the last track placed: a crop edit reads it once
+KEEP_PLACED = 4  # placed files kept per track (a crop edit writes one per crop): the newest
+
+
+def _captions(src: Path, stat: os.stat_result) -> list[pgs.Caption]:
+    stamp = (stat.st_size, stat.st_mtime_ns)
+    cached = _read.get(src)
+    if cached is None or cached[0] != stamp:
+        _read.clear()
+        cached = _read[src] = (stamp, pgs.captions(pgs.read_sup(src.read_bytes())))
+    return cached[1]
+
+
+def _prune(out: Path) -> None:
+    """Deletes the track's older placed files, but the newest KEEP_PLACED (a 1080p movie's is tens of MB). One that
+    can't go (an encode has it open) stays; the burn.place step writes a missing one again."""
+    stem = out.name.rsplit(".place-", 1)[0]
+    others = []
+    for f in out.parent.glob(f"{glob.escape(stem)}.place-*.sup"):
+        try:
+            others.append((f.stat().st_mtime_ns, f))
+        except OSError:
+            continue
+    for _, f in sorted(others, reverse=True)[KEEP_PLACED:]:
+        try:
+            f.unlink()
+        except OSError:
+            pass
+
+
+def prepare(track: SubTrack | None, work: Path, crop: Crop | None, video: VideoInfo | None) -> None:
+    """place() before a script that draws its file runs (the preview, a test encode): a track that can't be read
+    leaves it missing, and the script's SubText says so."""
+    if track is None:
+        return
+    try:
+        place(track, work, crop, video)
+    except (OSError, pgs.PgsError) as ex:
+        logger.warning("Placing %s on the cropped picture failed: %s", label(track), ex)
+
+
+def drawn_before_crop(track: SubTrack, work: Path, crop: Crop | None) -> bool:
+    """An image subtitle not placed on the cropped picture (VobSub, or no crop): drawn on its own frame."""
+    return is_image(track) and placed(track, work, crop) is None
+
+
+def lines(track: SubTrack, work: Path, crop: Crop | None = None) -> list[str]:
     plugin = "ImageFile" if is_image(track) else "TextFile"
-    return [f"clip = core.sub.{plugin}(clip, file={str(file(track, work))!r})"]
+    path = placed(track, work, crop) or file(track, work)
+    return [f"clip = core.sub.{plugin}(clip, file={str(path)!r})"]

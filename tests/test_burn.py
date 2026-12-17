@@ -95,15 +95,18 @@ def test_a_subtitle_with_nothing_in_it_warns_and_stops_the_run_after_its_extract
     extract.finalize()  # one with something in it goes on
 
 
-def test_text_is_drawn_after_the_crop_and_an_image_before_it():
+def test_text_and_a_placed_pgs_are_drawn_after_the_crop_and_a_vobsub_before_it():
     s, work = VideoSettings(crop=Crop(0, 140, 0, 140)), Path("w")
+    crop = "clip = core.std.Crop(clip, left=0, right=0, top=140, bottom=140)"
     body = script_parts(s, Path("a.mkv"), work, burn=sub(F.SRT, index=2))[1]
-    assert body == [
-        "clip = core.std.Crop(clip, left=0, right=0, top=140, bottom=140)",
-        f"clip = core.sub.TextFile(clip, file={str(work / 'burn.12.srt')!r})",
-    ]
+    assert body == [crop, f"clip = core.sub.TextFile(clip, file={str(work / 'burn.12.srt')!r})"]
     body = script_parts(s, Path("a.mkv"), work, burn=sub(F.PGS, index=2))[1]
-    assert body[0] == f"clip = core.sub.ImageFile(clip, file={str(work / 'burn.12.sup')!r})"
+    assert body == [crop, f"clip = core.sub.ImageFile(clip, file={str(work / 'burn.12.place-0-140-0-140.sup')!r})"]
+    body = script_parts(s, Path("a.mkv"), work, burn=sub(F.VOBSUB, index=2))[1]
+    assert body == [f"clip = core.sub.ImageFile(clip, file={str(work / 'burn.12.idx')!r})", crop]
+    # no crop: the track as it is
+    body = script_parts(VideoSettings(), Path("a.mkv"), work, burn=sub(F.PGS, index=2))[1]
+    assert body == [f"clip = core.sub.ImageFile(clip, file={str(work / 'burn.12.sup')!r})"]
 
     # An added VobSub is read by its .idx; a custom body gets it last; auto crop's source stage never.
     vobsub = sub(F.VOBSUB, external="D:/subs/Movie.sub")
@@ -219,6 +222,80 @@ def test_real_burn_cue_uses_video_origin(tmp_path):
             assert bool(np.any(np.asarray(a[0]) != np.asarray(b[0]))) is visible
 
 
+def pgs_job(tmp_path: Path, crop: Crop) -> tuple[JobSpec, object, Path]:
+    """A job burning source PGS track 13 (its extract already in the work folder: a caption in the bottom bar)."""
+    from test_pgs import box, display_set
+
+    from videoforge.core import pgs
+
+    job = JobSpec(inputs=JobInputs(tmp_path / "Movie.mkv"), rule_set="manual")
+    job.video.crop = crop
+    job.work_dir.mkdir(parents=True)
+    track = sub(F.PGS, index=3)
+    sets = [
+        pgs.DisplaySet(9000, display_set([(0, 100, 1000, False, box(40, 10))])),
+        pgs.DisplaySet(18000, display_set(number=1)),
+    ]
+    extract = burn.file(track, job.work_dir)
+    extract.write_bytes(pgs.write_sup(sets))
+    return job, track, extract
+
+
+def test_a_pgs_track_is_placed_on_the_cropped_picture_after_its_extract(tmp_path):
+    from videoforge.core import pgs
+
+    job, track, extract = pgs_job(tmp_path, Crop(0, 140, 0, 140))
+    names = ("mkvmerge", "deezy", "dee", "truehdd", "qaac", "ffmpeg", "mkvextract", "vspipe")
+    app = AppConfig(tools=Tools(**{n: n for n in names}))
+    steps = index_steps(job, app, VideoInfo(1920, 1080), track)
+    assert [s.id for s in steps] == ["script", "burn.extract", "burn.place", "index"]
+    out = job.work_dir / "burn.13.place-0-140-0-140.sup"
+    place = steps[2]
+    assert place.outputs == (out,) and repr(str(out)) in (steps[0].key or "")
+    assert out.is_file()  # writing the script placed it already: the extract was there
+    lines: list[str] = []
+    place.call(lines.append)
+    assert lines == ["Subtitle #13 placed on the cropped 1920x800 picture: 1 of 1 captions moved"]
+    [cap] = pgs.captions(pgs.read_sup(out.read_bytes()))
+    assert (cap.video_width, cap.video_height, cap.box) == (1920, 800, (100, 774, 40, 10))
+
+    # no crop, a custom body, or a VobSub: nothing to place
+    job.video.crop = Crop()
+    assert "burn.place" not in [s.id for s in index_steps(job, app, VideoInfo(1920, 1080), track)]
+    job.video.crop = Crop(0, 140, 0, 140)
+    job.video.custom = "clip = src"
+    assert "burn.place" not in [s.id for s in index_steps(job, app, VideoInfo(1920, 1080), track)]
+
+    # a track that isn't PGS stops the run with its name
+    job.video.custom = None
+    extract.write_bytes(b"this is not a PGS stream at all")
+    place = next(s for s in index_steps(job, app, VideoInfo(1920, 1080), track) if s.id == "burn.place")
+    with pytest.raises(ToolError, match="Subtitle #13 can.t be placed"):
+        place.call(lines.append)
+
+
+def test_real_placed_pgs_is_drawn_inside_the_cropped_picture(tmp_path):
+    from videoforge.core.config import load_app_config
+    from videoforge.core.video.vs import configure
+
+    app = load_app_config()
+    configure(app.tools.vs_plugins)
+    import numpy as np
+    import vapoursynth as vs
+
+    if not hasattr(vs.core, "sub"):
+        pytest.skip("needs SubText")
+    job, track, _extract = pgs_job(tmp_path, Crop(0, 140, 0, 140))
+    burn.place(track, job.work_dir, job.video.crop, VideoInfo(1920, 1080))
+    plain = vs.core.std.BlankClip(width=1920, height=800, length=50, fpsnum=25, format=vs.YUV420P8)
+    namespace = {"core": vs.core, "clip": plain}
+    exec("\n".join(burn.lines(track, job.work_dir, job.video.crop)), namespace)  # noqa: S102 - generated script
+    with namespace["clip"].get_frame(3) as f:  # 120 ms: the caption shows from 100 to 200
+        luma = np.asarray(f[0])
+    rows = np.flatnonzero(luma.max(axis=1) > 128)
+    assert rows.size and 770 <= rows.min() and rows.max() < 790  # the 10-line caption at 774, not cut off
+
+
 @pytest.mark.parametrize("two_pass", [False, True])
 @pytest.mark.parametrize("fmt", [F.SRT, F.VOBSUB])
 def test_editing_burn_inputs_invalidates_video_and_preview(tmp_path, two_pass, fmt):
@@ -261,3 +338,18 @@ def test_vobsub_extract_records_both_files(tmp_path):
     track = sub(F.VOBSUB)
     extract = next(s for s in index_steps(job, APP, None, track) if s.id == "burn.extract")
     assert extract.outputs == (job.work_dir / "burn.10.idx", job.work_dir / "burn.10.sub")
+
+
+def test_a_crop_edit_keeps_the_newest_placed_files_and_reads_the_track_once(tmp_path, monkeypatch):
+    from videoforge.core import pgs
+
+    job, track, _extract = pgs_job(tmp_path, Crop(0, 140, 0, 140))
+    reads = []
+    real = pgs.read_sup
+    monkeypatch.setattr(pgs, "read_sup", lambda data: reads.append(1) or real(data))
+    burn._read.clear()
+    for top in range(2, 2 + 2 * (burn.KEEP_PLACED + 2), 2):  # a crop dragged through six values
+        assert burn.place(track, job.work_dir, Crop(0, top, 0, top), VideoInfo(1920, 1080)) is not None
+    kept = sorted(p.name for p in job.work_dir.glob("burn.13.place-*.sup"))
+    assert len(kept) == burn.KEEP_PLACED and "burn.13.place-0-12-0-12.sup" in kept
+    assert len(reads) == 1

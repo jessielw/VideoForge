@@ -30,6 +30,7 @@ from videoforge.core.pipeline import claims
 from videoforge.core.pipeline.build import auto_crop, baked_el, indexed, script_reads, source_rpu
 from videoforge.core.pipeline.sample import MKV, SCRIPT, read_result, sample_dir
 from videoforge.core.plan_io import to_json
+from videoforge.core.video import burn as burn_in
 from videoforge.core.video.info import length_warning
 from videoforge.core.video.preview import FrameError, Preview, PreviewError
 from videoforge.core.video.script import (
@@ -112,6 +113,7 @@ def script_for(e: Entry, stage: Stage) -> str:
         raise HTTPException(
             409, "The job has no filters to compare, because none are on or it uses a custom script body"
         )
+    burn_in.prepare(e.burn, e.spec.work_dir, e.spec.video.crop, e.source_video)
     return _script(e.spec, cast(BuiltStage, stage), baked_el(e.spec, e.source_video), e.burn)
 
 
