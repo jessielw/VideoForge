@@ -512,7 +512,7 @@ def sort_job_subs(request: Request, body: dict[str, Any] = Body(...)) -> dict[st
     for job_id in body.get("ids") or []:
         try:
             e = _entry(q, job_id)
-            if (order := _track_order(q, e, "sub", by)) is None:
+            if e.plan is None or (order := _track_order(q, e, "sub", by)) is None:
                 skipped.append(job_id)
                 continue
             q.update(job_id, overrides=with_sub_order(e.spec, e.plan, order))

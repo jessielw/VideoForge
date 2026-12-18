@@ -281,6 +281,8 @@ async function fixture(page: Page, mode: 'light' | 'dark', palette = 'gold') {
     custom_audio: [],
     custom_audio_problems: {},
     audio_macros: [],
+    subs_first: [],
+    subs_kinds: false,
     custom_audio_tools: [],
     plugins: { folder: 'plugins', loaded: [], disabled: [], failures: [] },
   }

@@ -100,6 +100,8 @@ async function fixture(page: Page, posted: Record<string, unknown>[], qpf = true
     custom_audio: [],
     custom_audio_problems: {},
     audio_macros: [],
+    subs_first: [],
+    subs_kinds: false,
     custom_audio_tools: [],
     plugins: { folder: 'plugins', loaded: [], disabled: [], failures: [] },
   }
