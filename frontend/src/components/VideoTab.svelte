@@ -26,7 +26,7 @@
   import { app } from '../lib/state.svelte'
   import { layout } from '../lib/layout.svelte'
   import { videoView } from '../lib/videoView.svelte'
-  import { clipLength, hdrFormats } from '../lib/format'
+  import { basename, clipLength, hdrFormats, languageName } from '../lib/format'
   import {
     applyFieldFix,
     fixChanges,
@@ -119,6 +119,32 @@
   let adoptNext = false
   const dirty = $derived(!!vv.parts && vv.body !== vv.parts.body.join('\n'))
   const jobId = $derived(job.id)
+  // The subtitle the job burns into the picture (ticked in the Subtitles tab): named here, with where the script
+  // draws it, since it changes the picture the preview shows (core/video/burn.py).
+  const burned = $derived(job.plan?.burn ?? null)
+  const burnedName = $derived(
+    burned
+      ? [
+          burned.external_path ? basename(burned.external_path) : `Subtitle #${burned.id}`,
+          burned.format.toUpperCase(),
+          burned.language ? languageName(burned.language) : '',
+          burned.title,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : '',
+  )
+  const burnedWhere = $derived.by(() => {
+    if (!burned) return ''
+    const cropped = Object.values(video.crop).some((v) => v)
+    if (video.custom !== null) return 'Drawn after the custom script body, as it is.'
+    if (burned.format === 'srt' || burned.format === 'ass') return 'Drawn on the cropped picture.'
+    if (!cropped) return 'Drawn on the full picture.'
+    if (burned.format === 'pgs')
+      return 'Placed on the cropped picture: a caption in the black bars moves into the picture instead of being cut off.'
+    return "Drawn before the crop: a caption in the black bars is cut off with them (VobSub isn't placed)."
+  })
+
   // A value, not job: every save brings a new job object, and an effect reading through it reruns each time.
   const sourceFilter = $derived(job.spec.video.source_filter)
   const scriptKey = $derived(job.id + JSON.stringify(job.spec.video) + job.spec.encoder.depth)
@@ -1149,6 +1175,14 @@
               </p>
             {/if}
           </section>
+
+          {#if burned}
+            <section class="space-y-1" data-filter-section="burn">
+              <span class="section-label">Burned-in subtitle</span>
+              <p class="text-sm break-words">{burnedName}</p>
+              <p class="text-xs text-muted-foreground">{burnedWhere} Choose it in the Subtitles tab.</p>
+            </section>
+          {/if}
 
           <!-- counts what isn't the default: a source filter other than FFMS2, Apply pulldown -->
           <Advanced

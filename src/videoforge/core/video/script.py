@@ -8,7 +8,8 @@ Layout of every script:
     clip = src
     <a FEL's enhancement layer baked in (bake_lines), when the job bakes one>
     <the filter chain: crop, resize and filters in order>  or  <custom body>
-    <a subtitle burned in (burn.lines): before the crop (image) or after it (text); after a custom body>
+    <a subtitle burned in (burn.lines): after the crop (text, a placed PGS) or before it (VobSub, PGS uncropped);
+     after a custom body>
     <bit depth conversion for the encoder>
     clip.set_output()
 
@@ -143,8 +144,8 @@ def processing_lines(
     """The body's lines. crop_view keeps the clip before the crop (`_vf_pre`), leaves out a resize after
     it and ends with the crop view (see the module docstring). burn: a subtitle track drawn on the video, its
     file in (or extracted to) work. filters off leaves out the filters but KEPT_UNFILTERED (stage "unfiltered")."""
-    sub = burn_in.lines(burn, work or Path()) if burn is not None else []
     if settings.custom is not None:
+        sub = burn_in.lines(burn, work or Path()) if burn is not None else []
         lines = settings.custom.splitlines()
         while lines and not lines[0].strip():
             lines.pop(0)
@@ -154,7 +155,8 @@ def processing_lines(
     lines = []
     c, r = settings.crop, settings.resize
     cropped = False
-    image = burn is not None and burn_in.is_image(burn)
+    sub = burn_in.lines(burn, work or Path(), c) if burn is not None else []
+    image = burn is not None and burn_in.drawn_before_crop(burn, work or Path(), c)
     for step in settings.filters:
         if step.category is FilterCategory.CROP:
             if image:

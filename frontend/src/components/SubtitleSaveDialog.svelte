@@ -191,7 +191,8 @@
       <FileBrowser
         title="Save subtitle tracks to"
         mode="folder"
-        start={folder ?? sourceDir}
+        at={folder ?? ''}
+        start={sourceDir}
         onpick={(paths) => {
           browsing = false
           if (paths[0]) setFolder(paths[0])

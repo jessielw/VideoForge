@@ -184,6 +184,49 @@ async function paste(page: Page, text: string) {
   }, text)
 }
 
+test('Browse opens in the folder already chosen, and Recent jumps to folders picked from lately', async ({ page }) => {
+  const { errors } = await fixture(page, [])
+  const settings = {
+    output_dir: 'D:/Encodes',
+    last_dir: 'D:/Media',
+    recent_dirs: ['D:/Shows'],
+    output_folders: [{ path: 'D:/Pinned', pinned: true }],
+    output_default: '',
+  }
+  const recentPuts: string[] = []
+  await page.route('**/api/settings', (route) => {
+    if (route.request().method() === 'PUT') {
+      const update = route.request().postDataJSON()
+      if (update.recent_dir) recentPuts.push(update.recent_dir)
+      Object.assign(settings, update)
+    }
+    return route.fulfill({ json: settings })
+  })
+  const listed: string[] = []
+  await page.route(/\/api\/fs\/list\?/, (route) => {
+    const path = new URL(route.request().url()).searchParams.get('path')!
+    listed.push(path)
+    return route.fulfill({ json: { path, parent: 'D:/', dirs: [], files: [] } })
+  })
+  await page.goto('/#/new')
+  await expect(page.getByRole('list', { name: 'Output folder' })).toContainText('Encodes')
+  await page.getByRole('button', { name: 'Browse…' }).last().click()
+  const picker = page.getByRole('dialog', { name: 'Output folder' })
+  const path = picker.getByRole('textbox', { name: 'Path' })
+  await expect(path).toHaveValue('D:/Encodes') // the output folder set, not the last one browsed
+  expect(listed[0]).toBe('D:/Encodes')
+  expect(settings.last_dir).toBe('D:/Media') // only showing the chosen folder: not the last one browsed
+
+  await page.keyboard.press('Alt+r')
+  const menu = page.getByRole('menu')
+  await expect(menu.getByRole('menuitem')).toHaveText(['D:/Pinned', 'D:/Shows'])
+  await menu.getByRole('menuitem', { name: 'D:/Shows' }).click()
+  await expect(path).toHaveValue('D:/Shows')
+  await picker.getByRole('button', { name: 'Use this folder' }).click()
+  await expect.poll(() => recentPuts).toEqual(['D:/Shows'])
+  expect(errors).toEqual([])
+})
+
 test('file and folder pickers share the last browsed folder across inputs and reloads', async ({ page }) => {
   const { errors } = await fixture(page, [])
   const settings = {
@@ -238,10 +281,10 @@ test('file and folder pickers share the last browsed folder across inputs and re
     releaseMediaSave()
   }
 
-  await browse.nth(4).click() // Output folder remembers where Subtitles was left on cancel
-  await expect(path).toHaveValue('D:/Media/Subs')
+  await expect.poll(() => settings.last_dir).toBe('D:/Media/Subs') // where Subtitles was left on cancel
+  await browse.nth(4).click() // Output folder opens in the output folder set, and leaves the last one browsed
+  await expect(path).toHaveValue('D:/Output')
   await cancel.click()
-  await expect.poll(() => settings.last_dir).toBe('D:/Media/Subs')
 
   await page.reload()
   await browse.first().click()
@@ -786,7 +829,7 @@ test('the folder picker keeps keyboard navigation when opening an empty folder',
   const path = picker.getByRole('textbox', { name: 'Path' })
   const folder = picker.getByRole('button', { name: 'Old', exact: true })
 
-  await expect(path).toHaveValue('D:/')
+  await expect(path).toHaveValue('D:/Output') // the output folder set
   await page.keyboard.press('ArrowUp')
   await expect(folder).toBeFocused()
   await page.keyboard.press('Enter')

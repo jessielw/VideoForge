@@ -5,11 +5,11 @@ from __future__ import annotations
 from fractions import Fraction
 from pathlib import Path
 
+from auto_qpf import Chapter, read_chapter_file, to_ogm
 from conftest import audio, plan_for, simulate_output, source, sub
 import pytest
 
 from videoforge.core.config import load_app_config
-from videoforge.core.execute import chapters as ogm
 from videoforge.core.execute.mux import MUXERS, MuxSettings, mp4box_command, mux_issues, muxer_for, split_args
 from videoforge.core.job import JobSpec
 from videoforge.core.models import (
@@ -285,8 +285,8 @@ def test_chapters_as_ogm(tmp_path):
         "</EditionEntry></Chapters>",
         encoding="utf-8",
     )
-    found = ogm.from_xml(xml)
-    assert found == [(0, "Opening"), (3723457, "")]
-    assert ogm.ogm_text(found) == (
+    found = read_chapter_file(xml)
+    assert found == [Chapter(0, "Opening"), Chapter(3723457, "")]
+    assert to_ogm(found) == (
         "CHAPTER01=00:00:00.000\nCHAPTER01NAME=Opening\nCHAPTER02=01:02:03.457\nCHAPTER02NAME=Chapter 02\n"
     )

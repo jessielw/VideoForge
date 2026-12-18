@@ -424,6 +424,31 @@ def test_pause_after_pass_1_is_set_for_two_pass_jobs_only(tmp_path):
         assert client.get("/api/jobs").json()[0]["pause_after_pass1"] is False
 
 
+def test_pause_after_pass_1_is_refused_once_a_running_job_is_on_pass_2(tmp_path):
+    """Set on pass 2, the flag would outlive the run and pause the next one instead: it is left out."""
+    from videoforge.core.job import StepRun, StepStatus
+    from videoforge.core.video.settings import EncoderSettings, RateControl
+
+    make_files(tmp_path)
+    with make_client(tmp_path) as client:
+        job = add(client, tmp_path)[0]
+        wait_for(client, job, "ready", "warn")
+        two = EncoderSettings(rate_control=RateControl.TWO_PASS, bitrate_kbps=9000)
+        client.patch(f"/api/jobs/{job}", json={"encoder": to_json(two)})
+        e = client.app.state.queue.get(job)
+        e.running = True  # as if running pass 2
+        e.state.run = [
+            StepRun("video.pass1", "Video pass 1/2", status=StepStatus.DONE),
+            StepRun("video.pass2", "Video pass 2/2", status=StepStatus.RUNNING),
+        ]
+        assert client.get("/api/jobs").json()[0]["past_pass1"] is True
+        assert client.post("/api/queue/pause-after-pass1", json={"ids": [job]}).json()["set"] == []
+        e.state.run[0].status = StepStatus.RUNNING  # still on pass 1: allowed
+        assert client.get("/api/jobs").json()[0]["past_pass1"] is False
+        assert client.post("/api/queue/pause-after-pass1", json={"ids": [job]}).json()["set"] == [job]
+        e.running = False
+
+
 def test_output_directory_can_be_cleared_but_omission_keeps_it(tmp_path):
     make_files(tmp_path)
     with make_client(tmp_path) as client:
@@ -2797,6 +2822,37 @@ def test_output_folders(tmp_path):
         assert client.put("/api/settings", json={"output_default": 3}).status_code == 422
 
 
+def test_recent_dirs_keep_the_newest_folders_picked_from(tmp_path):
+    from videoforge.server import recent_dirs
+
+    with make_client(tmp_path) as client:
+        assert client.get("/api/settings").json()["recent_dirs"] == []
+        client.put("/api/settings", json={"recent_dir": "/media"})
+        client.put("/api/settings", json={"recent_dir": "/out"})
+        assert client.put("/api/settings", json={"recent_dir": "/MEDIA"}).json()["recent_dirs"] == ["/MEDIA", "/out"]
+        for i in range(recent_dirs.MAX + 3):
+            client.put("/api/settings", json={"recent_dir": f"/d{i}"})
+        got = client.get("/api/settings").json()["recent_dirs"]
+        assert len(got) == recent_dirs.MAX and got[0] == f"/d{recent_dirs.MAX + 2}"
+        assert client.put("/api/settings", json={"recent_dirs": ["/a", "/A", "", 3]}).json()["recent_dirs"] == ["/a"]
+        for bad in ({"recent_dir": ""}, {"recent_dir": 3}, {"recent_dirs": "x"}):
+            assert client.put("/api/settings", json=bad).status_code == 422
+
+
+def test_an_output_folder_set_in_the_queue_is_remembered(tmp_path):
+    make_files(tmp_path)
+    with make_client(tmp_path) as client:
+        job = add(client, tmp_path)[0]
+        wait_for(client, job, "ready", "warn")
+        one, two = str(tmp_path / "encodes"), str(tmp_path / "other")
+        client.patch(f"/api/jobs/{job}", json={"output_dir": one})
+        client.post("/api/jobs/apply", json={"ids": [job], "output_dir": two})
+        paths = [f["path"] for f in client.get("/api/settings").json()["output_folders"]]
+        assert paths[:2] == [two, one]
+        client.patch(f"/api/jobs/{job}", json={"output_dir": None})  # clearing it remembers nothing
+        assert [f["path"] for f in client.get("/api/settings").json()["output_folders"]][:2] == [two, one]
+
+
 def test_each_browse_remembers_its_own_folder(tmp_path):
     """last_dirs keeps a folder per kind of Browse (New jobs' Sources, Output folder...); a PUT changes only the kinds
     it names, and last_dir stays the shared one."""
@@ -3144,3 +3200,52 @@ def test_clock_reports_this_computers_time_and_offset(tmp_path):
     assert abs(body["now"] - time.time()) < 5
     assert isinstance(body["utc_offset"], int) and -14 * 60 <= body["utc_offset"] <= 14 * 60
     assert isinstance(body["zone"], str)
+
+
+def test_ticking_burn_in_on_an_indexed_job_puts_its_extract_in_the_index_lane(tmp_path, monkeypatch):
+    import videoforge.server.queue as queue_module
+
+    make_files(tmp_path, "S01E01")
+    # the source is indexed; a subtitle to burn isn't extracted until the lane runs
+    monkeypatch.setattr(queue_module, "indexed", lambda spec, video, burn: burn is None)
+    with make_client(tmp_path) as client:
+        [job_id] = add(client, tmp_path)
+        job = wait_for(client, job_id, "ready", "warn")
+        q = client.app.state.queue
+        lane: list[tuple[list[str], bool]] = []
+        monkeypatch.setattr(q, "index", lambda ids, first=False, in_order=False: lane.append((list(ids), first)))
+        overrides = job["spec"]["overrides"] | {"tracks": {"id:10": {"burn": True}}}
+        q.auto_index = False
+        client.patch(f"/api/jobs/{job_id}", json={"overrides": overrides})
+        assert lane == []  # Settings' auto index off: the preview asks for Index as before
+        q.auto_index = True
+        client.patch(f"/api/jobs/{job_id}", json={"overrides": overrides})
+        assert lane == [([job_id], True)]
+        lane.clear()
+        client.patch(f"/api/jobs/{job_id}", json={"overrides": job["spec"]["overrides"]})  # untick: nothing to run
+        assert lane == []
+
+
+def test_the_queue_says_which_placed_subtitles_its_work_reads(tmp_path):
+    from videoforge.core.video import burn as burn_in
+    from videoforge.core.video.settings import Crop
+
+    make_files(tmp_path, "S01E01")
+    with make_client(tmp_path) as client:
+        [job_id] = add(client, tmp_path)
+        job = wait_for(client, job_id, "ready", "warn")
+        q = client.app.state.queue
+        assert burn_in.in_use == q._placed_in_use
+        overrides = job["spec"]["overrides"] | {"tracks": {"id:10": {"burn": True}}}
+        client.patch(
+            f"/api/jobs/{job_id}",
+            json={
+                "overrides": overrides,
+                "video": job["spec"]["video"] | {"crop": {"left": 0, "top": 140, "right": 0, "bottom": 140}},
+            },
+        )
+        e = q.get(job_id)
+        assert e.burn is not None and e.spec.video.crop == Crop(0, 140, 0, 140)
+        assert q._placed_in_use() == set()  # idle: free to prune
+        e.index_queued = True
+        assert q._placed_in_use() == {burn_in.placed(e.burn, e.spec.work_dir, e.spec.video.crop)}

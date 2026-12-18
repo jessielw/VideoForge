@@ -122,7 +122,7 @@
       />
     {/if}
     {#if !folders.length}
-      <DropdownMenu.Label>Output folders are saved here when you add jobs with them.</DropdownMenu.Label>
+      <DropdownMenu.Label>Output folders are saved here when you use them on New jobs or the Queue.</DropdownMenu.Label>
     {:else if !shown.length}
       <DropdownMenu.Label>No saved folder matches.</DropdownMenu.Label>
     {/if}

@@ -299,5 +299,11 @@
     onclose={() => (browsing = null)}
   />
 {:else if browsing === 'folder'}
-  <FileBrowser title="Output folder" mode="folder" onpick={pickedFolder} onclose={() => (browsing = null)} />
+  <FileBrowser
+    title="Output folder"
+    mode="folder"
+    at={x.folder.trim()}
+    onpick={pickedFolder}
+    onclose={() => (browsing = null)}
+  />
 {/if}

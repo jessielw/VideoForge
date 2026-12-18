@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] - 2026-12-17
+
+### Added
+
+- **Recent folders** in every **Browse…**: a button beside **Up** (or Alt+R) jumps to a folder you picked from lately, in any browser, or to a pinned output folder.
+- The Video tab names the subtitle a job burns in (under Filters) and says where it's drawn: placed on the cropped picture, on the full picture, or before the crop for VobSub.
+
+### Changed
+
+- **Browse…** for an output folder opens in the folder already set (a job's output folder in the Queue, for one) instead of the last folder browsed; it falls back to the last one when that folder is gone.
+- An output folder set in the Queue (one job's Output tab or a batch) is saved with the other output folders, so **Saved** offers it next time.
+- Ticking Burn in on a job whose source is already indexed extracts the subtitle by itself (with Settings › Auto index on), so the preview comes back without pressing Index again.
+- Update fastapi and uvicorn.
+- Update AutoQPF to 0.3.0.
+- Update pymediainfo to 8.0.0 (MediaInfo 26.12). A Dolby Vision profile 7 source's FEL or MEL now comes from MediaInfo, so opening one no longer runs dovi_tool on a second of its video. dovi_tool still reads it for a UHD Blu-ray `.m2ts` and when an older MediaInfo library reports only `BL+EL+RPU`.
+
+### Fixed
+
+- AutoQPF's chapters for a source without any now start every 5% of the runtime (0, 5, 10 … 95%). The chapter at 5% was missing, and a last one sat at the very end of the file.
+- A source chapter named in several languages (`en:Credits - de:Abspann`) gets the first language's name only, instead of `Credits - de:Abspann`.
+- **Pause after pass 1** no longer shows on a job already on pass 2. Set then, it stayed on and paused the job's next run after pass 1 instead.
+- A burned-in PGS subtitle on a cropped video no longer loses captions that sit in the black bars. Each caption moves with the crop, and one the crop would cut off moves into the picture by the least that shows it all, plus a small margin (2% of the picture's height). Captions inside the picture keep their position, two lines stay together, and a sign at the top with dialogue at the bottom each stay on their own side. A single full-frame image with text at both the top and bottom is cut apart only at rows that draw nothing, and each part moves in on its own (an intertitle in the middle stays put). When nothing else fits, the caption is scaled down, so no caption is ever cut off. Only what a caption draws counts: transparent padding reaching into the bars doesn't move it. A caption that gains a line partway through moves as one from the start, so its first line doesn't jump. A UHD disc's 1080p track on a 2160p source works too. The job log says how many captions moved. VobSub is still drawn before the crop.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

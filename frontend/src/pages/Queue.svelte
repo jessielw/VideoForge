@@ -2019,7 +2019,7 @@
                         >
                           Cancel job
                         </Button>
-                        {#if job.two_pass}
+                        {#if job.two_pass && !job.past_pass1}
                           <Button
                             variant="outline"
                             size="sm"
@@ -2335,7 +2335,7 @@
   <FileBrowser
     title="Output folder for {selected.length} jobs"
     mode="folder"
-    start={batchSource.spec.output_dir ?? ''}
+    at={batchSource.spec.output_dir ?? ''}
     onpick={(paths) => {
       browsingOutput = false
       if (paths[0]) applyOutput(paths[0])

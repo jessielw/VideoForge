@@ -15,6 +15,11 @@
       if (pendingFolder === pending) pendingFolder = undefined
     })
   }
+
+  // The folder a pick was made in goes to the front of the Recent menu (every browser shares it).
+  function rememberRecent(path: string) {
+    void api.saveSettings({ recent_dir: path }).catch(() => {})
+  }
 </script>
 
 <script lang="ts">
@@ -32,6 +37,8 @@
   // Focus starts on the folder contents. Arrows, Home and End move to a row (Shift+arrows tick on the way).
   // On a row, Space ticks and Enter opens a folder or adds (the file under the cursor when nothing is
   // ticked). Backspace or Alt+Up goes up a folder.
+  // It opens in `at` (the folder already chosen, such as a job's output folder), else the last folder browsed,
+  // else `start`. Recent (Alt+R) jumps to a folder picked from lately in any browser, or a pinned output folder.
   // KeyboardShortcuts lists them: keep it in step.
   import { onDestroy, onMount, tick } from 'svelte'
   import { filterEntries, sortEntries, type FileSort, type SortKey } from '../lib/fileList'
@@ -42,7 +49,9 @@
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
   import ChevronUpIcon from '@lucide/svelte/icons/chevron-up'
   import FileIcon from '@lucide/svelte/icons/file'
+  import FolderClockIcon from '@lucide/svelte/icons/folder-clock'
   import FolderIcon from '@lucide/svelte/icons/folder'
+  import PinIcon from '@lucide/svelte/icons/pin'
   import FolderPlusIcon from '@lucide/svelte/icons/folder-plus'
   import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw'
   import SearchIcon from '@lucide/svelte/icons/search'
@@ -50,6 +59,7 @@
   import { Button } from '$lib/components/ui/button'
   import { Checkbox } from '$lib/components/ui/checkbox'
   import * as Dialog from '$lib/components/ui/dialog'
+  import * as DropdownMenu from '$lib/components/ui/dropdown-menu'
   import { Input } from '$lib/components/ui/input'
   import { NativeSelect } from '$lib/components/ui/native-select'
   import * as Tooltip from '$lib/components/ui/tooltip'
@@ -61,6 +71,7 @@
     extensions = [],
     programs = false,
     orFolder = false,
+    at = '',
     start = '',
     onpick,
     onclose,
@@ -70,12 +81,16 @@
     extensions?: string[]
     programs?: boolean
     orFolder?: boolean
+    at?: string // the folder already chosen: opened first, before the last browsed folder
     start?: string // fallback when the last browsed folder is absent or unavailable
     onpick: (paths: string[]) => void
     onclose: () => void
   } = $props()
 
   let roots = $state<string[]>([])
+  let recent = $state<string[]>([]) // folders picked from lately, newest first
+  let pinned = $state<string[]>([]) // the pinned output folders
+  let recentOpen = $state(false)
   let listing = $state<DirListing | null>(null)
   let pathInput = $state('')
   let filter = $state('') // kept on Refresh, cleared on going to another folder
@@ -127,7 +142,8 @@
     new Date(mtime * 1000).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
 
   // focus: from the keyboard, put the cursor on this row once it's listed (true: the first row).
-  async function open(path: string, focus?: string | true) {
+  // remember false: not the last folder browsed (opening in `at` only shows the folder already chosen).
+  async function open(path: string, focus?: string | true, remember = true) {
     if (navigation === null) return
     const request = ++navigation
     const previousFocus = document.activeElement
@@ -137,7 +153,7 @@
       if (request !== navigation) return
       if (next.path !== listing?.path) {
         filter = ''
-        rememberFolder(next.path)
+        if (remember) rememberFolder(next.path)
       }
       const focusTarget = document.activeElement === previousFocus ? focus : undefined
       listing = next
@@ -207,19 +223,15 @@
   }
 
   onMount(async () => {
-    const [availableRoots, lastFolder] = await Promise.all([
-      api.roots(),
-      pendingFolder?.path ??
-        api
-          .settings()
-          .then((settings) => settings.last_dir)
-          .catch(() => ''),
-    ])
+    const [availableRoots, settings] = await Promise.all([api.roots(), api.settings().catch(() => null)])
     roots = availableRoots
+    recent = settings?.recent_dirs ?? []
+    pinned = (settings?.output_folders ?? []).filter((f) => f.pinned).map((f) => f.path)
+    const lastFolder = pendingFolder?.path ?? settings?.last_dir ?? ''
     if (navigation !== 0) return
-    for (const path of new Set([lastFolder, start, roots[0] || 'C:\\'])) {
+    for (const path of new Set([at, lastFolder, start, roots[0] || 'C:\\'])) {
       if (!path) continue
-      const opening = open(path)
+      const opening = open(path, undefined, path !== at)
       const request: number = navigation
       await opening
       if (listing || request !== navigation) break
@@ -308,6 +320,9 @@
         if (!picked.length) picked = [row]
         confirm()
       }
+    } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'r' && recent.length + pinned.length) {
+      e.preventDefault()
+      recentOpen = true
     } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'a' && !typing && files.length) {
       e.preventDefault()
       picked = pickAll(picked, files)
@@ -330,6 +345,7 @@
   }
 
   function confirm() {
+    if (listing) rememberRecent(listing.path)
     if (mode === 'folder') {
       if (listing) onpick([listing.path])
     } else {
@@ -416,6 +432,38 @@
           <ArrowUpIcon />
         </Button>
       </Tip>
+      <DropdownMenu.Root bind:open={recentOpen}>
+        <Tip text="Recent folders (Alt+R)">
+          <DropdownMenu.Trigger disabled={!recent.length && !pinned.length}>
+            {#snippet child({ props })}
+              <Button {...props} variant="ghost" size="icon" aria-label="Recent folders">
+                <FolderClockIcon />
+              </Button>
+            {/snippet}
+          </DropdownMenu.Trigger>
+        </Tip>
+        <DropdownMenu.Content align="start" class="max-h-[60vh] w-[min(32rem,90vw)] overflow-y-auto">
+          {#if pinned.length}
+            <DropdownMenu.Label>Pinned output folders</DropdownMenu.Label>
+            {#each pinned as path (path)}
+              <DropdownMenu.Item onSelect={() => open(path, true)}>
+                <PinIcon class="text-muted-foreground" />
+                <span class="min-w-0 flex-1 truncate font-mono text-xs" title={path}>{path}</span>
+              </DropdownMenu.Item>
+            {/each}
+          {/if}
+          {#if pinned.length && recent.length}<DropdownMenu.Separator />{/if}
+          {#if recent.length}
+            <DropdownMenu.Label>Recent</DropdownMenu.Label>
+            {#each recent as path (path)}
+              <DropdownMenu.Item onSelect={() => open(path, true)}>
+                <FolderIcon class="text-primary" />
+                <span class="min-w-0 flex-1 truncate font-mono text-xs" title={path}>{path}</span>
+              </DropdownMenu.Item>
+            {/each}
+          {/if}
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
       <Input
         class="flex-1 font-mono text-xs"
         aria-label="Path"

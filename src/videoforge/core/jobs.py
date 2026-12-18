@@ -132,8 +132,14 @@ def probe_inputs(inputs: JobInputs, app: AppConfig) -> ProbedInputs:
     v = source.video
     if v is not None and v.second_hevc and not v.hdr.dv_profile and locate(app.tools.dovi_tool):
         v.hdr = hdr.dual_layer(inputs.source, app.tools, v.hdr)  # a UHD Blu-ray M2TS: MediaInfo sees HDR10 only
-    elif v is not None and v.hdr.dv_profile == 7 and "EL" in v.hdr.dv_layers and locate(app.tools.dovi_tool):
-        v.hdr.dv_el = hdr.read_el_type(inputs.source, app.tools)  # MediaInfo can't tell FEL from MEL
+    elif (
+        v is not None
+        and v.hdr.dv_profile == 7
+        and "EL" in v.hdr.dv_layers
+        and not v.hdr.dv_el  # MediaInfo 26.12+ reads it from the RPU
+        and locate(app.tools.dovi_tool)
+    ):
+        v.hdr.dv_el = hdr.read_el_type(inputs.source, app.tools)  # an older MediaInfo: "BL+EL+RPU", no FEL / MEL
     encode = (
         probe(inputs.encode, mkvmerge, app.tools.ffprobe, video_track_id=inputs.encode_track_id)
         if inputs.encode

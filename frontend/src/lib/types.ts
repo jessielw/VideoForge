@@ -134,7 +134,7 @@ export interface VideoHdr {
   dv_profile: number // Dolby Vision profile: 5, 7, 8
   dv_compat: number | null // its base layer's compatibility id (7.6 -> 6)
   dv_level: number
-  dv_layers: string // 'BL+EL+RPU', 'BL+RPU'
+  dv_layers: string // 'BL+FEL+RPU', 'BL+MEL+RPU' (MediaInfo 26.12+), 'BL+EL+RPU' (older), 'BL+RPU'
   dv_el: string // a profile 7 enhancement layer: 'FEL' or 'MEL' ('' = none, or not read)
   dv_stream: number // the video stream holding the RPU and enhancement layer: 1 for a UHD Blu-ray M2TS, else 0
   hdr10plus: boolean
@@ -164,6 +164,7 @@ export interface JobSummary {
   status: Status
   pause_after_pass1: boolean // stop once the video's pass 1 is done (a 2-pass encode)
   two_pass?: boolean
+  past_pass1?: boolean // running and its pass 1 is done: too late to pause after it
   progress: Progress | null
   issue: string
   issue_counts: { block: number; warn: number } // its errors and warnings (the Issues tab lists them)

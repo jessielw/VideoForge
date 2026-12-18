@@ -67,6 +67,8 @@ export type Settings = {
   last_dir: string
   output_folders: OutputFolder[]
   output_default: string
+  recent_dirs: string[] // the folders a Browse picked from lately, newest first
+  recent_dir?: string // PUT only: one folder used now, moved to the front of recent_dirs
 }
 
 export class ApiError extends Error {

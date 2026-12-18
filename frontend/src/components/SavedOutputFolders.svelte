@@ -133,8 +133,8 @@
     <p class="text-xs text-muted-foreground">Loading…</p>
   {:else if folders.length}
     <p class="text-xs text-muted-foreground">
-      Output folders you pick when adding jobs on New jobs are listed here, newest first. Pinned ones stay, and only the
-      10 newest unpinned ones are kept. The default fills in the output folder on New jobs.
+      Output folders you add jobs with on New jobs, or set on jobs in the Queue, are listed here, newest first. Pinned
+      ones stay, and only the 10 newest unpinned ones are kept. The default fills in the output folder on New jobs.
     </p>
     {@render list(
       'Pinned',
@@ -146,7 +146,7 @@
     )}
   {:else}
     <p class="text-xs text-muted-foreground">
-      No saved output folders yet. Each output folder you add jobs with on New jobs appears here.
+      No saved output folders yet. Each output folder you add jobs with on New jobs, or set in the Queue, appears here.
     </p>
   {/if}
 </section>

@@ -1,13 +1,14 @@
 """A source's dynamic HDR metadata: Dolby Vision and HDR10+ (MediaInfo), a profile 7 enhancement layer's
-kind (FEL or MEL, which MediaInfo can't tell) from a second of its RPU, and carrying both into an x265 or an
-SVT-AV1-HDR encode (DYNAMIC_HDR).
+kind (FEL or MEL: MediaInfo 26.12+ reads it from the RPU, "BL+FEL+RPU"; else a second of the RPU through
+dovi_tool), and carrying both into an x265 or an SVT-AV1-HDR encode (DYNAMIC_HDR).
 
 SVT-AV1-HDR takes the same files (`--hdr10plus-json`, `--dolby-vision-rpu`) and writes them as AV1 metadata OBUs,
 Dolby Vision as AV1's profile 10 (8.1 -> 10.1, 5 -> 10.0, by the RPU). It needs no VBV; a 10-bit encode and, for
 8.1, a mastering display, as x265. A profile 5 encode's colour is forced to x265's (color.SVT_DV5_ARGS).
 
-The FEL / MEL read is dv_check's (StaxRip's "dv_check" folder): a second of the video stream from 10 s in,
-through dovi_tool extract-rpu, then `dovi_tool info -f 0` on its first frame for `el_type`.
+The dovi_tool FEL / MEL read (for an older MediaInfo's "BL+EL+RPU", and a UHD Blu-ray M2TS's second track) is
+dv_check's (StaxRip's "dv_check" folder): a second of the video stream from 10 s in, through dovi_tool
+extract-rpu, then `dovi_tool info -f 0` on its first frame for `el_type`.
 
 HDR10+ (as StaxRip does it): `ffmpeg ... -f hevc - | hdr10plus_tool extract -o hdr10plus.json -` into the
 work folder, then x265 `--dhdr10-info hdr10plus.json`. The JSON has one entry per frame of the source, so
@@ -123,11 +124,15 @@ def from_mediainfo(track: Any) -> VideoHdr:
     elif m := _DVHE.search(_at(_parts(track, "hdr_format_profile"), dv)):  # "dvhe.07"
         profile = int(m.group(1))
     level = _at(_parts(track, "hdr_format_level"), dv)
+    layers = _at(_parts(track, "hdr_format_settings"), dv)
+    # MediaInfo 26.12+ reads the RPU's el_type ("BL+FEL+RPU" / "BL+MEL+RPU"); older ones say "BL+EL+RPU"
+    el = next((e for e in ("FEL", "MEL") if e in layers.split("+")), "")
     return VideoHdr(
         dv_profile=profile,
         dv_compat=compat,
         dv_level=int(level) if level.isdigit() else 0,
-        dv_layers=_at(_parts(track, "hdr_format_settings"), dv),
+        dv_layers=layers,
+        dv_el=el if profile == 7 else "",
         hdr10plus=hdr10plus,
     )
 

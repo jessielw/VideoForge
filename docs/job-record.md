@@ -137,7 +137,7 @@ When VideoForge encoded the video:
     "source": {
       "dolby_vision": "7.6 FEL", // profile[.compatibility][ FEL|MEL], or null
       "dv_profile": 7,
-      "dv_layers": "BL+EL+RPU",
+      "dv_layers": "BL+FEL+RPU", // MediaInfo's; "BL+EL+RPU" from MediaInfo before 26.12
       "dv_el": "FEL", // null when not Dolby Vision / not read
       "hdr10plus": true,
     },

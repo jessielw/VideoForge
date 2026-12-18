@@ -83,12 +83,13 @@ from videoforge.core.pipeline.build import (
     auto_crop,
     field_scan_steps,
     index_steps,
+    indexed,
     job_output,
     script_reads,
     source_rpu,
 )
 from videoforge.core.pipeline.reuse import ReuseOffer, reuse_offers
-from videoforge.core.pipeline.run import OutputTarget, missing_inputs, run_job
+from videoforge.core.pipeline.run import PASS1, OutputTarget, missing_inputs, run_job
 from videoforge.core.pipeline.sample import PERCENTS, finish, prepare_steps, sample_steps
 from videoforge.core.pipeline.share import Sharing
 from videoforge.core.pipeline.steps import ProgressFn, Step, StepProgress, run_steps
@@ -97,6 +98,7 @@ from videoforge.core.record import JsonLines, RunRecorder, event
 from videoforge.core.rule_set import RuleSet
 from videoforge.core.template import CropMode, Template, apply_audio, apply_subs, template_choice
 from videoforge.core.tools import versions as tool_versions
+from videoforge.core.video import burn as burn_in
 from videoforge.core.video.script import ffms2_index
 from videoforge.core.video.settings import Crop, EncoderSettings, FilterCategory, VideoSettings
 from videoforge.core.workdir import WorkLocation, clean_job_dir, clean_work_dir, plain_work_path
@@ -250,6 +252,13 @@ class Entry:
         return self.queued or self.running
 
     @property
+    def past_pass1(self) -> bool:
+        """Running, and its video's pass 1 is done (or reused) in this run: too late to pause after it."""
+        return self.running and any(
+            r.id == PASS1 and r.status in (StepStatus.DONE, StepStatus.REUSED) for r in self.state.run
+        )
+
+    @property
     def runnable(self) -> bool:
         return (
             self.plan is not None
@@ -372,6 +381,7 @@ class JobQueue:
         self.index_during_video = True  # ... but not while the encode only encodes video (a slow, light read)
         self.sample_quality = False  # a test encode measures its quality (SSIMULACRA2, XPSNR) after it
         self.auto_index = True  # a new job goes in the index lane once probed
+        burn_in.in_use = self._placed_in_use  # pruning placed subtitles keeps this queue's (one queue per app)
         self.auto_crop = True  # ... and its crop is detected (after the index; a template's fixed crop stays)
         # Settings' word on the name template's switches, by rule set id (NamePolicy): what a job takes with a
         # template or its rule set's defaults; its own Output tab edits come after.
@@ -1045,8 +1055,31 @@ class JobQueue:
                 self.probe([e.id])
             elif self._claim_lane(e):
                 self.index([e.id])
+            elif self.auto_index and self._burn_missing(e):
+                self.index([e.id], first=True)  # only the subtitle's extract to run: the preview opens again
         self._changed(e)
         return e
+
+    def _placed_in_use(self) -> set[Path]:
+        """The placed subtitle files (burn.placed) of jobs with work under way or waiting for it: queued or running,
+        in the index lane, test encoding or scanning. burn._prune keeps them. Read without the lock, which a thread
+        placing a track for the preview must not wait on (it holds burn's own lock)."""
+        used = set()
+        for e in list(self._entries.values()):
+            if e.burn is not None and (e.busy or e.indexing or e.index_queued or e.sampling or e.scanning):
+                if (path := burn_in.placed(e.burn, e.spec.work_dir, e.spec.video.crop)) is not None:
+                    used.add(path)
+        return used
+
+    def _burn_missing(self, e: Entry) -> bool:
+        """An indexed source whose job now burns a subtitle that isn't extracted yet (ticking Burn in): its index
+        is the extract alone, the source's index reused."""
+        return (
+            e.burn is not None
+            and not e.index_queued
+            and indexed(e.spec, e.source_video, None)
+            and not indexed(e.spec, e.source_video, e.burn)
+        )
 
     def remove(self, ids: Iterable[str]) -> list[str]:
         removed = []
@@ -1475,13 +1508,15 @@ class JobQueue:
     def pause_after_pass1(self, ids: Iterable[str] | None, on: bool) -> list[str]:
         """Ask the given jobs (default: the running one) to stop once the video's pass 1 is done (status paused,
         the app can be closed; Run goes on with pass 2), or take the request back. Only a 2-pass encode has a
-        pass 1: the others are left out. Returns the jobs it set."""
+        pass 1, and a running one already past it is left out too. Returns the jobs it set."""
         changed = []
         with self._lock:
             wanted = set(ids) if ids is not None else set(list(self._runs)[:1])
             targets = [e for e in self.entries() if e.id in wanted]
             for e in targets:
                 if not (e.spec.encodes_video and e.spec.encoder.passes == 2) or e.state.pause_after_pass1 == on:
+                    continue
+                if on and e.past_pass1:  # on pass 2 already: it would pause after pass 1 of the next run instead
                     continue
                 e.state.pause_after_pass1 = on
                 self._save(e)
