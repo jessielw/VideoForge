@@ -277,6 +277,7 @@ export const api = {
     disabled_plugins?: string[]
     custom_audio?: CustomAudioEncoder[]
     subs_first?: string[]
+    subs_kinds?: boolean
   }) => request<ConfigState>('PUT', '/api/config', changes),
   previewCustomAudio: (encoder: CustomAudioEncoder) =>
     post<{ problems: string[]; commands: string[] }>('/api/config/custom-audio/preview', encoder),
@@ -337,6 +338,10 @@ export const api = {
   jobs: () => get<JobSummary[]>('/api/jobs'),
   job: (id: string) => get<JobDetail>(`/api/jobs/${id}`),
   update: (id: string, changes: SpecChanges) => patch<JobDetail>(`/api/jobs/${id}`, changes),
+  // subtitle track keys sorted with Settings' languages first; nothing is saved
+  subOrder: (id: string, by: 'language' | 'title') => post<{ subs: string[] }>(`/api/jobs/${id}/sub-order`, { by }),
+  sortSubs: (ids: string[], by: 'language' | 'title') =>
+    post<{ updated: string[]; skipped: string[] }>('/api/jobs/sort-subs', { ids, by }),
   apply: (ids: string[], changes: SpecChanges) =>
     post<{ updated: string[]; skipped: string[] }>('/api/jobs/apply', { ids, ...changes }),
   applyCrop: (ids: string[], crop: Crop) =>

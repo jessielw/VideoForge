@@ -99,6 +99,7 @@ from videoforge.core.pipeline.steps import ProgressFn, Step, StepProgress, run_s
 from videoforge.core.plan_io import to_json
 from videoforge.core.record import JsonLines, RunRecorder, event
 from videoforge.core.rule_set import RuleSet
+from videoforge.core.subtitle_order import SortPrefs
 from videoforge.core.template import CropMode, Template, apply_audio, apply_subs, template_choice
 from videoforge.core.tools import versions as tool_versions
 from videoforge.core.video import burn as burn_in
@@ -392,6 +393,7 @@ class JobQueue:
         # Settings' word on the name template's switches, by rule set id (NamePolicy): what a job takes with a
         # template or its rule set's defaults; its own Output tab edits come after.
         self.name_policies: dict[str, NamePolicy] = {}
+        self.sub_sort = SortPrefs()  # Settings' subtitle sort: languages first, by kind
 
     def _name_by_policy(self, spec: JobSpec) -> None:
         """The job's naming switches as Settings has them for its rule set, over its template's."""
@@ -797,7 +799,7 @@ class JobQueue:
                 s.audio_from_template = template_choice(s.overrides, [track_key(t) for t in audio])
             if s.subs_template is not None:
                 subs = e.probed.source.subs + e.probed.external_subs
-                s.overrides = apply_subs(s.overrides, s.subs_template, subs)
+                s.overrides = apply_subs(s.overrides, s.subs_template, subs, self.sub_sort)
                 s.subs_from_template = template_choice(s.overrides, [track_key(t) for t in subs])
         s.audio_template = s.subs_template = None
         return True

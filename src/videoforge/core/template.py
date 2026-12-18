@@ -34,6 +34,7 @@ from videoforge.core.models import (
     OtherTracks,
     Overrides,
     SubRule,
+    SubSort,
     SubTrack,
     TemplateAudio,
     TemplateChoice,
@@ -43,6 +44,7 @@ from videoforge.core.models import (
     track_key,
 )
 from videoforge.core.rule_set import RuleSet
+from videoforge.core.subtitle_order import SortItem, SortPrefs, sort_subs
 from videoforge.core.video.settings import EncoderSettings, FilterCategory, VideoSettings
 from videoforge.core.workdir import work_subfolder
 
@@ -216,14 +218,17 @@ def sub_title(language: str, *, forced: bool = False, hearing_impaired: bool = F
     return " ".join([name, *(f"({t})" for t in tags)])
 
 
-def apply_subs(overrides: Overrides, subs: TemplateSubs, tracks: list[SubTrack]) -> Overrides:
+def apply_subs(
+    overrides: Overrides, subs: TemplateSubs, tracks: list[SubTrack], prefs: SortPrefs | None = None
+) -> Overrides:
     """The job's overrides with its subtitles (source tracks, then added files) set from the template's
     rules: the earlier choices for them (settings, order) are replaced. Each track takes its first
     matching rule's settings (no language: that's per source); one no rule matches is kept or left
     out (subs.others). Kept tracks are ordered by rule, then source order. One default at most: when
     a rule sets it, the first kept track to get it keeps it and every other subtitle has it off. One burned in:
     the first track a burn-in rule matches; later ones go on to the next rules. With subs.name_untitled, a kept
-    track left without a title is titled from its language and flags (sub_title)."""
+    track left without a title is titled from its language and flags (sub_title). With subs.sort, the kept
+    tracks are sorted instead (core.subtitle_order, with Settings' prefs)."""
     keys = [track_key(t) for t in tracks]
     ours = set(keys)
     out = {k: v for k, v in overrides.tracks.items() if k not in ours}
@@ -261,6 +266,16 @@ def apply_subs(overrides: Overrides, subs: TemplateSubs, tracks: list[SubTrack])
             traits, flags = sub_traits(track), ov.flags if ov else {}
             on = {k: bool(flags.get(k, traits[k])) for k in ("forced", "hearing_impaired", "commentary")}
             out.setdefault(key, TrackOverride()).title = sub_title(track.language, **on)
+    if subs.sort is not SubSort.RULES:
+        by_key = dict(zip(keys, tracks, strict=True))
+        items = []
+        for key in kept:
+            track, ov = by_key[key], out.get(key)
+            traits, flags = sub_traits(track), ov.flags if ov else {}
+            on = {k: bool(flags.get(k, traits[k])) for k in ("forced", "hearing_impaired", "commentary")}
+            title = track.title if ov is None or ov.title is None else ov.title
+            items.append(SortItem(key, track.language, title, **on))
+        kept = sort_subs(items, subs.sort, prefs or SortPrefs())
     order = [k for k in overrides.order or [] if k not in ours] + kept
     return replace(overrides, tracks=out, order=order or None)
 

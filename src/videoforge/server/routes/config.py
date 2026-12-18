@@ -29,6 +29,7 @@ from videoforge.core.models import AudioCodec, AudioTrack, Layout, PlannedAudio
 from videoforge.core.naming import NamePolicy
 from videoforge.core.notify import DEFAULT_EVENTS, EVENT_LABELS, Destination
 from videoforge.core.plan_io import from_json, to_json
+from videoforge.core.subtitle_order import MAX_SUBS_FIRST, load_first
 from videoforge.core.tools import (
     TOOL_NAMES,
     TOOLS,
@@ -46,11 +47,9 @@ from videoforge.rule_sets import default_rule_set_id
 from videoforge.server.concurrency import Concurrency
 from videoforge.server.settings import (
     MAX_PARALLEL_AUDIO,
-    MAX_SUBS_FIRST,
     WORK_ROOT,
     X265_AVX512,
     SavedSettings,
-    load_subs_first,
 )
 
 router = APIRouter(prefix="/api/config")
@@ -100,6 +99,7 @@ def _state(request: Request) -> dict[str, Any]:
         "auto_crop": saved.auto_crop,
         "naming": {pid: to_json(p) for pid, p in saved.naming.items()},
         "subs_first": saved.subs_first,
+        "subs_kinds": saved.subs_kinds,
         "parallel_audio": s.config.parallel_audio,
         "parallel_audio_default": s.base_config.parallel_audio,
         "delete_work_dir": s.config.delete_work_dir,
@@ -153,7 +153,8 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
     notifications (the whole list: [{name, url, enabled, events}]), actions (the whole list:
     [{name, kind, target, enabled, events, overwrite}]), disabled_plugins (plugin ids),
     custom_audio (the whole list of custom audio encoders: core.custom_audio.CustomAudioEncoder as JSON),
-    subs_first (language tags the track editor's subtitle sort puts first, in order; the whole list)."""
+    subs_first (language tags the subtitle sort puts first, in order; the whole list),
+    subs_kinds (bool: the subtitle sort puts a language's tracks forced, full, SDH, commentary)."""
     s = request.app.state
     saved: SavedSettings = s.saved
     concurrency = None
@@ -233,7 +234,8 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
         value = body["subs_first"]
         if not isinstance(value, list) or any(not isinstance(t, str) for t in value) or len(value) > MAX_SUBS_FIRST:
             raise HTTPException(422, f"subs_first: a list of up to {MAX_SUBS_FIRST} language tags")
-        subs_first = load_subs_first(value)
+        subs_first = load_first(value)
+    kinds = bool(body["subs_kinds"]) if "subs_kinds" in body else saved.subs_kinds
     disabled = saved.disabled_plugins
     if "disabled_plugins" in body:
         disabled = sorted({str(i) for i in body["disabled_plugins"] or []})
@@ -256,6 +258,7 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
         naming=naming,
         custom_audio=custom,
         subs_first=subs_first,
+        subs_kinds=kinds,
         **priorities,
     )
     new.save(s.store)
@@ -320,6 +323,7 @@ def apply_settings(request: Request, new: SavedSettings) -> None:
     s.queue.auto_index = new.auto_index
     s.queue.auto_crop = new.auto_crop
     s.queue.name_policies = dict(new.naming)
+    s.queue.sub_sort = new.sub_sort
     s.notifier.destinations = new.notifications
     s.actions.actions = new.actions
     s.actions.allow_commands = s.base_config.allow_commands

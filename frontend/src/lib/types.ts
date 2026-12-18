@@ -890,7 +890,9 @@ export interface TemplateSubs {
   rules: SubRule[]
   others: 'keep' | 'exclude' // tracks no rule matches
   name_untitled?: boolean // a kept track left untitled is named from its language and flags ("English (SDH)")
+  sort?: SubSort // rules: the rules' order; language / title: Settings' languages first, then A-Z
 }
+export type SubSort = 'rules' | 'language' | 'title'
 export interface Presets {
   video: Preset<VideoPresetData>[]
   encoder: Preset<EncoderSettings>[]
@@ -1065,7 +1067,8 @@ export interface ConfigState {
   sample_quality: boolean // a test encode measures its quality (SSIMULACRA2, XPSNR) after it
   auto_index: boolean // a new job goes in the index lane once probed
   auto_crop: boolean // ... and its crop is detected (after the index)
-  subs_first: string[] // language tags the track editor's subtitle sort puts first, in order
+  subs_first: string[] // language tags the subtitle sort puts first, in order
+  subs_kinds: boolean // ... and a language's tracks go forced, full, SDH, commentary
   naming: Record<string, NamePolicy> // rule set id -> the name template's switches; left out = as templates say
   parallel_audio: number // audio encodes at once beside a job's video; 0 = one by one
   parallel_audio_default: number // videoforge.toml's

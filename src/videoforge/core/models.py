@@ -486,14 +486,24 @@ class SubRule:
     track: TrackOverride = field(default_factory=TrackOverride)  # exclude = leave out; title and flags
 
 
+class SubSort(StrEnum):
+    """How subtitle tracks are ordered (core.subtitle_order)."""
+
+    RULES = "rules"  # a template's: its rules' order, then source order (no sort)
+    LANGUAGE = "language"  # Settings' languages first, then A-Z by language name
+    TITLE = "title"  # ... or by title
+
+
 @dataclass(slots=True)
 class TemplateSubs:
     """A template's subtitles: each track (source tracks and added files) takes the first rule it
-    matches; the output lists them in rule order, then the kept ones no rule matched."""
+    matches; the output lists them in rule order, then the kept ones no rule matched, unless sort
+    orders them by language or title."""
 
     rules: list[SubRule] = field(default_factory=list)
     others: OtherTracks = OtherTracks.EXCLUDE
     name_untitled: bool = False  # a kept track with no title (its rule's or its own) gets sub_title's
+    sort: SubSort = SubSort.RULES
 
 
 @dataclass(slots=True)

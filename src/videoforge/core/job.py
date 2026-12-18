@@ -32,6 +32,7 @@ from videoforge.core.models import (
     Plan,
     Severity,
     SourceInfo,
+    SubSort,
     TemplateAudio,
     TemplateChoice,
     TemplateSubs,
@@ -48,6 +49,7 @@ from videoforge.core.workdir import WorkLocation, job_dir, plain_work_path, work
 
 if TYPE_CHECKING:
     from videoforge.core.rule_set import RuleSet
+    from videoforge.core.subtitle_order import SortPrefs
 
 
 class JobStatus(StrEnum):
@@ -444,3 +446,36 @@ def track_defaults(spec: JobSpec, probed: ProbedInputs, rule_set: RuleSet) -> di
         kept = replace(base, tracks={k: TrackOverride(exclude=False) for k in left_out})
         record(plan_job(rule_set, probed, o.original_language, kept), False)
     return out
+
+
+def sub_order(
+    spec: JobSpec, probed: ProbedInputs, plan: Plan, rule_set: RuleSet, by: SubSort, prefs: SortPrefs
+) -> list[str]:
+    """The job's subtitle track keys sorted (core.subtitle_order) by the language, title and flags each will be
+    written with: a hand edit, else what the rule set makes of it."""
+    from videoforge.core.subtitle_order import SortItem, sort_subs
+    from videoforge.core.template import sub_traits
+
+    o = spec.overrides
+    auto = track_defaults(spec, probed, rule_set)
+    items = []
+    for t in [*probed.source.subs, *probed.external_subs]:
+        key = track_key(t)
+        ov, a = o.tracks.get(key), auto.get(key, {})
+        detected, traits = rule_set.detected(t, plan.original_language), sub_traits(t)
+        flags = {
+            k: bool((ov.flags if ov else {}).get(k, detected.get(k, traits[k])))
+            for k in ("forced", "hearing_impaired", "commentary")
+        }
+        language = (ov.language if ov else None) or a.get("language") or t.language
+        title = ov.title if ov and ov.title is not None else a.get("title", t.title)
+        items.append(SortItem(key, language, title or "", **flags))
+    return sort_subs(items, by, prefs)
+
+
+def with_sub_order(spec: JobSpec, plan: Plan, subs: list[str]) -> Overrides:
+    """The job's overrides with the subtitles in this order, saved as the output order like a track editor
+    drag; the audio keeps its order (the saved one, else the plan's)."""
+    o, ours = spec.overrides, set(subs)
+    audio = [k for k in o.order if k not in ours] if o.order else [track_key(p.source) for p in plan.audio]
+    return replace(o, order=audio + subs)

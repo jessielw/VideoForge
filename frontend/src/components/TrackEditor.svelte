@@ -7,7 +7,8 @@
   // Files can be added to the job here and removed again, and an audio track can be used more
   // than once ("Add a track from…": a copy with its own encode, title and flags).
   import { api, type InputChanges } from '../lib/api'
-  import { sortSubtitles, type SortBy } from '../lib/subtitleOrder'
+  import { saves } from '../lib/saves'
+  import { toast } from 'svelte-sonner'
   import {
     audioFormat,
     emptyOverride,
@@ -268,27 +269,26 @@
     commit(o)
   }
 
-  // Sorting the subtitles in one click: Settings' languages first, then A-Z by language or title. The
-  // result is saved as the output order, like a drag, so a track can still be moved after it.
-  let subsFirst = $state<string[] | null>(null)
-  let subsFirstLoad: Promise<string[]> | null = null
-  function loadSubsFirst(): Promise<string[]> {
-    subsFirstLoad ??= api
+  // Sorting the subtitles in one click: Settings' languages first, then A-Z by language or title, as the
+  // server sorts them (core/subtitle_order.py, which templates and the queue's batch Sort use too). Saved
+  // as the output order, like a drag, so a track can still be moved after it.
+  let subsFirst = $state<{ first: string[]; kinds: boolean } | null>(null)
+  function loadSubsFirst() {
+    api
       .config()
-      .then((c) => (subsFirst = c.subs_first))
-      .catch(() => {
-        subsFirstLoad = null // try again on the next open
-        return subsFirst ?? []
-      })
-    return subsFirstLoad
+      .then((c) => (subsFirst = { first: c.subs_first, kinds: c.subs_kinds }))
+      .catch(() => {})
   }
-  async function sortSubs(by: SortBy) {
-    const first = await loadSubsFirst()
-    const sorted = sortSubtitles(subRows as SubTrack[], by, first, (t) => ({
-      language: ovOf(t)?.language ?? autoLanguage(t),
-      title: titleOf(t),
-    }))
-    commit(draft(), audioRows, sorted)
+  async function sortSubs(by: 'language' | 'title') {
+    try {
+      await saves.flush() // the server sorts by the saved languages and titles
+      const { subs } = await api.subOrder(job.id, by)
+      const byKey = new Map(subRows.map((t) => [t.key, t]))
+      const sorted = subs.map((k) => byKey.get(k)).filter((t): t is SubTrack => !!t)
+      commit(draft(), audioRows, [...sorted, ...subRows.filter((t) => !subs.includes(t.key))])
+    } catch (e) {
+      toast.error("Couldn't sort the subtitles", { description: e instanceof Error ? e.message : String(e) })
+    }
   }
 
   // Burning a subtitle in: one track per job (marking one unmarks the others); it leaves the mux. Only an
@@ -1061,9 +1061,11 @@
               <DropdownMenu.Label class="font-normal text-muted-foreground"
                 >{subsFirst === null
                   ? 'First: …'
-                  : subsFirst.length
-                    ? `First: ${subsFirst.map(languageName).join(', ')}`
-                    : 'No languages first (Settings → Jobs)'}</DropdownMenu.Label
+                  : subsFirst.first.length
+                    ? `First: ${subsFirst.first.map(languageName).join(', ')}`
+                    : 'No languages first (Settings → Jobs)'}{subsFirst?.kinds
+                  ? '. Each language: forced, full, SDH, commentary'
+                  : ''}</DropdownMenu.Label
               >
               <DropdownMenu.Item onSelect={() => sortSubs('language')}>By language</DropdownMenu.Item>
               <DropdownMenu.Item onSelect={() => sortSubs('title')}>By title</DropdownMenu.Item>

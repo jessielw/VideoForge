@@ -304,6 +304,7 @@ def test_old_backups_upgrade_and_management_is_not_transferable(tmp_path):
         del (
             bundle["settings"]["custom_audio"],
             bundle["settings"]["subs_first"],
+            bundle["settings"]["subs_kinds"],
             bundle["settings"]["plugin_settings"],
             bundle["settings"]["sample_quality"],
             bundle["settings"]["auto_index"],

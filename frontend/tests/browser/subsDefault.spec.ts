@@ -143,6 +143,8 @@ test('Settings: default subtitle rules save as they change, naming included, and
   await section.getByRole('checkbox', { name: 'Name untitled tracks' }).click()
   await expect.poll(() => saves.at(-1)?.name_untitled).toBe(true)
   await expect(section.getByRole('combobox', { name: 'Rule 1: languages' }).locator('..')).toContainText('English')
+  await section.getByRole('combobox', { name: 'Subtitle order' }).selectOption('language')
+  await expect.poll(() => saves.at(-1)?.sort).toBe('language')
 
   await section.getByRole('checkbox', { name: "Choose every new job's subtitles by rules" }).click()
   await expect.poll(() => saves.at(-1)).toBeNull()

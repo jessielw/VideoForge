@@ -116,7 +116,7 @@ def test_a_version_2_backup_has_no_default_subtitle_rules(tmp_path):
         old = export(client)
         old["version"] = 2
         del old["settings"]["custom_audio"]  # version 10 added it
-        del old["settings"]["subs_first"]  # version 11 added it
+        del old["settings"]["subs_first"], old["settings"]["subs_kinds"]  # version 11 added them
         del old["profile"]  # version 6
         with pytest.raises(ValueError, match="missing or unknown fields"):
             read_configuration(old)  # version 2 had no subs_default
@@ -139,7 +139,7 @@ def test_a_version_3_backup_has_no_quality_score_setting(tmp_path):
         assert old["version"] == VERSION and old["settings"]["sample_quality"] is True
         old["version"] = 3
         del old["settings"]["custom_audio"]  # version 10 added it
-        del old["settings"]["subs_first"]  # version 11 added it
+        del old["settings"]["subs_first"], old["settings"]["subs_kinds"]  # version 11 added them
         del old["profile"]  # version 6
         with pytest.raises(ValueError, match="missing or unknown fields"):
             read_configuration(old)  # version 3 had no sample_quality
@@ -161,7 +161,7 @@ def test_a_version_4_backup_names_the_rule_set_profile(tmp_path):
         old = export(client)
         old["version"] = 4
         del old["settings"]["custom_audio"]  # version 10 added it
-        del old["settings"]["subs_first"]  # version 11 added it
+        del old["settings"]["subs_first"], old["settings"]["subs_kinds"]  # version 11 added them
         del (
             old["settings"]["auto_index"],
             old["settings"]["auto_crop"],
@@ -184,7 +184,7 @@ def test_a_version_5_backup_has_no_profile_name(tmp_path):
         assert old["profile"] == FIRST_PROFILE
         old["version"] = 5
         del old["settings"]["custom_audio"]  # version 10 added it
-        del old["settings"]["subs_first"]  # version 11 added it
+        del old["settings"]["subs_first"], old["settings"]["subs_kinds"]  # version 11 added them
         del (
             old["settings"]["auto_index"],
             old["settings"]["auto_crop"],
@@ -205,7 +205,7 @@ def test_a_version_8_backup_has_no_naming_policies(tmp_path):
         assert old["settings"]["naming"] == {"manual": {"file_name": "on", "title": "off"}}
         old["version"] = 8
         del old["settings"]["custom_audio"]  # version 10 added it
-        del old["settings"]["subs_first"]  # version 11 added it
+        del old["settings"]["subs_first"], old["settings"]["subs_kinds"]  # version 11 added them
         with pytest.raises(ValueError, match="missing or unknown fields"):
             read_configuration(old)  # version 8 had no naming
         del old["settings"]["naming"]
@@ -237,7 +237,9 @@ def test_custom_audio_encoders_travel_with_a_backup(tmp_path):
             with pytest.raises(ValueError, match="file extension"):
                 read_configuration(broken)
             old = backup | {"version": 9}
-            old["settings"] = {k: v for k, v in backup["settings"].items() if k not in ("custom_audio", "subs_first")}
+            old["settings"] = {
+                k: v for k, v in backup["settings"].items() if k not in ("custom_audio", "subs_first", "subs_kinds")
+            }
             assert read_configuration(old)["settings"]["custom_audio"] == []
     finally:
         register([])
@@ -249,13 +251,16 @@ def test_subtitles_first_is_a_setting_that_travels_with_a_backup(tmp_path):
         got = client.put("/api/config", json={"subs_first": [" ja ", "en", "EN", ""]}).json()
         assert got["subs_first"] == ["ja", "en"]  # trimmed, a repeat and a blank dropped
         assert client.put("/api/config", json={"subs_first": "en"}).status_code == 422
+        assert client.get("/api/config").json()["subs_kinds"] is False
+        assert client.put("/api/config", json={"subs_kinds": True}).json()["subs_kinds"] is True
+        assert client.app.state.queue.sub_sort.kinds and client.app.state.queue.sub_sort.first == ["ja", "en"]
         backup = export(client)
         assert backup["settings"]["subs_first"] == ["ja", "en"]
         client.put("/api/config", json={"subs_first": []})
         assert client.get("/api/config").json()["subs_first"] == []  # none: a plain A-Z sort
         assert client.post("/api/configuration/import", json=backup).json()["config"]["subs_first"] == ["ja", "en"]
         old = backup | {"version": 10}
-        old["settings"] = {k: v for k, v in backup["settings"].items() if k != "subs_first"}
+        old["settings"] = {k: v for k, v in backup["settings"].items() if k not in ("subs_first", "subs_kinds")}
         assert read_configuration(old)["settings"]["subs_first"] == ["en"]
         with pytest.raises(ValueError, match="subs_first"):
             read_configuration(backup | {"settings": backup["settings"] | {"subs_first": ["en", "en"]}})

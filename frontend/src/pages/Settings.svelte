@@ -381,7 +381,7 @@
         id: 'jobs',
         label: 'Jobs',
         about:
-          'The rule set, output names and subtitle rules new jobs start with, and whether test encodes measure their quality.',
+          'The rule set, output names and subtitle rules new jobs start with, how subtitles sort, and whether test encodes measure their quality.',
       },
       {
         id: 'queue',
@@ -649,10 +649,25 @@
                 />
               </label>
               <p class="text-xs text-muted-foreground">
-                The track editor's Sort menu puts these languages at the top, in this order, then the rest A-Z by
-                language or by title. English takes every English track (en-US, en-GB); a region such as Spanish (Latin
-                America) takes only itself.
+                Sort (a job's Subtitles tab, the queue's batch, or a template set to sort) puts these languages at the
+                top, in this order, then the rest A-Z by language or by title. English takes every English track (en-US,
+                en-GB); a region such as Spanish (Latin America) takes only itself.
               </p>
+              <label class="flex items-start gap-3 text-sm">
+                <Checkbox
+                  class="mt-0.5"
+                  checked={config.subs_kinds}
+                  aria-labelledby="subs-kinds"
+                  aria-describedby="subs-kinds-help"
+                  onCheckedChange={(v) => change({ subs_kinds: v })}
+                />
+                <span>
+                  <span id="subs-kinds">Each language: forced, full, SDH, commentary</span>
+                  <span id="subs-kinds-help" class="block text-xs text-muted-foreground">
+                    A language's tracks go in that order, by their flags or titles. Off, they keep the order they had.
+                  </span>
+                </span>
+              </label>
             </section>
 
             <section class="col-span-full min-w-0 space-y-3" aria-label="Default subtitles">

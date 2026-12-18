@@ -16,12 +16,11 @@ from videoforge.core.execute.control import Priority
 from videoforge.core.naming import NamePolicy
 from videoforge.core.notify import Destination, load_destinations
 from videoforge.core.plan_io import from_json, to_json
+from videoforge.core.subtitle_order import SUBS_FIRST, SortPrefs, load_first
 
 MAX_PARALLEL_AUDIO = 8  # the Settings page's limit on audio encodes at once
 X265_AVX512 = "x265_avx512"  # Store's installation-wide setting
 WORK_ROOT = "work_root"  # Store's installation-wide work folder
-SUBS_FIRST = ("en",)  # the subtitle sort's languages first until the user sets theirs
-MAX_SUBS_FIRST = 32
 
 
 def default_roots() -> list[Path]:
@@ -101,6 +100,7 @@ class SavedSettings:
     custom_audio: list[CustomAudioEncoder] = field(default_factory=list)  # the user's own audio encoders
     # the track editor's subtitle sort puts these languages first, in this order ("en" takes en-US too)
     subs_first: list[str] = field(default_factory=lambda: list(SUBS_FIRST))
+    subs_kinds: bool = False  # ... and goes forced, full, SDH, commentary within a language
 
     @classmethod
     def load(cls, store) -> SavedSettings:
@@ -124,8 +124,13 @@ class SavedSettings:
             index_during_video=bool(store.get_setting("index_during_video", True)),
             naming=load_naming(store.get_setting("naming")),
             custom_audio=custom_audio.load(store.get_setting("custom_audio")),
-            subs_first=load_subs_first(store.get_setting("subs_first", list(SUBS_FIRST))),
+            subs_first=load_first(store.get_setting("subs_first", list(SUBS_FIRST))),
+            subs_kinds=bool(store.get_setting("subs_kinds", False)),
         )
+
+    @property
+    def sub_sort(self) -> SortPrefs:
+        return SortPrefs(list(self.subs_first), self.subs_kinds)
 
     def save(self, store) -> None:
         store.set_settings(to_json(self))
@@ -153,15 +158,6 @@ def load_naming(value: object) -> dict[str, NamePolicy]:
         except (ValueError, TypeError, KeyError):
             continue
     return out
-
-
-def load_subs_first(value: object) -> list[str]:
-    """The saved languages (tags), trimmed and without repeats; anything else (hand-edited) is dropped."""
-    out: list[str] = []
-    for tag in value if isinstance(value, list) else []:
-        if isinstance(tag, str) and tag.strip() and tag.strip().lower() not in {t.lower() for t in out}:
-            out.append(tag.strip())
-    return out[:MAX_SUBS_FIRST]
 
 
 def _priority(value: object) -> Priority | None:

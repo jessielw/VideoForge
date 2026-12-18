@@ -13,7 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Path macros `%source_dir%`, `%source_name%`, `%output_name%` and `%app_dir%`, and `%tools_dir%`: the folder for your own tools (`tools` beside VideoForge, `/tools` in Docker). A command may run a program inside it without `[actions] commands = true`; any other program still needs that.
 - A job's **Commands** tab lists every command it runs, in order and in full.
 - **Edit a job's commands** before it runs, on its **Commands** tab: the audio and video encodes, and a remux's mux. An edit holds until a setting changes that step's command; VideoForge then uses its own again, and the job (a dot on the tab) and its log say so. A step that can't be edited says why. A rule set can refuse edits (`RuleSet.command_edits = False`).
-- **Sort subtitles** in one click on a job's Subtitles tab, by language or by title. The languages in **Settings → Jobs → Subtitle sort** (English by default) go first, then the rest A–Z. The list is kept in configuration backups.
+- **Sort subtitles** in one click on a job's Subtitles tab, by language or by title. The languages in **Settings → Jobs → Subtitle sort** (English by default) go first, then the rest A–Z. A setting there also puts each language's tracks forced, full, SDH, commentary. Both are kept in configuration backups.
+- **Sort many jobs' subtitles at once** from the queue's batch panel (**Subtitles → Sort by language / by title**).
+- Template subtitle rules and **Settings → Default subtitles** have an **Order**: by rule (as before), by language or by title, so new jobs start sorted.
 - **Bit depth** for FLAC audio: the source's (the default), 16-bit or 24-bit.
 
 ### Fixed

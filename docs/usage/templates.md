@@ -90,6 +90,8 @@ Subtitle rules match language, format, forced, SDH, and commentary traits. They 
 
 **Name untitled tracks** titles every kept track that ends up without a title (none from its rule, none in the source) from its language and flags: `English`, `English (Forced)`, `English (SDH)`. A track with a title keeps it.
 
+**Order** sets how the kept tracks are ordered. **By rule** (the default) lists them in rule order, then source order. **By language** and **By title** sort them like the track editor's [Sort](tracks.md#sort-subtitles): the languages in **Settings → Jobs → Subtitle sort** first, then the rest A–Z, whichever rule kept them. The sort uses each track's language, and its title after the rule's title and **Name untitled tracks**. It applies when the job's tracks are read, using the Settings in place at that moment.
+
 ### Default subtitles for every job
 
 **Settings → Default subtitles** holds subtitle rules that every new job gets unless its template sets its own. Use it for a standing policy, such as "keep English and forced English, name them, leave out the rest", without putting it in each template. Jobs already in the queue keep their subtitles. A rule set that picks tracks by its own rules ignores it. Its jobs still take the rules of a template you pick for them, if the rule set has the full track editor.

@@ -25,9 +25,15 @@ A rule set with its own rules can also offer the full editor. Its rules then pic
 **Sort** on the Subtitles tab orders every subtitle track in one click. The languages in **Settings → Jobs → Subtitle sort → Languages first** (English unless you change it) go to the top, in the order listed. The rest follow A–Z:
 
 - **By language** sorts by language name. A region sorts with its language, so `en-US` counts as English.
-- **By title** sorts by each track's title, for when your titles name languages your own way (`Chinese (Cantonese)` rather than `Cantonese`). A track with no title sorts by its language name.
+- **By title** sorts by each track's title, for when your titles name languages your own way (`Chinese (Cantonese)` rather than `Cantonese`). A track with no title sorts by its language name. A listed language's tracks stay together at the top.
 
-Tracks without a language go last. Tracks that sort the same keep their current order, so `English`, `English (SDH)` and `English (Forced)` stay where they were. A base language in the list takes its regions too (`English` puts `en-US` and `en-GB` first), while a region such as `Spanish (Latin America)` takes only itself. The result is saved like a drag, so you can still move tracks after sorting, and **Reset** puts the rule set's order back. Clear the list to sort A–Z with nothing pinned first.
+Tracks without a language go last. A base language in the list takes its regions too (`English` puts `en-US` and `en-GB` first), while a region such as `Spanish (Latin America)` takes only itself. Clear the list to sort A–Z with nothing pinned first.
+
+Within one language, tracks keep their current order, so `English`, `English (SDH)` and `English (Forced)` stay where they were. Turn on **Each language: forced, full, SDH, commentary** in the same Settings section to put them in that order instead, going by each track's flags or its title (`English (Forced)`, `English SDH`).
+
+The sort uses the language, title and flags each track will be written with, your edits included. It's saved like a drag, so you can still move tracks after sorting, and **Reset** puts the rule set's order back.
+
+To sort many jobs at once, select them in the queue and use **Subtitles → Sort by language** or **Sort by title** in the batch panel. Jobs that are running, whose tracks aren't read yet, or whose rule set picks the subtitles itself are skipped. To have new jobs start sorted, set **Order** in a template's subtitle rules or in **Settings → Default subtitles** ([Subtitle rules](templates.md#subtitle-rules)).
 
 ### Preview subtitles
 

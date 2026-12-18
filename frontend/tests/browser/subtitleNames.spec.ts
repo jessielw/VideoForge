@@ -194,7 +194,12 @@ async function fixture(page: Page, extra: SubTrack[] = []) {
       '/api/health': { ok: true, version: 'test' },
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/filter-presets': [],
-      '/api/config': { subs_first: ['en'] }, // the Sort menu's languages first
+      '/api/config': { subs_first: ['en'], subs_kinds: true }, // the Sort menu's label
+      // the server's sort (core/subtitle_order.py; tested there): one order per way
+      '/api/jobs/names/sub-order':
+        request.method() === 'POST' && request.postDataJSON().by === 'title'
+          ? { subs: ['id:2', 'id:3', 'id:6', 'id:5', 'id:4'] }
+          : { subs: ['id:3', 'id:2', 'id:5', 'id:6'] }, // id:4 missing: kept after the rest
       '/api/config/encoders': [],
       '/api/config/video-options/x265': { dashes: '--', options: [] },
     }
@@ -242,18 +247,16 @@ test('a subtitle file named _trackN_ says which input track it took its title fr
   expect(errors).toEqual([])
 })
 
-test("Sort puts Settings' languages first, then the rest A-Z by language or by title", async ({ page }) => {
+test('Sort saves the server order like a drag', async ({ page }) => {
   const { saves, errors } = await fixture(page, [sub(6, 'de', 'Deutsch')])
   const menu = page.getByRole('button', { name: /^Sort/ })
   await menu.click()
-  await expect(page.getByRole('menu')).toContainText('First: English')
+  await expect(page.getByRole('menu')).toContainText('First: English. Each language: forced, full, SDH, commentary')
   await page.getByRole('menuitem', { name: 'By language' }).click()
-  // English (both, as they were), then French, German, Spanish; the left-out French track too
-  await expect.poll(() => saves.at(-1)?.order).toEqual(['id:2', 'id:3', 'id:5', 'id:6', 'id:4'])
+  await expect.poll(() => saves.at(-1)?.order).toEqual(['id:3', 'id:2', 'id:5', 'id:6', 'id:4'])
 
   await menu.click()
   await page.getByRole('menuitem', { name: 'By title' }).click()
-  // Deutsch, then French (untitled: its language), then Spanish
   await expect.poll(() => saves.at(-1)?.order).toEqual(['id:2', 'id:3', 'id:6', 'id:5', 'id:4'])
   expect(errors).toEqual([])
 })

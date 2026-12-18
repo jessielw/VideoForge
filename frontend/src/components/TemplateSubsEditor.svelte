@@ -12,7 +12,7 @@
   import { Input } from '$lib/components/ui/input'
   import { NativeSelect } from '$lib/components/ui/native-select'
   import TrackFlags from './TrackFlags.svelte'
-  import type { SubFormat, SubRule, TemplateSubs, TrackProperty } from '../lib/types'
+  import type { SubFormat, SubRule, SubSort, TemplateSubs, TrackProperty } from '../lib/types'
   import LanguagePicker from './LanguagePicker.svelte'
   import Tip from './Tip.svelte'
 
@@ -227,6 +227,23 @@
             onCheckedChange={(on) => change((s) => (s.name_untitled = on))}
           />
           Name untitled tracks <span class="text-xs text-muted-foreground">English (SDH)</span>
+        </label>
+      </Tip>
+      <Tip
+        text="By language or by title: the languages in Settings → Jobs → Subtitle sort go first, then the rest A–Z, whatever rule kept them"
+      >
+        <label class="flex items-center gap-2 text-sm text-muted-foreground">
+          Order
+          <NativeSelect
+            aria-label="Subtitle order"
+            value={value.sort ?? 'rules'}
+            {disabled}
+            onchange={(e) => change((s) => (s.sort = e.currentTarget.value as SubSort))}
+          >
+            <option value="rules">By rule</option>
+            <option value="language">By language</option>
+            <option value="title">By title</option>
+          </NativeSelect>
         </label>
       </Tip>
       <label class="ml-auto flex items-center gap-2 text-sm text-muted-foreground">

@@ -12,9 +12,9 @@ from fastapi import APIRouter, Body, HTTPException, Request
 from videoforge.core import lang, sub_timing
 from videoforge.core.execute.mux import MuxSettings
 from videoforge.core.execute.process import ToolError
-from videoforge.core.job import OutputPolicy
+from videoforge.core.job import OutputPolicy, sub_order, with_sub_order
 from videoforge.core.match_names import shape
-from videoforge.core.models import JobInputs, Overrides
+from videoforge.core.models import JobInputs, Overrides, SubSort
 from videoforge.core.pairing import (
     AUDIO_EXTENSIONS,
     SUB_FORMATS,
@@ -469,6 +469,55 @@ def apply_to_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[st
             skipped.append(job_id)
     if updated:
         _remember_output(request, body.get("output_dir"))
+    return {"updated": updated, "skipped": skipped}
+
+
+def _sort_by(body: dict[str, Any]) -> SubSort:
+    by = body.get("by")
+    if by not in (SubSort.LANGUAGE, SubSort.TITLE):
+        raise HTTPException(422, "by: language or title")
+    return SubSort(by)
+
+
+def _sub_order(q: JobQueue, e, by: SubSort) -> list[str] | None:
+    """None for a job not read yet, or whose rule set has no track editor."""
+    rule_set = q.rule_set(e)
+    if e.probed is None or e.plan is None or not rule_set.track_editor:
+        return None
+    return sub_order(e.spec, e.probed, e.plan, rule_set, by, q.sub_sort)
+
+
+@router.post("/jobs/{job_id}/sub-order")
+def job_sub_order(request: Request, job_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+    """The job's subtitle track keys sorted ({by: "language" | "title"}), with Settings' languages first; nothing
+    is saved (the track editor saves the order like a drag)."""
+    q = queue_of(request)
+    order = _sub_order(q, _entry(q, job_id), _sort_by(body))
+    if order is None:
+        raise HTTPException(
+            409, "This job's subtitles can't be sorted: its tracks aren't read, or its rule set picks them"
+        )
+    return {"subs": order}
+
+
+@router.post("/jobs/sort-subs")
+def sort_job_subs(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+    """Sort each job's subtitles ({ids, by: "language" | "title"}) with Settings' languages first
+    (core.subtitle_order), saved as its output order. A job that's busy, not read yet, or whose rule set has no
+    track editor is skipped."""
+    q = queue_of(request)
+    by = _sort_by(body)
+    updated, skipped = [], []
+    for job_id in body.get("ids") or []:
+        try:
+            e = _entry(q, job_id)
+            if (order := _sub_order(q, e, by)) is None:
+                skipped.append(job_id)
+                continue
+            q.update(job_id, overrides=with_sub_order(e.spec, e.plan, order))
+            updated.append(job_id)
+        except (Busy, HTTPException, KeyError):
+            skipped.append(job_id)
     return {"updated": updated, "skipped": skipped}
 
 
