@@ -299,10 +299,11 @@ plugin = Plugin("Example", setup=setup)
 def test_old_backups_upgrade_and_management_is_not_transferable(tmp_path):
     with make_client(tmp_path) as client:
         bundle = client.get("/api/configuration/export").json()
-        assert bundle["version"] == 10
+        assert bundle["version"] == 11
         bundle["version"] = 1
         del (
             bundle["settings"]["custom_audio"],
+            bundle["settings"]["subs_first"],
             bundle["settings"]["plugin_settings"],
             bundle["settings"]["sample_quality"],
             bundle["settings"]["auto_index"],

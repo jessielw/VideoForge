@@ -6,7 +6,8 @@
   // replans; each track shows its source at a glance and what will be written.
   // Files can be added to the job here and removed again, and an audio track can be used more
   // than once ("Add a track from…": a copy with its own encode, title and flags).
-  import type { InputChanges } from '../lib/api'
+  import { api, type InputChanges } from '../lib/api'
+  import { sortSubtitles, type SortBy } from '../lib/subtitleOrder'
   import {
     audioFormat,
     emptyOverride,
@@ -41,6 +42,7 @@
   } from '../lib/audioPresets'
   import { selectSubtitles } from '../lib/subtitleSelection'
   import { pathDrop } from '../lib/dropPaths.svelte'
+  import ArrowDownAZIcon from '@lucide/svelte/icons/arrow-down-a-z'
   import ArrowDownIcon from '@lucide/svelte/icons/arrow-down'
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up'
   import AudioLinesIcon from '@lucide/svelte/icons/audio-lines'
@@ -264,6 +266,29 @@
       edit(o, t.key, (ov) => (ov.title = name === autoTitle(t) ? null : name))
     }
     commit(o)
+  }
+
+  // Sorting the subtitles in one click: Settings' languages first, then A-Z by language or title. The
+  // result is saved as the output order, like a drag, so a track can still be moved after it.
+  let subsFirst = $state<string[] | null>(null)
+  let subsFirstLoad: Promise<string[]> | null = null
+  function loadSubsFirst(): Promise<string[]> {
+    subsFirstLoad ??= api
+      .config()
+      .then((c) => (subsFirst = c.subs_first))
+      .catch(() => {
+        subsFirstLoad = null // try again on the next open
+        return subsFirst ?? []
+      })
+    return subsFirstLoad
+  }
+  async function sortSubs(by: SortBy) {
+    const first = await loadSubsFirst()
+    const sorted = sortSubtitles(subRows as SubTrack[], by, first, (t) => ({
+      language: ovOf(t)?.language ?? autoLanguage(t),
+      title: titleOf(t),
+    }))
+    commit(draft(), audioRows, sorted)
   }
 
   // Burning a subtitle in: one track per job (marking one unmarks the others); it leaves the mux. Only an
@@ -1020,6 +1045,28 @@
                 Name untitled tracks<span class="ml-auto text-xs text-muted-foreground tabular-nums">{untitled}</span>
               </DropdownMenu.Item>
               <DropdownMenu.Item onSelect={() => nameSubs(true)}>Rename all kept tracks</DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+          <DropdownMenu.Root onOpenChange={(open) => open && loadSubsFirst()}>
+            <Tip text="Sort the subtitles A-Z, with Settings' languages first">
+              <DropdownMenu.Trigger disabled={!editable || subRows.length < 2}>
+                {#snippet child({ props })}
+                  <Button {...props} variant="outline" size="sm"
+                    ><ArrowDownAZIcon />Sort<ChevronDownIcon class="size-3.5 text-muted-foreground" /></Button
+                  >
+                {/snippet}
+              </DropdownMenu.Trigger>
+            </Tip>
+            <DropdownMenu.Content align="start" class="w-72">
+              <DropdownMenu.Label class="font-normal text-muted-foreground"
+                >{subsFirst === null
+                  ? 'First: …'
+                  : subsFirst.length
+                    ? `First: ${subsFirst.map(languageName).join(', ')}`
+                    : 'No languages first (Settings → Jobs)'}</DropdownMenu.Label
+              >
+              <DropdownMenu.Item onSelect={() => sortSubs('language')}>By language</DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={() => sortSubs('title')}>By title</DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Root>
           {#if job && saveable.length}

@@ -194,6 +194,7 @@ async function fixture(page: Page, extra: SubTrack[] = []) {
       '/api/health': { ok: true, version: 'test' },
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/filter-presets': [],
+      '/api/config': { subs_first: ['en'] }, // the Sort menu's languages first
       '/api/config/encoders': [],
       '/api/config/video-options/x265': { dashes: '--', options: [] },
     }
@@ -238,5 +239,21 @@ test('a subtitle file named _trackN_ says which input track it took its title fr
   const tip = page.locator('[data-slot="tooltip-content"]')
   await expect(tip).toContainText('The _trackN_ in its name matches input track #2')
   await expect(tip).not.toContainText('_track2_')
+  expect(errors).toEqual([])
+})
+
+test("Sort puts Settings' languages first, then the rest A-Z by language or by title", async ({ page }) => {
+  const { saves, errors } = await fixture(page, [sub(6, 'de', 'Deutsch')])
+  const menu = page.getByRole('button', { name: /^Sort/ })
+  await menu.click()
+  await expect(page.getByRole('menu')).toContainText('First: English')
+  await page.getByRole('menuitem', { name: 'By language' }).click()
+  // English (both, as they were), then French, German, Spanish; the left-out French track too
+  await expect.poll(() => saves.at(-1)?.order).toEqual(['id:2', 'id:3', 'id:5', 'id:6', 'id:4'])
+
+  await menu.click()
+  await page.getByRole('menuitem', { name: 'By title' }).click()
+  // Deutsch, then French (untitled: its language), then Spanish
+  await expect.poll(() => saves.at(-1)?.order).toEqual(['id:2', 'id:3', 'id:6', 'id:5', 'id:4'])
   expect(errors).toEqual([])
 })

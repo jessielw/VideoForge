@@ -14,11 +14,17 @@ from videoforge.core.plan_io import from_json, to_json
 from videoforge.core.template_io import MAX_NAME, check_settings
 from videoforge.core.tools import TOOL_NAMES
 from videoforge.server.routes.presets import KINDS
-from videoforge.server.settings import MAX_PARALLEL_AUDIO, X265_AVX512, SavedSettings
+from videoforge.server.settings import (
+    MAX_PARALLEL_AUDIO,
+    MAX_SUBS_FIRST,
+    X265_AVX512,
+    SavedSettings,
+    load_subs_first,
+)
 from videoforge.server.store import MAX_PROFILE_NAME
 
 FORMAT = "videoforge.configuration"
-VERSION = 10  # 10: settings.custom_audio; 3: subs_default; 4: settings.sample_quality; 5: profile renamed rule_set; 6: profile (its name); 7: settings.auto_index and auto_crop; 8: settings.index_during_video; 9: settings.naming
+VERSION = 11  # 11: settings.subs_first; 10: settings.custom_audio; 3: subs_default; 4: settings.sample_quality; 5: profile renamed rule_set; 6: profile (its name); 7: settings.auto_index and auto_crop; 8: settings.index_during_video; 9: settings.naming
 MAX_BYTES = 20 * 1024 * 1024
 BASE_KEY = "configuration_base"
 SETTING_KEYS = tuple(f.name for f in fields(SavedSettings))
@@ -32,6 +38,7 @@ SETTINGS_SINCE = {
     "index_during_video": (8, True),
     "naming": (9, {}),
     "custom_audio": (10, []),
+    "subs_first": (11, ["en"]),
 }
 FOLDER_KEYS = ("output_dir", "last_dir")
 
@@ -91,6 +98,8 @@ def read_configuration(doc: Any) -> dict[str, Any]:
         raise ValueError("Plugin settings must be objects")
     if settings.tools.keys() - TOOL_NAMES:
         raise ValueError("Unknown tool paths; check the VideoForge version")
+    if settings.subs_first != load_subs_first(settings.subs_first):
+        raise ValueError(f"subs_first: up to {MAX_SUBS_FIRST} different language tags")
     if settings.parallel_audio is not None and not 0 <= settings.parallel_audio <= MAX_PARALLEL_AUDIO:
         raise ValueError(f"parallel_audio: a whole number from 0 to {MAX_PARALLEL_AUDIO}")
     settings.notifications = [Destination.from_json(d) for d in doc["settings"]["notifications"]]

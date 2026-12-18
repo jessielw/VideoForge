@@ -276,6 +276,7 @@ export const api = {
     actions?: ActionSetting[]
     disabled_plugins?: string[]
     custom_audio?: CustomAudioEncoder[]
+    subs_first?: string[]
   }) => request<ConfigState>('PUT', '/api/config', changes),
   previewCustomAudio: (encoder: CustomAudioEncoder) =>
     post<{ problems: string[]; commands: string[] }>('/api/config/custom-audio/preview', encoder),

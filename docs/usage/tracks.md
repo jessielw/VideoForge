@@ -20,6 +20,15 @@ A rule set with its own rules can also offer the full editor. Its rules then pic
 
 **Name subtitles** on the Subtitles tab titles the kept tracks from their language and flags: `English`, `English (Forced)`, `English (SDH)`, `Spanish (Latin America) (Commentary)`. **Name untitled tracks** fills only the empty titles; **Rename all kept tracks** replaces every title. Each is an ordinary title edit, so it can be changed or reset afterwards. Template subtitle rules can do the same on their own ([Name untitled tracks](templates.md#subtitle-rules)).
 
+### Sort subtitles
+
+**Sort** on the Subtitles tab orders every subtitle track in one click. The languages in **Settings → Jobs → Subtitle sort → Languages first** (English unless you change it) go to the top, in the order listed. The rest follow A–Z:
+
+- **By language** sorts by language name. A region sorts with its language, so `en-US` counts as English.
+- **By title** sorts by each track's title, for when your titles name languages your own way (`Chinese (Cantonese)` rather than `Cantonese`). A track with no title sorts by its language name.
+
+Tracks without a language go last. Tracks that sort the same keep their current order, so `English`, `English (SDH)` and `English (Forced)` stay where they were. A base language in the list takes its regions too (`English` puts `en-US` and `en-GB` first), while a region such as `Spanish (Latin America)` takes only itself. The result is saved like a drag, so you can still move tracks after sorting, and **Reset** puts the rule set's order back. Clear the list to sort A–Z with nothing pinned first.
+
 ### Preview subtitles
 
 **Preview** on a subtitle track shows what it holds before you decide what to do with it. It works for PGS, VobSub, SRT and ASS/SSA tracks of an MKV source, and for added `.sup`, `.idx`, `.srt`, `.ass` and `.ssa` files, even while the job is locked.

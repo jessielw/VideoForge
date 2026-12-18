@@ -44,7 +44,14 @@ from videoforge.core.video.settings import Encoder
 from videoforge.plugins.loader import describe as describe_plugins
 from videoforge.rule_sets import default_rule_set_id
 from videoforge.server.concurrency import Concurrency
-from videoforge.server.settings import MAX_PARALLEL_AUDIO, WORK_ROOT, X265_AVX512, SavedSettings
+from videoforge.server.settings import (
+    MAX_PARALLEL_AUDIO,
+    MAX_SUBS_FIRST,
+    WORK_ROOT,
+    X265_AVX512,
+    SavedSettings,
+    load_subs_first,
+)
 
 router = APIRouter(prefix="/api/config")
 RESTART_FOR: dict[str, str] = {  # setting -> why VideoForge needs a restart for it
@@ -92,6 +99,7 @@ def _state(request: Request) -> dict[str, Any]:
         "auto_index": saved.auto_index,
         "auto_crop": saved.auto_crop,
         "naming": {pid: to_json(p) for pid, p in saved.naming.items()},
+        "subs_first": saved.subs_first,
         "parallel_audio": s.config.parallel_audio,
         "parallel_audio_default": s.base_config.parallel_audio,
         "delete_work_dir": s.config.delete_work_dir,
@@ -144,7 +152,8 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
     encoder_priority / tool_priority (a Priority; null for videoforge.toml's),
     notifications (the whole list: [{name, url, enabled, events}]), actions (the whole list:
     [{name, kind, target, enabled, events, overwrite}]), disabled_plugins (plugin ids),
-    custom_audio (the whole list of custom audio encoders: core.custom_audio.CustomAudioEncoder as JSON)."""
+    custom_audio (the whole list of custom audio encoders: core.custom_audio.CustomAudioEncoder as JSON),
+    subs_first (language tags the track editor's subtitle sort puts first, in order; the whole list)."""
     s = request.app.state
     saved: SavedSettings = s.saved
     concurrency = None
@@ -219,6 +228,12 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
     custom = saved.custom_audio
     if "custom_audio" in body:
         custom = _custom_audio(body["custom_audio"], s.base_config.allow_commands)
+    subs_first = saved.subs_first
+    if "subs_first" in body:
+        value = body["subs_first"]
+        if not isinstance(value, list) or any(not isinstance(t, str) for t in value) or len(value) > MAX_SUBS_FIRST:
+            raise HTTPException(422, f"subs_first: a list of up to {MAX_SUBS_FIRST} language tags")
+        subs_first = load_subs_first(value)
     disabled = saved.disabled_plugins
     if "disabled_plugins" in body:
         disabled = sorted({str(i) for i in body["disabled_plugins"] or []})
@@ -240,6 +255,7 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
         index_during_video=during_video,
         naming=naming,
         custom_audio=custom,
+        subs_first=subs_first,
         **priorities,
     )
     new.save(s.store)

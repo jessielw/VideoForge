@@ -19,6 +19,7 @@ export function configDraft(config: ConfigState, changes: ConfigChanges): Config
     'naming',
     'work_root',
     'custom_audio',
+    'subs_first',
   ] as const) {
     if (changes[key] !== undefined) Object.assign(next, { [key]: changes[key] })
   }

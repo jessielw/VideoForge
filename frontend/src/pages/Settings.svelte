@@ -17,6 +17,7 @@
   import CustomAudioEncoders from '../components/CustomAudioEncoders.svelte'
   import EncoderPresetMenu from '../components/EncoderPresetMenu.svelte'
   import TemplateSubsEditor from '../components/TemplateSubsEditor.svelte'
+  import LanguagePicker from '../components/LanguagePicker.svelte'
   import Tip from '../components/Tip.svelte'
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up'
   import CheckIcon from '@lucide/svelte/icons/check'
@@ -633,6 +634,25 @@
                   </div>
                 {/each}
               </div>
+            </section>
+
+            <section class="space-y-3" aria-labelledby="subs-first">
+              <h2 id="subs-first" class="font-medium">Subtitle sort</h2>
+              <label class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <span class="text-muted-foreground">Languages first</span>
+                <LanguagePicker
+                  class="w-72"
+                  aria-label="Subtitle sort: languages first"
+                  placeholder="None: A-Z only"
+                  value={config.subs_first}
+                  onchange={(v: string[]) => change({ subs_first: v })}
+                />
+              </label>
+              <p class="text-xs text-muted-foreground">
+                The track editor's Sort menu puts these languages at the top, in this order, then the rest A-Z by
+                language or by title. English takes every English track (en-US, en-GB); a region such as Spanish (Latin
+                America) takes only itself.
+              </p>
             </section>
 
             <section class="col-span-full min-w-0 space-y-3" aria-label="Default subtitles">
