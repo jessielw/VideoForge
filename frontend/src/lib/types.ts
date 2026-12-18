@@ -571,6 +571,7 @@ export interface RunMade {
 export interface JobDetail extends JobSummary {
   spec: JobSpec
   issues: Issue[]
+  edits_reset?: string[] // the steps whose command edit the job's settings dropped (absent from an older server)
   steps: Record<string, StepRecord>
   made: RunMade | null // null until a run wrote the output, and while the job isn't done or invalid
   plan: Plan | null
@@ -1024,6 +1025,10 @@ export interface CommandStep {
   id: string
   label: string
   command: string
+  lines: string[] // one per piped command, as the editor shows them
+  editable: boolean
+  reason: string // why it can't be edited
+  generated: string[] | null // an edited step: VideoForge's own lines
 }
 
 // The Settings page (GET/PUT /api/config)

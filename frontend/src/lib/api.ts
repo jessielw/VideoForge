@@ -372,6 +372,11 @@ export const api = {
   reprobe: (ids: string[]) => post('/api/jobs/reprobe', { ids }),
   log: (id: string) => get<{ lines: string[] }>(`/api/jobs/${id}/log`),
   commands: (id: string) => get<CommandStep[]>(`/api/jobs/${id}/commands`),
+  editCommand: (id: string, step: string, lines: string[]) =>
+    request<{ warnings: string[] }>('PUT', `/api/jobs/${id}/commands/${encodeURIComponent(step)}`, { lines }),
+  resetCommand: (id: string, step: string) =>
+    request<{ warnings: string[] }>('DELETE', `/api/jobs/${id}/commands/${encodeURIComponent(step)}`),
+  dismissEditsReset: (id: string) => request<{ id: string }>('DELETE', `/api/jobs/${id}/edits-reset`),
   // MediaInfo's text report of one of the job's files (no path: the source); parsed on request
   mediainfo: (id: string, path?: string) =>
     get<{ path: string; text: string }>(`/api/jobs/${id}/mediainfo${path ? `?${new URLSearchParams({ path })}` : ''}`),

@@ -19,6 +19,7 @@
   import NameSettings from './NameSettings.svelte'
   import SampleCard from './SampleCard.svelte'
   import CrfSearchCard from './CrfSearchCard.svelte'
+  import CommandList from './CommandList.svelte'
   import { videoView } from '../lib/videoView.svelte'
   import CheckIcon from '@lucide/svelte/icons/check'
   import CircleXIcon from '@lucide/svelte/icons/circle-x'
@@ -91,14 +92,15 @@
   })
 
   let commandsSeq = 0
+  function refreshCommands() {
+    const seq = ++commandsSeq
+    api
+      .commands(jobId)
+      .then((c) => seq === commandsSeq && (commands = c))
+      .catch(() => seq === commandsSeq && (commands = []))
+  }
   $effect(() => {
-    if ((tab === 'encoder' || tab === 'output') && job?.plan && !pending) {
-      const seq = ++commandsSeq
-      api
-        .commands(jobId)
-        .then((c) => seq === commandsSeq && (commands = c))
-        .catch(() => seq === commandsSeq && (commands = []))
-    }
+    if ((tab === 'encoder' || tab === 'output') && job?.plan && !pending) refreshCommands()
   })
 
   function save(changes: SpecChanges): Promise<void> {
@@ -384,17 +386,7 @@
                 onapply={(crf) => job && save({ encoder: { ...job.spec.encoder, crf } })}
               />
             {/if}
-            <div class="space-y-2">
-              <span class="section-label">Commands this job runs</span>
-              {#each commands as c (c.id)}
-                <div class="rounded-lg border bg-muted/50 p-2">
-                  <div class="text-xs font-medium text-foreground">{c.label}</div>
-                  <code class="block text-xs break-all text-muted-foreground">{c.command}</code>
-                </div>
-              {:else}
-                <p class="text-sm text-muted-foreground">Available once the source is probed.</p>
-              {/each}
-            </div>
+            <CommandList {jobId} {commands} {editable} editsReset={job.edits_reset ?? []} onchanged={refreshCommands} />
           </div>
         </div>
       {:else if tab === 'audio' || tab === 'subs'}

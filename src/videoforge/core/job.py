@@ -68,6 +68,15 @@ class OutputPolicy(StrEnum):
     REPLACE = "replace"
 
 
+@dataclass(frozen=True, slots=True)
+class CommandEdit:
+    """The user's own command line for one step (core/pipeline/edits.py). base: the fingerprint of the command
+    VideoForge made when it was edited; once that changes (the job's settings did), the edit is dropped."""
+
+    base: str
+    argvs: tuple[tuple[str, ...], ...]
+
+
 @dataclass(slots=True)
 class JobResult:
     plan: Plan
@@ -108,6 +117,8 @@ class JobSpec:
     output_policy: OutputPolicy = OutputPolicy.STOP
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     work_location: WorkLocation | None = None
+    # Step id -> the user's command for it, in place of the one VideoForge makes (core/pipeline/edits.py)
+    command_edits: dict[str, CommandEdit] = field(default_factory=dict)
 
     @staticmethod
     def upgrade_json(data: dict[str, Any]) -> dict[str, Any]:

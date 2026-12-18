@@ -27,7 +27,7 @@ from videoforge.core.pairing import (
     slot_files,
     subtitle_label,
 )
-from videoforge.core.pipeline.build import build_steps, output_path
+from videoforge.core.pipeline import edits
 from videoforge.core.plan_io import from_json, to_json
 from videoforge.core.probe import ProbeError, mediainfo_report, mkvmerge_identify
 from videoforge.core.template import Template
@@ -644,24 +644,71 @@ def reprobe_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[str
 
 @router.get("/jobs/{job_id}/commands")
 def job_commands(request: Request, job_id: str) -> list[dict[str, Any]]:
-    """The command line of every step the job would run (a preview; nothing is started)."""
+    """The command line of every step the job would run (a preview; nothing is started), with the user's edits
+    (core/pipeline/edits.py): lines (one per piped command, as the editor shows them), editable (or reason) and,
+    for an edited step, generated: VideoForge's own lines."""
     q = queue_of(request)
     e = _entry(q, job_id)
     if e.plan is None:
         raise HTTPException(409, "VideoForge hasn't read the job's tracks yet")
-    rule_set = q.rule_set(e)
-    out_dir = e.spec.output_dir or Path("<output folder>")
     try:
-        built = build_steps(
-            e.spec,
-            e.plan,
-            rule_set,
-            q.app,
-            output_path(e.spec, e.plan, rule_set, out_dir),
-        )
+        built = q.steps(e)
     except (ToolError, ValueError) as ex:
         raise HTTPException(422, str(ex)) from None
-    return [{"id": s.id, "label": s.label, "command": s.command_line or "(runs in VideoForge)"} for s in built.steps]
+    out = []
+    for s in built.steps:
+        made = built.edited.get(s.id)
+        reason = edits.not_editable(made or s)
+        out.append(
+            {
+                "id": s.id,
+                "label": s.label,
+                "command": s.command_line or "(runs in VideoForge)",
+                "lines": edits.command_line(s.argvs),
+                "editable": not reason,
+                "reason": reason,
+                "generated": edits.command_line(made.argvs) if made else None,
+            }
+        )
+    return out
+
+
+@router.put("/jobs/{job_id}/commands/{step_id}")
+def edit_command(request: Request, job_id: str, step_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+    """Run the user's command(s) for a step: {lines: [one per piped command]}. Until the job's settings change
+    that step's command (core/pipeline/edits.py). {warnings: [...]}: what didn't stop it."""
+    lines = body.get("lines")
+    if not isinstance(lines, list) or not all(isinstance(x, str) for x in lines):
+        raise HTTPException(422, "lines: a list of command lines")
+    return {"warnings": _edit(request, job_id, step_id, lines)}
+
+
+@router.delete("/jobs/{job_id}/commands/{step_id}")
+def reset_command(request: Request, job_id: str, step_id: str) -> dict[str, Any]:
+    """Go back to VideoForge's command for a step."""
+    return {"warnings": _edit(request, job_id, step_id, None)}
+
+
+@router.delete("/jobs/{job_id}/edits-reset")
+def dismiss_edits_reset(request: Request, job_id: str) -> dict[str, Any]:
+    """Forget the job's notes of command edits its settings dropped."""
+    q = queue_of(request)
+    _entry(q, job_id)
+    q.dismiss_edits_reset(job_id)
+    return {"id": job_id}
+
+
+def _edit(request: Request, job_id: str, step_id: str, lines: list[str] | None) -> list[str]:
+    q = queue_of(request)
+    _entry(q, job_id)
+    try:
+        return q.edit_command(job_id, step_id, lines, allow_commands=request.app.state.base_config.allow_commands)
+    except Busy as ex:
+        raise HTTPException(409, str(ex)) from None
+    except KeyError as ex:
+        raise HTTPException(404, str(ex.args[0])) from None
+    except (ToolError, ValueError) as ex:
+        raise HTTPException(422, str(ex)) from None
 
 
 def _media_files(inputs: JobInputs, output: Path | None) -> list[Path]:

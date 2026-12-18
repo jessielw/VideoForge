@@ -1,6 +1,6 @@
 # Custom commands
 
-VideoForge builds every tool's command for you. When you need something its settings don't offer, you can write your own audio encoders with macros.
+VideoForge builds every tool's command for you. When you need something its settings don't offer, you can write your own audio encoders with macros, or edit a job's audio commands before it runs.
 
 ## Custom audio encoders
 
@@ -71,3 +71,18 @@ A saved encoder that breaks this rule, for example after the switch is turned of
 
 Saving or deleting an encoder plans the queue's jobs again. A job that uses a deleted encoder is blocked until you choose another one. Custom encoders are part of a [configuration backup](../configuration/storage.md#full-configuration-backup).
 
+## Edit a job's commands
+
+A job's **Encoder** and **Output** tabs list every command the job runs. You can edit the audio steps' commands before the job runs, for example to add an ffmpeg option for one job only.
+
+1. Open the job and go to the **Encoder** tab.
+2. Choose **Edit** on an audio step. A step that pipes one program into another has one box per command.
+3. Change the command and choose **Save**. The step is marked **Edited**, and **VideoForge's command** shows what it replaced.
+
+The job runs your command until a setting changes the command VideoForge makes for that step. For example, a different bitrate, encoder option, layout, tool path or job label all change it. VideoForge then uses its own command again, and the job shows **Your edit to … was reset**. The job log notes it too, if it happens at the start of a run. Make your edits last, once the job's settings are final. Changes that don't touch the step's command, such as the output name, keep your edit.
+
+- **Reset to VideoForge's** drops your edit.
+- The program each command runs can't change, unless `videoforge.toml` has `[actions] commands = true` (see [above](#programs-other-than-the-tools)).
+- The command must still write the step's file. If it no longer names that file, saving warns you, and the step fails at run time if the file isn't written.
+- An encode that normalizes by peak or loudness can't be edited: its command is completed only after its measure step has run.
+- Only audio steps can be edited for now.

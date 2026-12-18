@@ -192,6 +192,7 @@ def detail(e: Entry, queue: JobQueue) -> dict[str, Any]:
     out["spec"] = to_json(e.spec)
     out["issues"] = [to_json(i) | {"tab": issue_tab(i.code)} for i in issues(e)]
     out["steps"] = to_json(e.state.steps)
+    out["edits_reset"] = list(e.edits_reset)  # command edits the job's settings dropped (core/pipeline/edits.py)
     out["field_scan"] = field_scan_view(e)
     out["made"] = made(e)  # the last run that wrote the output: sizes, time, bitrate
     out["plan"] = None

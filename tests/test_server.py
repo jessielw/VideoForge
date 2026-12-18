@@ -3302,3 +3302,48 @@ def test_custom_audio_encoders(tmp_path):
     finally:
         register([])
 
+
+def test_command_edits(tmp_path):
+    """An audio step's command edited before the run; a settings change that alters it drops the edit and the
+    job says so."""
+    make_files(tmp_path)
+    with make_client(tmp_path) as client:
+        (job_id,) = add(client, tmp_path)
+        wait_for(client, job_id, "ready", "warn")
+        job = client.get(f"/api/jobs/{job_id}").json()
+        key = f"id:{job['plan']['audio'][0]['source']['id']}"
+        overrides = job["spec"]["overrides"] | {"tracks": {key: {"action": "flac"}}}
+        client.patch(f"/api/jobs/{job_id}", json={"overrides": overrides})
+        commands = {c["id"]: c for c in client.get(f"/api/jobs/{job_id}/commands").json()}
+        step = commands["audio.1"]
+        assert step["editable"] and step["generated"] is None and len(step["lines"]) == 1
+        assert not commands["mux"]["editable"] and "audio" in commands["mux"]["reason"]
+
+        line = step["lines"][0].replace("-compression_level 8", "-compression_level 5")
+        bad = client.put(f"/api/jobs/{job_id}/commands/audio.1", json={"lines": ["sox" + line[line.index(" ") :]]})
+        assert bad.status_code == 422 and "must still run" in bad.json()["detail"]
+        assert client.put(f"/api/jobs/{job_id}/commands/mux", json={"lines": ["x"]}).status_code == 422
+        assert client.put(f"/api/jobs/{job_id}/commands/nope", json={"lines": ["x"]}).status_code == 404
+        saved = client.put(f"/api/jobs/{job_id}/commands/audio.1", json={"lines": [line]})
+        assert saved.status_code == 200 and saved.json()["warnings"] == []
+        step = {c["id"]: c for c in client.get(f"/api/jobs/{job_id}/commands").json()}["audio.1"]
+        assert "-compression_level 5" in step["command"] and "-compression_level 8" in step["generated"][0]
+        assert client.get(f"/api/jobs/{job_id}").json()["spec"]["command_edits"]["audio.1"]["argvs"]
+
+        # the settings change the command: the edit is dropped and the job notes it
+        overrides["tracks"][key]["options"] = {"level": "12"}
+        job = client.patch(f"/api/jobs/{job_id}", json={"overrides": overrides}).json()
+        assert job["spec"]["command_edits"] == {} and job["edits_reset"] == [
+            "Encode audio 1: " + job["plan"]["audio"][0]["title"]
+        ]
+        step = {c["id"]: c for c in client.get(f"/api/jobs/{job_id}/commands").json()}["audio.1"]
+        assert "-compression_level 12" in step["command"] and step["generated"] is None
+        client.delete(f"/api/jobs/{job_id}/edits-reset")
+        assert client.get(f"/api/jobs/{job_id}").json()["edits_reset"] == []
+
+        # a settings change that leaves the command alone keeps it; Reset goes back to VideoForge's
+        client.put(f"/api/jobs/{job_id}/commands/audio.1", json={"lines": [step["lines"][0] + " -cutoff 20000"]})
+        job = client.patch(f"/api/jobs/{job_id}", json={"output_name": "Renamed"}).json()  # the mux alone
+        assert "audio.1" in job["spec"]["command_edits"]
+        client.delete(f"/api/jobs/{job_id}/commands/audio.1")
+        assert client.get(f"/api/jobs/{job_id}").json()["spec"]["command_edits"] == {}
