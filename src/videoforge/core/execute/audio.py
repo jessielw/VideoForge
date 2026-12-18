@@ -30,6 +30,7 @@ import sys
 from videoforge.core import dee
 from videoforge.core.arguments import split_args
 from videoforge.core.config import Tools
+from videoforge.core.macros import MacroDoc, MacroValue
 from videoforge.core.models import AudioAction, AudioCodec, Layout, PlannedAudio
 
 
@@ -1054,6 +1055,66 @@ _FFMPEG_ARGS = {
         "eac3",
     ),
 }
+
+
+# The macros an audio command template can use (custom encoders), as audio_macros fills them in.
+AUDIO_MACROS = (
+    MacroDoc("ffmpeg", "ffmpeg, as set in Settings → Tools"),
+    MacroDoc("qaac", "qaac, as set in Settings → Tools"),
+    MacroDoc("opusenc", "opusenc, as set in Settings → Tools"),
+    MacroDoc("deezy", "DeeZy, as set in Settings → Tools"),
+    MacroDoc("source", "The file the track is read from: the source, or an added audio file"),
+    MacroDoc("track", "The track's audio index in that file (ffmpeg's 0:a:N)"),
+    MacroDoc("output", "The file the encode must write"),
+    MacroDoc("temp_dir", "The job's folder, for any other file the encode needs"),
+    MacroDoc("channels", "The output's channel count, e.g. 6"),
+    MacroDoc("layout", "The output's layout as ffmpeg names it, e.g. 5.1 or stereo"),
+    MacroDoc("bitrate", "The track's bitrate in kb/s (empty when none is set)"),
+    MacroDoc("sample_rate", "The source track's sample rate in Hz (empty when unknown)"),
+    MacroDoc("bit_depth", "The source track's bit depth (empty when unknown or lossy)"),
+    MacroDoc("language", "The output track's language, e.g. en"),
+    MacroDoc("delay_ms", "The source track's delay relative to video. The mux applies it: use it only to bake it in"),
+    MacroDoc("filters", "-af and the encode's filters (the output layout, then normalizing); nothing when none", True),
+    MacroDoc("af", "The same filters as one text, without -af (empty when none)"),
+    MacroDoc("opt:<key>", "The value of the encoder's option <key>"),
+)
+
+
+def audio_macros(
+    planned: PlannedAudio,
+    source: Path,
+    output: Path,
+    temp_dir: Path,
+    tools: Tools,
+    measured: Mapping[str, float] | None = None,
+    settings: AudioSettings | None = None,
+) -> dict[str, MacroValue]:
+    """Every AUDIO_MACROS value for one planned track. measured: what its measure step found (needs_measure)."""
+    track = planned.source
+    chain = _chain(_pre(planned), normalize_filter(planned, measured))
+    enc = ENCODES.get(planned.action)
+    values: dict[str, MacroValue] = {
+        "ffmpeg": tools.ffmpeg,
+        "qaac": tools.qaac,
+        "opusenc": tools.opusenc,
+        "deezy": tools.deezy,
+        "source": str(source),
+        "track": str(track.index),
+        "output": str(output),
+        "temp_dir": str(temp_dir),
+        "channels": str(planned.out_layout.channels),
+        "layout": _FFMPEG_LAYOUT.get(str(planned.out_layout), str(planned.out_layout)),
+        "bitrate": str(planned.bitrate_kbps or ""),
+        "sample_rate": str(track.sample_rate or ""),
+        "bit_depth": str(track.bit_depth or ""),
+        "language": planned.language,
+        "delay_ms": str(track.delay_ms),
+        "filters": ("-af", chain) if chain else (),
+        "af": chain,
+    }
+    for o in enc.options if enc else ():
+        values[f"opt:{o.key}"] = _opt(planned, o.key, settings)
+    return values
 
 
 def _ffmpeg(

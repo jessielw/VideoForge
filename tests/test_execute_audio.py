@@ -506,3 +506,24 @@ def test_standard_ddp_71_goes_past_1024_through_dee_shim():
     assert ddp.bitrate_problem(1280, Layout(7, 1)) == ""  # DeeZy 1.5 stopped at 1024
     assert ddp.bitrate_problem(1280, Layout(5, 1)) == "DDP (DEE) at 5.1 takes 1024 kb/s, not 1280 (DEE's rates)"
     assert ddp.configured({"ddp_mode": "bluray"}).bitrate_problem(1280, Layout(7, 1)) == ""
+
+
+# --- macros ---------------------------------------------------------------------------
+
+
+def test_audio_macros_fill_a_template_like_the_built_in_encode():
+    from videoforge.core.execute.audio import AUDIO_MACROS, audio_macros
+    from videoforge.core.macros import expand, unknown
+
+    p = planned(C.TRUEHD, "7.1", A.FLAC, out_layout="5.1", bitrate=None, index=2)
+    p.options = {"level": "5"}
+    tools = Tools(mkvmerge="", deezy="", dee="", truehdd="", qaac="", ffmpeg="ffmpeg")
+    built = audio_command(p, 1, Path("src file.mkv"), TMP, AudioSettings(), tools)
+    values = audio_macros(p, Path("src file.mkv"), built.output, TMP, tools)
+    assert not unknown(" ".join(d.token for d in AUDIO_MACROS), values)
+    argv = expand(
+        "%ffmpeg% -i %source% -map 0:a:%track% %filters% -c:a flac -compression_level %opt:level% %output%", values
+    )
+    assert argv == ("ffmpeg", "-i", "src file.mkv", "-map", "0:a:2", "-af", "aformat=channel_layouts=5.1",
+                    "-c:a", "flac", "-compression_level", "5", str(built.output))  # fmt: skip
+    assert values["channels"] == "6" and values["bitrate"] == "" and values["opt:bit_depth"] == ""
