@@ -33,7 +33,7 @@ Subclass `videoforge.core.rule_set.RuleSet`. The required `plan(probed, original
 
 `probed.encode` is the encode the job's output will carry. For a job that encodes its video, it's the planned encode: the output size after crop and resize, and in `video.format` the format the job's encoder writes (`AVC` for x264, `HEVC` for x265, `AV1` for SVT-AV1). For a job given an existing encode, it's that file's probe. A rule set can block an encoder its spec doesn't allow there, before anything is encoded, and check `video.format` again on the muxed file in `validate_output`.
 
-`track_editor`, `track_properties`, `external_subtitles`, and `external_audio` control which editing and external-track features are available. `output_stem(plan)` controls the base output name when the job's name template doesn't name the file (`core/naming.py`).
+`track_editor`, `track_properties`, `external_subtitles`, and `external_audio` control which editing and external-track features are available. Set `command_edits = False` to stop users editing a job's commands before it runs (the job's **Commands** tab), so every release is made with the commands your settings produce; an edit made under another rule set is reset when a job switches to yours. `output_stem(plan)` controls the base output name when the job's name template doesn't name the file (`core/naming.py`).
 
 Use the current [RuleSet interface](https://github.com/jessielw/VideoForge/blob/main/src/videoforge/core/rule_set.py) and [manual implementation](https://github.com/jessielw/VideoForge/blob/main/src/videoforge/rule_sets/manual.py) as the concrete reference. Rule sets use the core Python types and should be checked when updating VideoForge; they do not have the separately versioned plugin API.
 

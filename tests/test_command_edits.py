@@ -38,7 +38,11 @@ def test_a_changed_command_drops_the_edit():
 
 
 def test_what_cant_be_edited():
-    assert edits.not_editable(Step("mux", "Mux", argvs=(("mkvmerge",),)))
+    assert edits.not_editable(Step("index", "Index", argvs=(("ffmsindex",),)))
+    assert edits.not_editable(Step("video.info", "Info", argvs=(("vspipe",),)))  # not a prefix: "video" is an id
+    assert not edits.not_editable(Step("mux", "Mux", argvs=(("mkvmerge",),)))  # a remux's
+    mux = Step("mux", "Mux", argvs=(("mkvmerge",),), refresh=lambda: mux)  # a video encode's: frame rate comes later
+    assert "after the video encode" in edits.not_editable(mux)
     assert edits.not_editable(Step("audio.1", "Encode", call=lambda _log: None))
     measured = audio(refresh=lambda: audio())
     assert "when its turn comes" in edits.not_editable(measured)
@@ -80,3 +84,25 @@ def test_a_program_in_the_tools_folder(tmp_path, monkeypatch):
     assert edit.argvs[0][0] == str(sox)
     with pytest.raises(ValueError, match="tools folder"):
         edits.parse([f'"{tmp_path / "tools" / ".." / "sox.exe"}" in.mkv {OUT}'], audio())
+
+
+def test_video_steps_and_a_rule_set_that_refuses_edits():
+    vspipe = ("vspipe", "-c", "y4m", "video.vpy", "-")
+    x265 = ("x265.exe", "--y4m", "--crf", "18", "--output", str(Path("work/video.hevc")), "-")
+    for sid in ("video", "video.pass1", "video.pass2"):
+        assert not edits.not_editable(Step(sid, "Video", argvs=(vspipe, x265)))
+    video = Step("video", "Video (x265)", argvs=(vspipe, x265), outputs=(Path("work/video.hevc"),))
+    lines = edits.command_line(video.argvs)
+    edit, warnings = edits.parse([lines[0], lines[1].replace("--crf 18", "--crf 18 --aq-mode 3")], video)
+    assert not warnings and edit.argvs[1][4:6] == ("--aq-mode", "3")
+
+    class Strict:
+        name = "Strict"
+        command_edits = False
+
+    strict = Strict()
+    assert "Strict rule set doesn't allow" in edits.not_editable(video, strict)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="doesn't allow"):
+        edits.parse(lines, video, rule_set=strict)  # type: ignore[arg-type]
+    steps = [video]
+    assert edits.apply(steps, {"video": edit}, strict)[1] == [video] and steps[0] is video  # type: ignore[arg-type]

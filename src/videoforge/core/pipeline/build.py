@@ -945,5 +945,5 @@ def build_steps(
         for i, step in enumerate(steps):
             if step.id in {"video", "video.pass1", "video.pass2", "script.info", "hdr10plus.check", "dovi.check"}:
                 steps[i] = replace(step, reads=script_files)
-    edited, stale = edits.apply(steps, spec.command_edits)
+    edited, stale = edits.apply(steps, spec.command_edits, rule_set)
     return JobSteps(steps, output, encoded, edited, stale)

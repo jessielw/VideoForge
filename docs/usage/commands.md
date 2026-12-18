@@ -1,6 +1,6 @@
 # Custom commands
 
-VideoForge builds every tool's command for you. When you need something its settings don't offer, you can write your own audio encoders with macros, or edit a job's audio commands before it runs.
+VideoForge builds every tool's command for you. When you need something its settings don't offer, you can write your own audio encoders with macros, or edit a job's encode and mux commands before it runs.
 
 ## Custom audio encoders
 
@@ -102,16 +102,20 @@ Saving or deleting an encoder plans the queue's jobs again. A job that uses a de
 
 ## Edit a job's commands
 
-A job's **Commands** tab lists every command the job runs, in order, in full. You can edit the audio steps' commands before the job runs, for example to add an ffmpeg option for one job only.
+A job's **Commands** tab lists every command the job runs, in order, in full. You can edit the audio and video encodes' commands and the mux's before the job runs, for example to add an ffmpeg or x265 option for one job only.
 
 1. Open the job and go to the **Commands** tab.
-2. Choose **Edit** on an audio step. A step that pipes one program into another has one box per command.
+2. Choose **Edit** on the step. A step that pipes one program into another has one box per command.
 3. Change the command and choose **Save**. The step is marked **Edited**, and **VideoForge's command** shows what it replaced.
 
-The job runs your command until a setting changes the command VideoForge makes for that step. For example, a different bitrate, encoder option, layout, tool path or job label all change it. VideoForge then uses its own command again, and the job shows **Your edit to … was reset** on its Commands tab, with a dot on the tab. The job log notes it too, if it happens at the start of a run. Make your edits last, once the job's settings are final. Changes that don't touch the step's command, such as the output name, keep your edit.
+The job runs your command until a setting changes the command VideoForge makes for that step. For example, a different bitrate, CRF, encoder option, layout, tool path or job label all change it. VideoForge then uses its own command again, and the job shows **Your edit to … was reset** on its Commands tab, with a dot on the tab. The job log notes it too, if it happens at the start of a run. Make your edits last, once the job's settings are final. Changes that don't touch the step's command, such as the output name, keep your edit.
 
 - **Reset to VideoForge's** drops your edit.
 - The program each command runs can't change, unless `videoforge.toml` has `[actions] commands = true` (see [above](#programs-other-than-the-tools)).
 - The command must still write the step's file. If it no longer names that file, saving warns you, and the step fails at run time if the file isn't written.
 - An encode that normalizes by peak or loudness can't be edited: its command is completed only after its measure step has run.
-- Only audio steps can be edited for now.
+- The mux of a job that encodes video can't be edited: its command is completed after the encode, with the script's frame rate. A remux's mux can.
+- A video encode that bakes a Dolby Vision FEL can't be edited: its colour comes from the RPU, read when its turn comes.
+- Test encodes and CRF search samples make their own commands: an edit doesn't reach them.
+- The other steps (indexing, the script's frame count, chapters) can't be edited: they run inside VideoForge or only feed it.
+- A rule set can refuse edits. Its jobs' steps then show why, and an edit made earlier is reset.

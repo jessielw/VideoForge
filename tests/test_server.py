@@ -3317,7 +3317,7 @@ def test_command_edits(tmp_path):
         commands = {c["id"]: c for c in client.get(f"/api/jobs/{job_id}/commands").json()}
         step = commands["audio.1"]
         assert step["editable"] and step["generated"] is None and len(step["lines"]) == 1
-        assert not commands["mux"]["editable"] and "audio" in commands["mux"]["reason"]
+        assert not commands["mux"]["editable"] and "after the video encode" in commands["mux"]["reason"]
 
         line = step["lines"][0].replace("-compression_level 8", "-compression_level 5")
         bad = client.put(f"/api/jobs/{job_id}/commands/audio.1", json={"lines": ["sox" + line[line.index(" ") :]]})

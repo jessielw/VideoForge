@@ -5,9 +5,12 @@ when it was edited. While VideoForge still makes that same command, the edit is 
 change it (a bitrate, a tool's path, an option), the edit is dropped: the settings win, and the user is told.
 So edits are the last thing to do before a job runs.
 
-Only some steps can be edited (EDITABLE, by step id): the audio encodes for now. A step whose command is made
-when its turn comes (Step.refresh: an encode that applies a measured loudness) can't be, since its final
-command doesn't exist yet. The program each command runs stays the one VideoForge chose unless videoforge.toml
+Only some steps can be edited (EDITABLE, by step id): the audio and video encodes and the mux. The rest run
+inside VideoForge or only feed it (an index, the script's frame count): nothing there is worth changing. A step
+whose command is made when its turn comes (Step.refresh: an encode that applies a measured loudness, the mux of a
+video encode, which takes the script's frame rate) can't be, since its final command doesn't exist yet. A rule set
+can refuse edits altogether (RuleSet.command_edits): a group's rule set promises what its releases are made with.
+A job's test encodes and samples make their own commands: an edit doesn't reach them. The program each command runs stays the one VideoForge chose unless videoforge.toml
 allows other programs (`[actions] commands = true`), since the server may be open to others.
 """
 
@@ -18,13 +21,22 @@ from dataclasses import replace
 import hashlib
 import json
 import subprocess
+from typing import TYPE_CHECKING
 
 from videoforge.core.arguments import split_args
 from videoforge.core.config import in_tools_dir, tools_dir
 from videoforge.core.job import CommandEdit
 from videoforge.core.pipeline.steps import Step
 
-EDITABLE = ("audio.",)  # step id prefixes: widen to offer more steps
+if TYPE_CHECKING:
+    from videoforge.core.rule_set import RuleSet
+
+# The steps whose command can be edited, by id: an id, or a prefix ending in "."
+EDITABLE = ("audio.", "video", "video.pass1", "video.pass2", "mux")
+
+
+def _editable_id(step_id: str) -> bool:
+    return any(step_id.startswith(e) if e.endswith(".") else step_id == e for e in EDITABLE)
 
 
 def fingerprint(argvs: Sequence[Sequence[str]]) -> str:
@@ -32,21 +44,27 @@ def fingerprint(argvs: Sequence[Sequence[str]]) -> str:
     return hashlib.sha1(doc.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
-def not_editable(step: Step) -> str:
+def not_editable(step: Step, rule_set: RuleSet | None = None) -> str:
     """Why a step's command can't be edited ("" when it can)."""
-    if not step.id.startswith(EDITABLE):
-        return "Only the audio steps' commands can be edited for now"
     if not step.argvs:
         return "This step runs inside VideoForge"
+    if not _editable_id(step.id):
+        return "Only the audio and video encodes' and the mux's commands can be edited"
+    if rule_set is not None and not rule_set.command_edits:
+        return f"The {rule_set.name} rule set doesn't allow editing its commands"
     if step.refresh is not None:
-        return "This command is completed when its turn comes (it applies what the measure step found)"
+        if step.id == "mux":
+            return "The mux's command is completed after the video encode, with the script's frame rate"
+        return "This command is completed when its turn comes, with what an earlier step found"
     return ""
 
 
-def parse(texts: Sequence[str], generated: Step, *, allow_commands: bool = False) -> tuple[CommandEdit, list[str]]:
+def parse(
+    texts: Sequence[str], generated: Step, *, allow_commands: bool = False, rule_set: RuleSet | None = None
+) -> tuple[CommandEdit, list[str]]:
     """An edit from the command lines as typed (one per piped command), and warnings that don't stop it.
     Raises ValueError for one that can't be used."""
-    if reason := not_editable(generated):
+    if reason := not_editable(generated, rule_set):
         raise ValueError(reason)
     if len(texts) != len(generated.argvs):
         raise ValueError(f"This step runs {len(generated.argvs)} command(s): keep the pipe as it is")
@@ -72,7 +90,9 @@ def parse(texts: Sequence[str], generated: Step, *, allow_commands: bool = False
     return CommandEdit(fingerprint(generated.argvs), tuple(argvs)), warnings
 
 
-def apply(steps: list[Step], edits: Mapping[str, CommandEdit]) -> tuple[dict[str, Step], list[Step]]:
+def apply(
+    steps: list[Step], edits: Mapping[str, CommandEdit], rule_set: RuleSet | None = None
+) -> tuple[dict[str, Step], list[Step]]:
     """Use the edits in steps (in place). Returns the steps as VideoForge made them, by id, for those edited;
     and the steps whose edit is stale (their command changed since, or they can't be edited any more)."""
     generated: dict[str, Step] = {}
@@ -81,7 +101,7 @@ def apply(steps: list[Step], edits: Mapping[str, CommandEdit]) -> tuple[dict[str
         edit = edits.get(step.id)
         if edit is None:
             continue
-        if not_editable(step) or edit.base != fingerprint(step.argvs) or len(edit.argvs) != len(step.argvs):
+        if not_editable(step, rule_set) or edit.base != fingerprint(step.argvs) or len(edit.argvs) != len(step.argvs):
             stale.append(step)
             continue
         generated[step.id] = step

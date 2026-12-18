@@ -391,7 +391,7 @@
               />
             {/if}
             <p class="text-sm text-muted-foreground">
-              Every command this job runs, and the audio ones to edit, are on the
+              Every command this job runs, and the encodes to edit, are on the
               <button type="button" class="underline underline-offset-2" onclick={() => (tab = 'commands')}
                 >Commands</button
               > tab.

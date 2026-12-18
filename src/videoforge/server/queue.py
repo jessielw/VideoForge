@@ -934,7 +934,7 @@ class JobQueue:
                 step = next((s for s in built.steps if s.id == step_id), None)
                 if step is None:
                     raise KeyError(f"The job has no step {step_id!r}")
-                command, warnings = edits.parse(texts, step, allow_commands=allow_commands)
+                command, warnings = edits.parse(texts, step, allow_commands=allow_commands, rule_set=self.rule_set(e))
                 if command.argvs == step.argvs:
                     e.spec.command_edits.pop(step_id, None)  # as VideoForge makes it: no edit
                 else:

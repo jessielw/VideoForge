@@ -655,10 +655,11 @@ def job_commands(request: Request, job_id: str) -> list[dict[str, Any]]:
         built = q.steps(e)
     except (ToolError, ValueError) as ex:
         raise HTTPException(422, str(ex)) from None
+    rule_set = q.rule_set(e)
     out = []
     for s in built.steps:
         made = built.edited.get(s.id)
-        reason = edits.not_editable(made or s)
+        reason = edits.not_editable(made or s, rule_set)
         out.append(
             {
                 "id": s.id,

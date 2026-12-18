@@ -2,6 +2,8 @@
   // The commands a job runs, and the user's own edits of them (core/pipeline/edits.py): an edit holds until the
   // job's settings change that step's command, so it's the last thing to do before a run.
   import PencilIcon from '@lucide/svelte/icons/pencil'
+  import Tip from './Tip.svelte'
+  import LockIcon from '@lucide/svelte/icons/lock'
   import { toast } from 'svelte-sonner'
   import { Badge } from '$lib/components/ui/badge'
   import { Button } from '$lib/components/ui/button'
@@ -60,8 +62,8 @@
   {/if}
   {#if commands.some((c) => c.editable)}
     <p class="text-xs text-muted-foreground">
-      You can edit the audio commands. Do it last: when a setting changes an edited command, VideoForge's own command
-      comes back.
+      You can edit the encodes' and the mux's commands. Do it last: when a setting changes an edited command,
+      VideoForge's own command comes back.
     </p>
   {/if}
   {#each commands as c (c.id)}
@@ -73,6 +75,13 @@
           <Button variant="ghost" size="sm" disabled={!editable || busy} onclick={() => open(c)}
             ><PencilIcon />Edit</Button
           >
+        {:else if !c.editable && c.lines.length}
+          <!-- why this command can't be edited (a rule set refuses, the mux is completed later, …) -->
+          <Tip text={c.reason}>
+            <span class="flex items-center gap-1 px-2 text-xs text-muted-foreground" aria-label={c.reason}
+              ><LockIcon class="size-3.5" />Can't edit</span
+            >
+          </Tip>
         {/if}
       </div>
       {#if editing === c.id}
