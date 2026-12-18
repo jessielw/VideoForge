@@ -71,7 +71,8 @@
       <table class="w-full text-sm">
         <thead class="text-left text-xs text-muted-foreground">
           <tr class="border-b">
-            <th class="px-4 py-2 font-medium">Macro</th>
+            <th class="w-0 pl-2"><span class="sr-only">Copy</span></th>
+            <th class="py-2 pr-4 pl-1 font-medium">Macro</th>
             <th class="px-4 py-2 font-medium">What it holds</th>
             <th class="px-4 py-2 font-medium">Here</th>
           </tr>
@@ -79,21 +80,27 @@
         <tbody>
           {#each shown as m (m.token)}
             <tr class="border-b border-border/60 last:border-0">
-              <td class="px-4 py-2 align-top whitespace-nowrap">
-                <div class="flex items-center gap-1">
-                  <code class="font-mono text-xs">{m.token}</code>
-                  <Tip text={copied === m.token ? 'Copied' : 'Copy'}>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      class="size-6"
-                      aria-label="Copy {m.token}"
-                      onclick={() => copy(m.token)}
-                    >
-                      {#if copied === m.token}<CheckIcon />{:else}<CopyIcon />{/if}
-                    </Button>
-                  </Tip>
-                </div>
+              <!-- the copy icon in a column of its own, so the icons line up whatever the token's width -->
+              <td class="w-0 py-1.5 pr-0 pl-2 align-top">
+                <Tip text={copied === m.token ? 'Copied' : 'Copy'}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="size-7 text-muted-foreground"
+                    aria-label="Copy {m.token}"
+                    onclick={() => copy(m.token)}
+                  >
+                    {#if copied === m.token}<CheckIcon class="text-success" />{:else}<CopyIcon />{/if}
+                  </Button>
+                </Tip>
+              </td>
+              <td class="py-2 pr-4 pl-1 align-top whitespace-nowrap">
+                <button
+                  type="button"
+                  class="cursor-copy rounded font-mono text-xs hover:text-primary"
+                  title="Click to copy"
+                  onclick={() => copy(m.token)}>{m.token}</button
+                >
               </td>
               <td class="px-4 py-2 align-top">
                 {m.help}{#if m.list}<span class="text-muted-foreground"> (a list macro)</span>{/if}
@@ -107,7 +114,7 @@
               </td>
             </tr>
           {:else}
-            <tr><td colspan="3" class="px-4 py-3 text-sm text-muted-foreground">No macro matches.</td></tr>
+            <tr><td colspan="4" class="px-4 py-3 text-sm text-muted-foreground">No macro matches.</td></tr>
           {/each}
         </tbody>
       </table>
