@@ -39,6 +39,7 @@ from videoforge.core.models import (
     TrackOverride,
     VideoInfo,
     track_key,
+    with_copies,
 )
 from videoforge.core.tools import tool_issues
 from videoforge.core.video import encoders, fieldscan, filters, hdr, options, target
@@ -448,25 +449,34 @@ def track_defaults(spec: JobSpec, probed: ProbedInputs, rule_set: RuleSet) -> di
     return out
 
 
-def sub_order(
-    spec: JobSpec, probed: ProbedInputs, plan: Plan, rule_set: RuleSet, by: SubSort, prefs: SortPrefs
+def track_order(
+    spec: JobSpec, probed: ProbedInputs, plan: Plan, rule_set: RuleSet, kind: str, by: SubSort, prefs: SortPrefs
 ) -> list[str]:
-    """The job's subtitle track keys sorted (core.subtitle_order) by the language, title and flags each will be
-    written with: a hand edit, else what the rule set makes of it."""
+    """The job's audio ("audio": source tracks, added files and copies) or subtitle ("sub") track keys sorted
+    (core.subtitle_order) by the language, title and flags each will be written with: a hand edit, else what the
+    rule set makes of it. Audio has no forced or SDH tracks: one language keeps its order."""
     from videoforge.core.subtitle_order import SortItem, sort_subs
     from videoforge.core.template import sub_traits
 
     o = spec.overrides
     auto = track_defaults(spec, probed, rule_set)
+    src = probed.source
+    if kind == "audio":
+        tracks: list = with_copies([*src.audio, *(probed.external_audio if rule_set.external_audio else [])], o.copies)
+        prefs = replace(prefs, kinds=False)
+    else:
+        tracks = [*src.subs, *probed.external_subs]
     items = []
-    for t in [*probed.source.subs, *probed.external_subs]:
+    for t in tracks:
         key = track_key(t)
         ov, a = o.tracks.get(key), auto.get(key, {})
-        detected, traits = rule_set.detected(t, plan.original_language), sub_traits(t)
-        flags = {
-            k: bool((ov.flags if ov else {}).get(k, detected.get(k, traits[k])))
-            for k in ("forced", "hearing_impaired", "commentary")
-        }
+        flags = {}
+        if kind != "audio":
+            detected, traits = rule_set.detected(t, plan.original_language), sub_traits(t)
+            flags = {
+                k: bool((ov.flags if ov else {}).get(k, detected.get(k, traits[k])))
+                for k in ("forced", "hearing_impaired", "commentary")
+            }
         language = (ov.language if ov else None) or a.get("language") or t.language
         title = ov.title if ov and ov.title is not None else a.get("title", t.title)
         items.append(SortItem(key, language, title or "", **flags))

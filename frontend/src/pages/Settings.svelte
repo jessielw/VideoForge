@@ -381,7 +381,7 @@
         id: 'jobs',
         label: 'Jobs',
         about:
-          'The rule set, output names and subtitle rules new jobs start with, how subtitles sort, and whether test encodes measure their quality.',
+          'The rule set, output names and subtitle rules new jobs start with, how tracks sort, and whether test encodes measure their quality.',
       },
       {
         id: 'queue',
@@ -637,21 +637,21 @@
             </section>
 
             <section class="space-y-3" aria-labelledby="subs-first">
-              <h2 id="subs-first" class="font-medium">Subtitle sort</h2>
+              <h2 id="subs-first" class="font-medium">Track sort</h2>
               <label class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                 <span class="text-muted-foreground">Languages first</span>
                 <LanguagePicker
                   class="w-72"
-                  aria-label="Subtitle sort: languages first"
+                  aria-label="Track sort: languages first"
                   placeholder="None: A-Z only"
                   value={config.subs_first}
                   onchange={(v: string[]) => change({ subs_first: v })}
                 />
               </label>
               <p class="text-xs text-muted-foreground">
-                Sort (a job's Subtitles tab, the queue's batch, or a template set to sort) puts these languages at the
-                top, in this order, then the rest A-Z by language or by title. English takes every English track (en-US,
-                en-GB); a region such as Spanish (Latin America) takes only itself.
+                Sort (a job's Audio or Subtitles tab, the queue's batch, or a template set to sort its subtitles) puts
+                these languages at the top, in this order, then the rest A-Z by language or by title. English takes
+                every English track (en-US, en-GB); a region such as Spanish (Latin America) takes only itself.
               </p>
               <label class="flex items-start gap-3 text-sm">
                 <Checkbox
@@ -662,7 +662,7 @@
                   onCheckedChange={(v) => change({ subs_kinds: v })}
                 />
                 <span>
-                  <span id="subs-kinds">Each language: forced, full, SDH, commentary</span>
+                  <span id="subs-kinds">Subtitles in each language: forced, full, SDH, commentary</span>
                   <span id="subs-kinds-help" class="block text-xs text-muted-foreground">
                     A language's tracks go in that order, by their flags or titles. Off, they keep the order they had.
                   </span>

@@ -1,4 +1,4 @@
-"""Sorting subtitle tracks: the languages listed first (Settings -> Jobs -> Subtitle sort, English by
+"""Sorting subtitle tracks: the languages listed first (Settings -> Jobs -> Track sort, English by
 default) lead in that list's order, then the rest A-Z by language name or by title.
 
 By language, a region sorts with its language (en-US as English). By title, a track with no title sorts

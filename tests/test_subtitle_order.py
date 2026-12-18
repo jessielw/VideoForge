@@ -103,7 +103,13 @@ def test_sort_subs_endpoint_orders_each_job_and_skips_the_rest(tmp_path):
             assert [s["source"]["id"] for s in job["plan"]["subs"]] == [11, 10, -1]
         assert client.post("/api/jobs/sort-subs", json={"ids": ids, "by": "rules"}).status_code == 422
         client.put("/api/config", json={"subs_first": []})
-        got = client.post(f"/api/jobs/{ids[0]}/sub-order", json={"by": "title"}).json()
-        assert got["subs"] == ["id:10", "ext:Show.S01E01.en.srt", "id:11"]  # English (its title; untitled), German
+        got = client.post(f"/api/jobs/{ids[0]}/track-order", json={"kind": "sub", "by": "title"}).json()
+        assert got["keys"] == ["id:10", "ext:Show.S01E01.en.srt", "id:11"]  # English (its title; untitled), German
         assert client.get(f"/api/jobs/{ids[0]}").json()["spec"]["overrides"]["order"][2] == "id:11"  # not saved
-        assert client.post("/api/jobs/nope/sub-order", json={"by": "title"}).status_code == 404
+        assert client.post("/api/jobs/nope/track-order", json={"by": "title"}).status_code == 404
+        assert client.post(f"/api/jobs/{ids[0]}/track-order", json={"kind": "x", "by": "title"}).status_code == 422
+        # audio: ja FLAC and en TrueHD; English first, then Japanese, a copy beside its source
+        client.put("/api/config", json={"subs_first": ["en"]})
+        client.patch(f"/api/jobs/{ids[0]}", json={"overrides": {"copies": ["id:1+1"]}})
+        got = client.post(f"/api/jobs/{ids[0]}/track-order", json={"kind": "audio", "by": "language"}).json()
+        assert got["keys"] == ["id:2", "id:1", "id:1+1"]

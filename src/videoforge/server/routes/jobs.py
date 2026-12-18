@@ -12,7 +12,7 @@ from fastapi import APIRouter, Body, HTTPException, Request
 from videoforge.core import lang, sub_timing
 from videoforge.core.execute.mux import MuxSettings
 from videoforge.core.execute.process import ToolError
-from videoforge.core.job import OutputPolicy, sub_order, with_sub_order
+from videoforge.core.job import OutputPolicy, track_order, with_sub_order
 from videoforge.core.match_names import shape
 from videoforge.core.models import JobInputs, Overrides, SubSort
 from videoforge.core.pairing import (
@@ -479,25 +479,26 @@ def _sort_by(body: dict[str, Any]) -> SubSort:
     return SubSort(by)
 
 
-def _sub_order(q: JobQueue, e, by: SubSort) -> list[str] | None:
+def _track_order(q: JobQueue, e, kind: str, by: SubSort) -> list[str] | None:
     """None for a job not read yet, or whose rule set has no track editor."""
     rule_set = q.rule_set(e)
     if e.probed is None or e.plan is None or not rule_set.track_editor:
         return None
-    return sub_order(e.spec, e.probed, e.plan, rule_set, by, q.sub_sort)
+    return track_order(e.spec, e.probed, e.plan, rule_set, kind, by, q.sub_sort)
 
 
-@router.post("/jobs/{job_id}/sub-order")
-def job_sub_order(request: Request, job_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
-    """The job's subtitle track keys sorted ({by: "language" | "title"}), with Settings' languages first; nothing
-    is saved (the track editor saves the order like a drag)."""
+@router.post("/jobs/{job_id}/track-order")
+def job_track_order(request: Request, job_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+    """The job's audio or subtitle track keys sorted ({kind: "audio" | "sub", by: "language" | "title"}), with
+    Settings' languages first; nothing is saved (the track editor saves the order like a drag)."""
     q = queue_of(request)
-    order = _sub_order(q, _entry(q, job_id), _sort_by(body))
+    kind = body.get("kind", "sub")
+    if kind not in ("audio", "sub"):
+        raise HTTPException(422, "kind: audio or sub")
+    order = _track_order(q, _entry(q, job_id), kind, _sort_by(body))
     if order is None:
-        raise HTTPException(
-            409, "This job's subtitles can't be sorted: its tracks aren't read, or its rule set picks them"
-        )
-    return {"subs": order}
+        raise HTTPException(409, "This job's tracks can't be sorted: they aren't read yet, or its rule set picks them")
+    return {"keys": order}
 
 
 @router.post("/jobs/sort-subs")
@@ -511,7 +512,7 @@ def sort_job_subs(request: Request, body: dict[str, Any] = Body(...)) -> dict[st
     for job_id in body.get("ids") or []:
         try:
             e = _entry(q, job_id)
-            if (order := _sub_order(q, e, by)) is None:
+            if (order := _track_order(q, e, "sub", by)) is None:
                 skipped.append(job_id)
                 continue
             q.update(job_id, overrides=with_sub_order(e.spec, e.plan, order))

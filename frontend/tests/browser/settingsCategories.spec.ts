@@ -415,7 +415,7 @@ test('the menus on Settings › Jobs show their whole choice in a 320 px wide wi
 const ABOUT: [string, string][] = [
   [
     'Jobs',
-    'The rule set, output names and subtitle rules new jobs start with, how subtitles sort, and whether test encodes measure their quality.',
+    'The rule set, output names and subtitle rules new jobs start with, how tracks sort, and whether test encodes measure their quality.',
   ],
   [
     'Queue & indexing',

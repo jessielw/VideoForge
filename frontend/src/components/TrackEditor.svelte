@@ -269,7 +269,7 @@
     commit(o)
   }
 
-  // Sorting the subtitles in one click: Settings' languages first, then A-Z by language or title, as the
+  // Sorting the tracks in one click: Settings' languages first, then A-Z by language or title, as the
   // server sorts them (core/subtitle_order.py, which templates and the queue's batch Sort use too). Saved
   // as the output order, like a drag, so a track can still be moved after it.
   let subsFirst = $state<{ first: string[]; kinds: boolean } | null>(null)
@@ -279,15 +279,20 @@
       .then((c) => (subsFirst = { first: c.subs_first, kinds: c.subs_kinds }))
       .catch(() => {})
   }
-  async function sortSubs(by: 'language' | 'title') {
+  // Audio sorts the same way; one language's audio keeps its order (copies beside their source).
+  async function sortTracks(by: 'language' | 'title') {
     try {
       await saves.flush() // the server sorts by the saved languages and titles
-      const { subs } = await api.subOrder(job.id, by)
-      const byKey = new Map(subRows.map((t) => [t.key, t]))
-      const sorted = subs.map((k) => byKey.get(k)).filter((t): t is SubTrack => !!t)
-      commit(draft(), audioRows, [...sorted, ...subRows.filter((t) => !subs.includes(t.key))])
+      const { keys } = await api.trackOrder(job.id, kind, by)
+      const byKey = new Map(rows.map((t) => [t.key, t]))
+      const sorted = keys.map((k) => byKey.get(k)).filter((t): t is Track => !!t)
+      const list = [...sorted, ...rows.filter((t) => !keys.includes(t.key))]
+      if (kind === 'audio') commit(draft(), list, subRows)
+      else commit(draft(), audioRows, list)
     } catch (e) {
-      toast.error("Couldn't sort the subtitles", { description: e instanceof Error ? e.message : String(e) })
+      toast.error(`Couldn't sort the ${kind === 'audio' ? 'audio' : 'subtitles'}`, {
+        description: e instanceof Error ? e.message : String(e),
+      })
     }
   }
 
@@ -991,6 +996,30 @@
             </DropdownMenu.Content>
           </DropdownMenu.Root>
         {/if}
+        <DropdownMenu.Root onOpenChange={(open) => open && loadSubsFirst()}>
+          <Tip text="Sort the {kind === 'audio' ? 'audio' : 'subtitle'} tracks A-Z, with Settings' languages first">
+            <DropdownMenu.Trigger disabled={!editable || rows.length < 2}>
+              {#snippet child({ props })}
+                <Button {...props} variant="outline"
+                  ><ArrowDownAZIcon />Sort<ChevronDownIcon class="size-3.5 text-muted-foreground" /></Button
+                >
+              {/snippet}
+            </DropdownMenu.Trigger>
+          </Tip>
+          <DropdownMenu.Content align="end" class="w-72">
+            <DropdownMenu.Label class="font-normal text-muted-foreground"
+              >{subsFirst === null
+                ? 'First: …'
+                : subsFirst.first.length
+                  ? `First: ${subsFirst.first.map(languageName).join(', ')}`
+                  : 'No languages first (Settings → Jobs)'}{kind === 'sub' && subsFirst?.kinds
+                ? '. Each language: forced, full, SDH, commentary'
+                : ''}</DropdownMenu.Label
+            >
+            <DropdownMenu.Item onSelect={() => sortTracks('language')}>By language</DropdownMenu.Item>
+            <DropdownMenu.Item onSelect={() => sortTracks('title')}>By title</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
         <Tip text="Add {kind === 'audio' ? 'audio' : 'subtitle'} files to this job">
           <Button variant="outline" onclick={() => (browsing = true)}><FilePlusIcon />Add files…</Button>
         </Tip>
@@ -1045,30 +1074,6 @@
                 Name untitled tracks<span class="ml-auto text-xs text-muted-foreground tabular-nums">{untitled}</span>
               </DropdownMenu.Item>
               <DropdownMenu.Item onSelect={() => nameSubs(true)}>Rename all kept tracks</DropdownMenu.Item>
-            </DropdownMenu.Content>
-          </DropdownMenu.Root>
-          <DropdownMenu.Root onOpenChange={(open) => open && loadSubsFirst()}>
-            <Tip text="Sort the subtitles A-Z, with Settings' languages first">
-              <DropdownMenu.Trigger disabled={!editable || subRows.length < 2}>
-                {#snippet child({ props })}
-                  <Button {...props} variant="outline" size="sm"
-                    ><ArrowDownAZIcon />Sort<ChevronDownIcon class="size-3.5 text-muted-foreground" /></Button
-                  >
-                {/snippet}
-              </DropdownMenu.Trigger>
-            </Tip>
-            <DropdownMenu.Content align="start" class="w-72">
-              <DropdownMenu.Label class="font-normal text-muted-foreground"
-                >{subsFirst === null
-                  ? 'First: …'
-                  : subsFirst.first.length
-                    ? `First: ${subsFirst.first.map(languageName).join(', ')}`
-                    : 'No languages first (Settings → Jobs)'}{subsFirst?.kinds
-                  ? '. Each language: forced, full, SDH, commentary'
-                  : ''}</DropdownMenu.Label
-              >
-              <DropdownMenu.Item onSelect={() => sortSubs('language')}>By language</DropdownMenu.Item>
-              <DropdownMenu.Item onSelect={() => sortSubs('title')}>By title</DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Root>
           {#if job && saveable.length}

@@ -1,7 +1,7 @@
 <script lang="ts">
   // A template's subtitles as rules: each track (source tracks and added files) takes the first rule
   // matching its language, format and traits, and is kept (with a title and flags) or left out; the
-  // tracks no rule matches are kept or left out. Kept tracks go in rule order, and a default set by a
+  // tracks no rule matches are kept or left out. Kept tracks go in rule order (or sorted: sort), and a default set by a
   // rule goes to the first track it reaches only.
   import ArrowDownIcon from '@lucide/svelte/icons/arrow-down'
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up'
@@ -95,8 +95,8 @@
   {:else}
     <p class="text-xs text-muted-foreground">
       Each subtitle track, added files too, takes the first rule it matches, and an empty field matches anything. Kept
-      tracks go in rule order. A rule that sets Default gives it to the first track it reaches, and every other subtitle
-      has it off. {appliedNote}
+      tracks go in rule order, or sorted by language or title (Order, below). A rule that sets Default gives it to the
+      first track it reaches, and every other subtitle has it off. {appliedNote}
     </p>
     {#each value.rules as r, i (i)}
       <div class="space-y-3 rounded-lg border p-3" role="group" aria-label="Rule {i + 1}">
@@ -230,7 +230,7 @@
         </label>
       </Tip>
       <Tip
-        text="By language or by title: the languages in Settings → Jobs → Subtitle sort go first, then the rest A–Z, whatever rule kept them"
+        text="By language or by title: the languages in Settings → Jobs → Track sort go first, then the rest A–Z, whatever rule kept them"
       >
         <label class="flex items-center gap-2 text-sm text-muted-foreground">
           Order

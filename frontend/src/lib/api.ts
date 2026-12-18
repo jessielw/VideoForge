@@ -338,8 +338,9 @@ export const api = {
   jobs: () => get<JobSummary[]>('/api/jobs'),
   job: (id: string) => get<JobDetail>(`/api/jobs/${id}`),
   update: (id: string, changes: SpecChanges) => patch<JobDetail>(`/api/jobs/${id}`, changes),
-  // subtitle track keys sorted with Settings' languages first; nothing is saved
-  subOrder: (id: string, by: 'language' | 'title') => post<{ subs: string[] }>(`/api/jobs/${id}/sub-order`, { by }),
+  // audio or subtitle track keys sorted with Settings' languages first; nothing is saved
+  trackOrder: (id: string, kind: 'audio' | 'sub', by: 'language' | 'title') =>
+    post<{ keys: string[] }>(`/api/jobs/${id}/track-order`, { kind, by }),
   sortSubs: (ids: string[], by: 'language' | 'title') =>
     post<{ updated: string[]; skipped: string[] }>('/api/jobs/sort-subs', { ids, by }),
   apply: (ids: string[], changes: SpecChanges) =>

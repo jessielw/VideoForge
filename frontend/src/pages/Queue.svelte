@@ -2287,7 +2287,7 @@
                 >
               </div>
               <p class="text-xs text-muted-foreground">
-                Each job's subtitles, with the languages in Settings → Jobs → Subtitle sort first, then the rest A–Z. A
+                Each job's subtitles, with the languages in Settings → Jobs → Track sort first, then the rest A–Z. A
                 job keeps its other track choices.
               </p>
             </Card.Root>

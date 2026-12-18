@@ -196,10 +196,10 @@ async function fixture(page: Page, extra: SubTrack[] = []) {
       '/api/filter-presets': [],
       '/api/config': { subs_first: ['en'], subs_kinds: true }, // the Sort menu's label
       // the server's sort (core/subtitle_order.py; tested there): one order per way
-      '/api/jobs/names/sub-order':
+      '/api/jobs/names/track-order':
         request.method() === 'POST' && request.postDataJSON().by === 'title'
-          ? { subs: ['id:2', 'id:3', 'id:6', 'id:5', 'id:4'] }
-          : { subs: ['id:3', 'id:2', 'id:5', 'id:6'] }, // id:4 missing: kept after the rest
+          ? { keys: ['id:2', 'id:3', 'id:6', 'id:5', 'id:4'] }
+          : { keys: ['id:3', 'id:2', 'id:5', 'id:6'] }, // id:4 missing: kept after the rest
       '/api/config/encoders': [],
       '/api/config/video-options/x265': { dashes: '--', options: [] },
     }

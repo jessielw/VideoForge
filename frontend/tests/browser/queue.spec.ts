@@ -774,6 +774,23 @@ test('several jobs: the template line reads as one sentence when the template se
   expect(errors).toEqual([])
 })
 
+test("several jobs: Sort by title sorts every selected job's subtitles and says which were skipped", async ({
+  page,
+}) => {
+  const { errors } = await queueFixture(page, 3)
+  const sent: unknown[] = []
+  await page.route('**/api/jobs/sort-subs', (route) => {
+    sent.push(route.request().postDataJSON())
+    return route.fulfill({ json: { updated: ['job-0', 'job-1'], skipped: ['job-2'] } })
+  })
+  await expect(page.getByRole('status')).toContainText('3 of 3 jobs match')
+  await page.getByRole('button', { name: 'Select matching jobs', exact: true }).click()
+  await page.getByRole('button', { name: 'Sort by title', exact: true }).click()
+  await expect.poll(() => sent).toEqual([{ ids: ['job-0', 'job-1', 'job-2'], by: 'title' }])
+  await expect(page.getByText('Subtitles sorted by title in 2 jobs, 1 skipped', { exact: false })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
 test("Index on one job it can't take says why, about that one job", async ({ page }) => {
   const { errors } = await queueFixture(page, 3)
   await page.route('**/api/queue/index', (route) => route.fulfill({ json: { taken: [] } }))
