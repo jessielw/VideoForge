@@ -47,7 +47,7 @@
 
   let { jobId }: { jobId: string } = $props()
 
-  type Tab = 'video' | 'encoder' | 'audio' | 'subs' | 'output' | 'log' | 'issues'
+  type Tab = 'video' | 'encoder' | 'audio' | 'subs' | 'output' | 'commands' | 'log' | 'issues'
   let tab = $state<Tab>('video')
   let job = $state<JobDetail | null>(null)
   let error = $state('')
@@ -100,7 +100,7 @@
       .catch(() => seq === commandsSeq && (commands = []))
   }
   $effect(() => {
-    if ((tab === 'encoder' || tab === 'output') && job?.plan && !pending) refreshCommands()
+    if ((tab === 'commands' || tab === 'output') && job?.plan && !pending) refreshCommands()
   })
 
   function save(changes: SpecChanges): Promise<void> {
@@ -152,6 +152,7 @@
     { id: 'audio', label: 'Audio' },
     { id: 'subs', label: 'Subtitles' },
     { id: 'output', label: 'Output' },
+    { id: 'commands', label: 'Commands' },
     { id: 'log', label: 'Log' },
   ]
   const problems = $derived((job?.issues ?? []).filter((i) => i.severity !== 'info'))
@@ -294,7 +295,10 @@
       >
         {#each TABS as t (t.id)}
           <Tabs.Trigger value={t.id} id="job-tab-{t.id}" aria-controls="job-tab-panel" class="px-3"
-            >{t.label}</Tabs.Trigger
+            >{t.label}{#if t.id === 'commands' && job?.edits_reset?.length}<span
+                class="ml-1 size-1.5 rounded-full bg-amber-500"
+                aria-label="(an edit was reset)"
+              ></span>{/if}</Tabs.Trigger
           >
         {/each}
         {#if issuesTab}
@@ -386,8 +390,17 @@
                 onapply={(crf) => job && save({ encoder: { ...job.spec.encoder, crf } })}
               />
             {/if}
-            <CommandList {jobId} {commands} {editable} editsReset={job.edits_reset ?? []} onchanged={refreshCommands} />
+            <p class="text-sm text-muted-foreground">
+              Every command this job runs, and the audio ones to edit, are on the
+              <button type="button" class="underline underline-offset-2" onclick={() => (tab = 'commands')}
+                >Commands</button
+              > tab.
+            </p>
           </div>
+        </div>
+      {:else if tab === 'commands'}
+        <div class="max-w-5xl">
+          <CommandList {jobId} {commands} {editable} editsReset={job.edits_reset ?? []} onchanged={refreshCommands} />
         </div>
       {:else if tab === 'audio' || tab === 'subs'}
         {@const kind = tab === 'audio' ? 'audio' : 'sub'}

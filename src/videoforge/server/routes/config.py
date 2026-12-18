@@ -20,7 +20,7 @@ from fastapi import APIRouter, Body, HTTPException, Request
 
 from videoforge.core import custom_audio
 from videoforge.core.actions import ACTION_LABELS, JOB_TOKENS, QUEUE_TOKENS, Action
-from videoforge.core.config import with_tools
+from videoforge.core.config import PROJECT_ROOT, tools_dir, with_tools
 from videoforge.core.custom_audio import TOOL_MACROS, CustomAudioEncoder
 from videoforge.core.execute.audio import AUDIO_MACROS, ENCODES, AudioEncode, audio_macros
 from videoforge.core.execute.control import Priority
@@ -62,6 +62,8 @@ def _state(request: Request) -> dict[str, Any]:
     base_tools, tools = asdict(s.base_config.tools), asdict(s.config.tools)
     ids = s.rule_set_ids
     rule_sets = s.queue.rule_sets
+    # the macros whose value is the same for every job (the macros page shows it)
+    fixed = {t: tools[t] for t in TOOL_MACROS} | {"tools_dir": str(tools_dir()), "app_dir": str(PROJECT_ROOT)}
     return {
         "tools": [
             {
@@ -114,7 +116,9 @@ def _state(request: Request) -> dict[str, Any]:
         "custom_audio_problems": {
             e.id: e.problems(allow_commands=s.base_config.allow_commands) for e in saved.custom_audio
         },
-        "audio_macros": [{"token": d.token, "help": d.help, "list": d.list} for d in AUDIO_MACROS],
+        "audio_macros": [
+            {"token": d.token, "help": d.help, "list": d.list, "value": fixed.get(d.name)} for d in AUDIO_MACROS
+        ],
         "custom_audio_tools": [f"%{t}%" for t in TOOL_MACROS],
         "plugins": describe_plugins(s.plugins.report, saved.disabled_plugins) | {"folder": str(s.settings.plugins_dir)},
     }

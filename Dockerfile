@@ -242,7 +242,7 @@ RUN mkdir -p /data /tools /home/videoforge && chmod 0777 /data /tools /home/vide
 ENV VIDEOFORGE_ROOT=/app HOME=/home/videoforge PATH=/app/.venv/bin:/opt/vf/bin:$PATH PYTHONUNBUFFERED=1
 # serve's settings as variables, for a template to change: 0.0.0.0 inside the container; publish the port on
 # the host's 127.0.0.1 (the login is off until set in Settings > Access). VIDEOFORGE_ALLOW_HOST adds the address you open it at.
-ENV VIDEOFORGE_HOST=0.0.0.0 VIDEOFORGE_DATA_DIR=/data
+ENV VIDEOFORGE_HOST=0.0.0.0 VIDEOFORGE_DATA_DIR=/data VIDEOFORGE_TOOLS_DIR=/tools
 VOLUME ["/data"]
 EXPOSE 8765
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \

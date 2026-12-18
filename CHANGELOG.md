@@ -10,8 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Recent folders** in every **Browse…**: a button beside **Up** (or Alt+R) jumps to a folder you picked from lately, in any browser, or to a pinned output folder.
 - **Bit depth** for FLAC audio: the source's (the default), 16-bit or 24-bit.
-- **Edit a job's audio commands** before it runs, in the job's **Encoder** tab. An edit holds until a setting changes that step's command; VideoForge then uses its own again, and the job and its log say so.
-- **Custom audio encoders** (Settings → Presets): your own audio encodes, written as one command or two piped ones with macros such as `%source%`, `%filters%` and `%output%`, with their own options, layouts and bitrate. They're offered beside the built-in encoders in jobs, templates and audio presets, and are kept in configuration backups. Each command starts with a configured tool unless `[actions] commands = true`.
+- A job's **Commands** tab lists every command it runs, in full.
+- **Edit a job's audio commands** before it runs, on its **Commands** tab. An edit holds until a setting changes that step's command; VideoForge then uses its own again, and the job and its log say so.
+- **Custom audio encoders** (Settings → Presets): your own audio encodes, written as one command or two piped ones with macros such as `%source%`, `%filters%` and `%output%`, with their own options, layouts and bitrate. They're offered beside the built-in encoders in jobs, templates and audio presets, and are kept in configuration backups. A custom encoder can add its own ffmpeg filter (such as a dither to 16-bit) and run a program from the tools folder (`%tools_dir%`); any other program needs `[actions] commands = true`. **All macros** opens the full list, with this server's tool and folder paths, in a tab of its own.
 - The Video tab names the subtitle a job burns in (under Filters) and says where it's drawn: placed on the cropped picture, on the full picture, or before the crop for VobSub.
 
 ### Changed

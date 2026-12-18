@@ -51,6 +51,7 @@
       bitrate_max: 2048,
       options: [],
       normalize: true,
+      filter: '',
     }
   }
 
@@ -116,6 +117,7 @@
       Your own audio encodes, written as commands with macros. They're offered beside the built-in encoders in every
       job, template and audio preset.
     </span>
+    <Button variant="ghost" href="#/macros" target="_blank" rel="noopener">All macros ↗</Button>
     {#if editing === null}
       <Button variant="outline" {disabled} onclick={() => open(encoders.length)}><PlusIcon />Add encoder</Button>
     {/if}
@@ -212,6 +214,16 @@
         </label>
       </div>
 
+      <label class="grid gap-1 text-xs text-muted-foreground"
+        >Filter (optional): an ffmpeg filter added last to %filters%, e.g. a dither to 16-bit
+        <Input
+          class="font-mono text-xs"
+          bind:value={draft.filter}
+          placeholder="aresample=osf=s16:dither_method=improved_e_weighted"
+          spellcheck="false"
+        />
+      </label>
+
       <div class="space-y-2">
         <span class="text-xs text-muted-foreground">
           {draft.commands.length > 1 ? 'Commands (the first is piped into the second)' : 'Command'}
@@ -235,7 +247,7 @@
           >
         {/if}
         <p class="text-xs text-muted-foreground">
-          Each command starts with a tool: {tools.join(', ')}{allowCommands
+          Each command starts with a tool ({tools.join(', ')}) or a program in %tools_dir%{allowCommands
             ? ', or any program (videoforge.toml allows commands)'
             : '. Another program needs [actions] commands = true in videoforge.toml'}. Quote a word with spaces in
           double quotes; %% is a literal %. The mux applies the source's delay.
@@ -274,7 +286,14 @@
       </div>
 
       <details class="text-xs">
-        <summary class="cursor-pointer text-muted-foreground">Macros</summary>
+        <summary class="cursor-pointer text-muted-foreground"
+          >Macros <a
+            class="ml-2 underline underline-offset-2 hover:text-foreground"
+            href="#/macros"
+            target="_blank"
+            rel="noopener">Open the full list in a new tab ↗</a
+          ></summary
+        >
         <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
           {#each macros as m (m.token)}
             <dt class="font-mono">{m.token}</dt>

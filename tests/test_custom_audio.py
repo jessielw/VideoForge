@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 import shutil
 import subprocess
@@ -187,3 +188,76 @@ def test_for_real(tmp_path):
     subprocess.run(cmd.argvs[0], check=True)
     probe = subprocess.run([FFMPEG, "-hide_banner", "-i", str(cmd.output)], capture_output=True, text=True).stderr
     assert "flac" in probe and "(24 bit)" in probe
+
+
+def test_a_program_in_the_tools_folder_runs_without_the_commands_switch(tmp_path, monkeypatch):
+    monkeypatch.setenv("VIDEOFORGE_TOOLS_DIR", str(tmp_path / "tools"))
+    ok = flac24(commands=["%tools_dir%/sox/sox.exe %source% %output%"])
+    assert ok.problems() == []
+    for bad in ("%tools_dir%/../sox.exe", "%tools_dir%/%opt:level%.exe", "%tools_dir%", "C:/sox.exe"):
+        assert any("must start with a tool" in p for p in flac24(commands=[f"{bad} %output%"]).problems()), bad
+    register([ok])
+    p = planned(A.custom("flac24"), "2.0", "2.0")
+    (argv,) = audio_command(p, 0, Path("in dir/in.mkv"), Path("tmp"), AudioSettings(), TOOLS).argvs
+    assert argv[:2] == (str(tmp_path / "tools") + "/sox/sox.exe", "in dir/in.mkv".replace("/", str(Path("/"))))
+
+
+def test_path_macros():
+    from videoforge.core.config import PROJECT_ROOT
+    from videoforge.core.execute.audio import audio_macros
+
+    p = planned(A.FLAC)
+    values = audio_macros(p, Path("D:/Movies/A Film.mkv"), Path("tmp/audio0_en.flac"), Path("tmp"), TOOLS)
+    assert values["source_dir"] == str(Path("D:/Movies")) and values["source_name"] == "A Film"
+    assert values["output_name"] == "audio0_en" and values["app_dir"] == str(PROJECT_ROOT)
+    assert values["tools_dir"] == str(PROJECT_ROOT / "tools")
+
+
+DITHER_DTS = "aresample=48000:osf=s16:filter_size=32:dither_method=triangular_hp"
+
+
+def flac16(tools_dir: Path) -> CustomAudioEncoder:
+    """A 16-bit FLAC encoder as a user's script makes it: ffmpeg dithers, flac (from the tools folder) encodes."""
+    return flac24(
+        id="flac16-dts",
+        options=[],
+        filter=DITHER_DTS,
+        commands=[
+            "%ffmpeg% -hide_banner -v error -i %source% -map 0:a:%track% %filters% -c:a pcm_s16le -f wav -",
+            "%tools_dir%/flac/flac.exe -8 -e -f --verify -j 0 --ignore-chunk-sizes -o %output% -",
+        ],
+    )
+
+
+def test_own_filter_goes_last_in_filters(tmp_path, monkeypatch):
+    monkeypatch.setenv("VIDEOFORGE_TOOLS_DIR", str(tmp_path / "tools"))
+    enc = flac16(tmp_path)
+    assert enc.problems() == []
+    register([enc])
+    p = planned(A.custom("flac16-dts"), "7.1", "5.1")
+    ffmpeg, flac = audio_command(p, 0, Path("in.mkv"), Path("tmp"), AudioSettings(), TOOLS).argvs
+    assert ffmpeg[ffmpeg.index("-af") + 1] == f"aformat=channel_layouts=5.1,{DITHER_DTS}"
+    assert flac[0].endswith("flac.exe") and flac[-3:] == ("-o", str(Path("tmp/audio0_en.flac")), "-")
+    assert any(
+        "needs %filters%" in x for x in flac24(filter="volume=2", commands=["%ffmpeg% -i %source% %output%"]).problems()
+    )
+    assert any("unknown macros" in x for x in flac24(filter="aresample=%rate%", commands=[FLAC24]).problems())
+
+
+@pytest.mark.skipif(FFMPEG is None, reason="needs ffmpeg")
+def test_own_filter_for_real(tmp_path):
+    """The ffmpeg half: a 24-bit 44.1 kHz source comes out 16-bit 48 kHz, dithered."""
+    src = tmp_path / "src.wav"
+    subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=1:sample_rate=44100", "-c:a",
+                    "pcm_s24le", str(src)], check=True)  # fmt: skip
+    enc = flac24(id="dither", filter=DITHER_DTS, options=[], commands=[
+        "%ffmpeg% -v error -i %source% -map 0:a:%track% %filters% -c:a pcm_s16le %output%"])  # fmt: skip
+    register([replace(enc, suffix=".wav")])
+    p = planned(A.custom("dither"), "1.0", "1.0")
+    p.source.index = 0
+    cmd = audio_command(
+        p, 0, src, tmp_path, AudioSettings(), Tools(mkvmerge="", deezy="", dee="", truehdd="", qaac="", ffmpeg=FFMPEG)
+    )
+    subprocess.run(cmd.argvs[0], check=True)
+    probe = subprocess.run([FFMPEG, "-hide_banner", "-i", str(cmd.output)], capture_output=True, text=True).stderr
+    assert "pcm_s16le" in probe and "48000 Hz" in probe

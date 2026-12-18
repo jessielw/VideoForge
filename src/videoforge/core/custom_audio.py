@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 import re
 
 from videoforge.core.arguments import split_args
+from videoforge.core.config import in_tools_dir, tools_dir
 from videoforge.core.execute.audio import (
     ALL_LAYOUTS,
     AUDIO_MACROS,
@@ -25,7 +26,7 @@ from videoforge.core.execute.audio import (
     EncodeOption,
     set_custom_encodes,
 )
-from videoforge.core.macros import unknown
+from videoforge.core.macros import names, unknown
 from videoforge.core.models import CUSTOM_ENCODER_ID, AudioAction, AudioCodec, Layout
 from videoforge.core.plan_io import from_json, to_json
 
@@ -63,6 +64,7 @@ class CustomAudioEncoder:
     bitrate_max: int = 2048
     options: list[CustomOption] = field(default_factory=list)
     normalize: bool = False  # offers Normalize (peak, loudness, dynamic), applied in %filters%
+    filter: str = ""  # its own ffmpeg filter (macros allowed), last in %filters%: e.g. a dither to 16-bit
 
     @property
     def action(self) -> AudioAction:
@@ -115,11 +117,17 @@ class CustomAudioEncoder:
             options = [n.removeprefix("opt:") for n in re.findall(r"%(opt:[^%]*)%", command)]
             if missing := [k for k in options if f"opt:{k}" not in macros]:
                 out.append(f"{where} uses options it doesn't have: {', '.join(missing)}")
-            if not allow_commands and words[0] not in {f"%{t}%" for t in TOOL_MACROS}:
+            if not allow_commands and not program_allowed(words[0]):
                 out.append(
-                    f"{where} must start with a tool: {', '.join(f'%{t}%' for t in TOOL_MACROS)}. Another program "
-                    "needs `[actions] commands = true` in videoforge.toml"
+                    f"{where} must start with a tool ({', '.join(f'%{t}%' for t in TOOL_MACROS)}) or a program in "
+                    "%tools_dir%. Another program needs `[actions] commands = true` in videoforge.toml"
                 )
+        if bad := [n for n in unknown(self.filter, macros) if n not in ("filters", "af")]:
+            out.append(f"The filter uses unknown macros: {', '.join(f'%{b}%' for b in bad)}")
+        if any(f"%{n}%" in self.filter for n in ("filters", "af")):
+            out.append("The filter can't use %filters% or %af%: it is part of them")
+        if self.filter.strip() and not any("%filters%" in c or "%af%" in c for c in self.commands):
+            out.append("A filter needs %filters% (or %af%) in a command, where it goes")
         if self.commands and not any("%output%" in c for c in self.commands):
             out.append("A command must write %output%: the file the job muxes")
         return out
@@ -141,6 +149,7 @@ class CustomAudioEncoder:
                 *(NORMALIZE_OPTIONS if self.normalize else ()),
             ),
             templates=tuple(self.commands),
+            filter=self.filter.strip(),
         )
 
     def to_json(self) -> dict:
@@ -155,6 +164,16 @@ class CustomAudioEncoder:
         except (KeyError, TypeError) as e:
             raise ValueError(f"A custom audio encoder is missing {e}") from None
         return replace(enc, id=str(enc.id).strip(), suffix=str(enc.suffix).strip())
+
+
+def program_allowed(word: str) -> bool:
+    """True when a command's first word runs a tool, or a program in the tools folder (%tools_dir%\\sox\\sox.exe):
+    the programs a command may run without `[actions] commands = true`. Another macro in a tools-folder path
+    isn't allowed, since its value could lead out of the folder."""
+    if word in {f"%{t}%" for t in TOOL_MACROS}:
+        return True
+    rest = word.removeprefix("%tools_dir%")
+    return rest != word and not names(rest) and "%" not in rest and in_tools_dir(str(tools_dir()) + rest)
 
 
 def load(value: object) -> list[CustomAudioEncoder]:

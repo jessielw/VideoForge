@@ -1,7 +1,8 @@
-// Hash routes: #/new, #/queue, #/queue/<job id>, #/templates, #/tools, #/log, #/settings.
-export type Page = 'new' | 'queue' | 'templates' | 'tools' | 'log' | 'settings'
+// Hash routes: #/new, #/queue, #/queue/<job id>, #/templates, #/tools, #/log, #/settings, #/macros (the command
+// macros, opened in a tab of its own from the custom audio encoders).
+export type Page = 'new' | 'queue' | 'templates' | 'tools' | 'log' | 'settings' | 'macros'
 
-const PAGES: Page[] = ['new', 'queue', 'templates', 'tools', 'log', 'settings']
+const PAGES: Page[] = ['new', 'queue', 'templates', 'tools', 'log', 'settings', 'macros']
 
 class Router {
   page = $state<Page>('new')

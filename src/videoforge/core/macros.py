@@ -82,6 +82,20 @@ def expand(template: str, values: Mapping[str, MacroValue]) -> tuple[str, ...]:
     return tuple(out)
 
 
+def fill(text: str, values: Mapping[str, MacroValue]) -> str:
+    """The macros in one piece of text (not split into words, e.g. an ffmpeg filter). A list macro isn't allowed."""
+
+    def one(m: re.Match[str]) -> str:
+        if not m.group(1):
+            return "%"
+        value = _value(m.group(1), values)
+        if isinstance(value, tuple):
+            raise ValueError(f"%{m.group(1)}% is a list of arguments: it can't be used in {text}")
+        return value
+
+    return _MACRO.sub(one, text)
+
+
 def _value(name: str, values: Mapping[str, MacroValue]) -> MacroValue:
     if name in values:
         return values[name]

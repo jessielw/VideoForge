@@ -234,12 +234,14 @@ export interface CustomAudioEncoder {
   bitrate_max: number
   options: CustomAudioOption[]
   normalize: boolean
+  filter: string // its own ffmpeg filter (macros allowed), last in %filters%
 }
 
 export interface AudioMacro {
   token: string // e.g. %source%
   help: string
   list: boolean // a whole argument, which becomes 0..n arguments
+  value: string | null // the same for every job (a tool's path, a folder); null: it depends on the job
 }
 
 // The layouts and bitrates an audio encode takes (or one of its modes does).

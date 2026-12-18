@@ -71,3 +71,12 @@ def test_piped_commands_are_edited_one_line_each():
     lines = edits.command_line(step.argvs)
     edit, _ = edits.parse([lines[0], lines[1].replace("127", "91")], step)
     assert edit.argvs[1][2] == "91" and edit.argvs[0] == step.argvs[0]
+
+
+def test_a_program_in_the_tools_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("VIDEOFORGE_TOOLS_DIR", str(tmp_path / "tools"))
+    sox = tmp_path / "tools" / "sox" / "sox.exe"
+    edit, _ = edits.parse([f'"{sox}" in.mkv {OUT}'], audio())
+    assert edit.argvs[0][0] == str(sox)
+    with pytest.raises(ValueError, match="tools folder"):
+        edits.parse([f'"{tmp_path / "tools" / ".." / "sox.exe"}" in.mkv {OUT}'], audio())

@@ -20,6 +20,7 @@ import json
 import subprocess
 
 from videoforge.core.arguments import split_args
+from videoforge.core.config import in_tools_dir, tools_dir
 from videoforge.core.job import CommandEdit
 from videoforge.core.pipeline.steps import Step
 
@@ -58,10 +59,10 @@ def parse(texts: Sequence[str], generated: Step, *, allow_commands: bool = False
             raise ValueError(f"{where} has an unclosed double quote") from None
         if not argv:
             raise ValueError(f"{where} is empty")
-        if argv[0] != made[0] and not allow_commands:
+        if argv[0] != made[0] and not allow_commands and not in_tools_dir(argv[0]):
             raise ValueError(
-                f"{where} must still run {made[0]}. Another program needs `[actions] commands = true` in "
-                "videoforge.toml"
+                f"{where} must still run {made[0]}, or a program in VideoForge's tools folder ({tools_dir()}). "
+                "Another program needs `[actions] commands = true` in videoforge.toml"
             )
         argvs.append(argv)
     warnings = []
