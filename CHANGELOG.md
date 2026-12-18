@@ -4,15 +4,26 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Custom audio encoders** (Settings → Presets): your own audio encodes, written as one command or two piped ones with macros such as `%source%`, `%filters%` and `%output%`, with their own options, layouts and bitrate. They're offered beside the built-in encoders in jobs, templates and audio presets, and are kept in configuration backups. A custom encoder can add its own ffmpeg **Filter** (such as a dither to 16-bit), placed last in `%filters%`.
+- **Command macros page**: **All macros ↗** opens every macro in a browser tab of its own, with search, a copy button for each, and this server's tool and folder paths.
+- Path macros `%source_dir%`, `%source_name%`, `%output_name%` and `%app_dir%`, and `%tools_dir%`: the folder for your own tools (`tools` beside VideoForge, `/tools` in Docker). A command may run a program inside it without `[actions] commands = true`; any other program still needs that.
+- A job's **Commands** tab lists every command it runs, in order and in full.
+- **Edit a job's commands** before it runs, on its **Commands** tab: the audio and video encodes, and a remux's mux. An edit holds until a setting changes that step's command; VideoForge then uses its own again, and the job (a dot on the tab) and its log say so. A step that can't be edited says why. A rule set can refuse edits (`RuleSet.command_edits = False`).
+- **Bit depth** for FLAC audio: the source's (the default), 16-bit or 24-bit.
+
+### Fixed
+
+- Copy buttons work when VideoForge is opened over plain http from another machine (Docker on a LAN), where browsers turn the clipboard off; before, some said copied without copying.
+
 ## [0.3.2] - 2026-12-17
 
 ### Added
 
 - **Recent folders** in every **Browse…**: a button beside **Up** (or Alt+R) jumps to a folder you picked from lately, in any browser, or to a pinned output folder.
-- **Bit depth** for FLAC audio: the source's (the default), 16-bit or 24-bit.
-- A job's **Commands** tab lists every command it runs, in full.
-- **Edit a job's encode and mux commands** (audio, video, and a remux's mux) before it runs, on its **Commands** tab. A rule set can refuse edits (`RuleSet.command_edits = False`). An edit holds until a setting changes that step's command; VideoForge then uses its own again, and the job and its log say so.
-- **Custom audio encoders** (Settings → Presets): your own audio encodes, written as one command or two piped ones with macros such as `%source%`, `%filters%` and `%output%`, with their own options, layouts and bitrate. They're offered beside the built-in encoders in jobs, templates and audio presets, and are kept in configuration backups. A custom encoder can add its own ffmpeg filter (such as a dither to 16-bit) and run a program from the tools folder (`%tools_dir%`); any other program needs `[actions] commands = true`. **All macros** opens the full list, with this server's tool and folder paths, in a tab of its own.
 - The Video tab names the subtitle a job burns in (under Filters) and says where it's drawn: placed on the cropped picture, on the full picture, or before the crop for VobSub.
 
 ### Changed
@@ -26,7 +37,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Copy buttons work when VideoForge is opened over plain http from another machine (Docker on a LAN), where browsers turn the clipboard off; before, some said copied without copying.
 - AutoQPF's chapters for a source without any now start every 5% of the runtime (0, 5, 10 … 95%). The chapter at 5% was missing, and a last one sat at the very end of the file.
 - A source chapter named in several languages (`en:Credits - de:Abspann`) gets the first language's name only, instead of `Credits - de:Abspann`.
 - **Pause after pass 1** no longer shows on a job already on pass 2. Set then, it stayed on and paused the job's next run after pass 1 instead.
