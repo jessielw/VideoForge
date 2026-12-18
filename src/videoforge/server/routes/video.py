@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from fractions import Fraction
+import logging
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -45,6 +46,8 @@ from videoforge.core.video.settings import Crop
 from videoforge.core.video.vs import ClipInfo, ScriptError
 from videoforge.server.queue import Entry, JobQueue
 from videoforge.server.views import encode_compare
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/jobs/{job_id}/video")
 ScriptStage = Literal["source", "crop", "output"]  # the job's own script's
@@ -258,5 +261,10 @@ def detect_crop(request: Request, job_id: str, samples: int = 20) -> dict[str, A
             q: JobQueue = request.app.state.queue
             crop, origin = auto_crop(e.spec, e.source_video, q.app.tools.dovi_tool, detected)
     except (ScriptError, FrameError, PreviewError) as ex:
+        logger.warning("%s: auto-crop failed: %s: %s", e.spec.name, type(ex).__name__, ex)
         raise _failed(ex, e) from None
+    except HTTPException as ex:
+        logger.warning("%s: auto-crop refused: %s", e.spec.name, ex.detail)
+        raise
+    logger.info("%s: auto-crop: %s, from %s", e.spec.name, crop, origin)
     return to_json(crop) | {"origin": origin}

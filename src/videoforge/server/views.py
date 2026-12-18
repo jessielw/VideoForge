@@ -138,6 +138,7 @@ def summary(e: Entry, groups: Mapping[str, str] | None = None) -> dict[str, Any]
         "index_wait_reason": e.index_wait_reason if e.index_held else "",
         "index_held": e.index_held,  # waiting in the lane while an encode reads its disk
         "sample_waiting": e.sample_percent is not None and not e.sampling,  # in the lane for a test encode
+        "queue_after_crop": e.queue_after_crop,  # queued with its auto crop pending: queued once it's cropped
         "sample_error": e.sample_error,
         "searching": e.search is not None,  # the lane's test encode is a CRF search
         "search_error": e.search_error,

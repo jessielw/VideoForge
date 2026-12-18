@@ -510,6 +510,8 @@
       cropOrigin = origin
       vv.cropView = true
       commit(0)
+    } catch (e) {
+      toast.error('Auto crop failed', { description: e instanceof Error ? e.message : String(e) })
     } finally {
       detecting = false
     }

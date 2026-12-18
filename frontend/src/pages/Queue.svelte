@@ -2016,6 +2016,9 @@
                           {job.index_wait_reason || 'Waiting for the encode reading this disk'}
                         </Tip>
                       {/if}
+                      {#if job.queue_after_crop}
+                        <div class="text-xs text-muted-foreground">Queued once auto crop is done</div>
+                      {/if}
                       {#if job.index_error && job.status !== 'indexing'}
                         <Tip class="mt-0.5 block truncate text-xs text-warning" text={job.index_error}>
                           Index failed: {job.index_error}
