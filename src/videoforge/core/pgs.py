@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 import io
 from pathlib import Path
 import struct
+from typing import cast
 
 from videoforge.core import matroska
 
@@ -381,7 +382,10 @@ def _scale(
     scaled = canvas.convert("RGBa").resize(size, Image.Resampling.LANCZOS).convert("RGBA")
     indexed = scaled.quantize(colors=255, method=Image.Quantize.FASTOCTREE)
     colors = indexed.getpalette("RGBA") or []
-    palette = tuple((i, *_ycrcb(*colors[i * 4 : i * 4 + 3], hd), colors[i * 4 + 3]) for i in range(len(colors) // 4))
+    palette = tuple(
+        (i, *_ycrcb(colors[i * 4], colors[i * 4 + 1], colors[i * 4 + 2], hd), colors[i * 4 + 3])
+        for i in range(len(colors) // 4)
+    )
     w, h = size
     data = indexed.tobytes()
     rle = rle_encode([data[r * w : (r + 1) * w] for r in range(h)])
@@ -418,7 +422,10 @@ def place(
     video's size, which the crop counts in: a track made for another size (a UHD disc's 1080p PGS) has the crop
     scaled to its own frame, which SubText stretches onto the cropped picture. sets may be the track's captions()
     already (a caller placing one track for several crops reads it once)."""
-    caps = sets if sets and isinstance(sets[0], Caption) else captions(sets)  # type: ignore[arg-type]
+    if sets and isinstance(sets[0], Caption):
+        caps = cast("list[Caption]", sets)
+    else:
+        caps = captions(cast("list[DisplaySet]", sets))
     if not caps:
         return Placement([], 0, 0, 0, 0, 0, 0)
     vw, vh = caps[0].video_width, caps[0].video_height
