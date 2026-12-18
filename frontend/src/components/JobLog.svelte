@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { copyText } from '../lib/clipboard'
   // A job's last run, step by step: status, command line, exit code, time, error and output.
   // The running step and a failed one open by themselves; the others on click. "Full log"
   // shows every line of the job as one text, as before.
@@ -114,11 +115,11 @@
 
   async function copy(s: StepRun) {
     try {
-      await navigator.clipboard.writeText(s.command)
+      await copyText(s.command)
       copied = s.id
       setTimeout(() => (copied = ''), 1500)
     } catch {
-      /* no clipboard (e.g. not a secure context) */
+      /* the browser refused both ways of copying */
     }
   }
 

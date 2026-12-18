@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { toast } from 'svelte-sonner'
+  import { copyText } from '../lib/clipboard'
   // Every macro a custom audio encoder's command can use (core/execute/audio.py's AUDIO_MACROS), with its value
   // where it's the same for every job. Opened in a tab of its own beside Settings › Presets.
   import CheckIcon from '@lucide/svelte/icons/check'
@@ -31,7 +33,12 @@
   })
 
   async function copy(text: string) {
-    await navigator.clipboard?.writeText(text)
+    try {
+      await copyText(text)
+    } catch {
+      toast.error(`Couldn't copy: select ${text} and copy it yourself`)
+      return
+    }
     copied = text
     setTimeout(() => copied === text && (copied = ''), 1500)
   }

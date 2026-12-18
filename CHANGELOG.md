@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Copy buttons work when VideoForge is opened over plain http from another machine (Docker on a LAN), where browsers turn the clipboard off; before, some said copied without copying.
 - AutoQPF's chapters for a source without any now start every 5% of the runtime (0, 5, 10 … 95%). The chapter at 5% was missing, and a last one sat at the very end of the file.
 - A source chapter named in several languages (`en:Credits - de:Abspann`) gets the first language's name only, instead of `Credits - de:Abspann`.
 - **Pause after pass 1** no longer shows on a job already on pass 2. Set then, it stayed on and paused the job's next run after pass 1 instead.

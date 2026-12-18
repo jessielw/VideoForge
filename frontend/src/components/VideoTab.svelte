@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { copyText } from '../lib/clipboard'
   // The job's VapourSynth processing: one preview, of the script's output (as in VapourSynth Editor),
   // and a side panel: Settings (crop, auto-crop, source filter, resize, the filter chain) or Script
   // (Run saves an edited body as the job's custom script, then shows its info and frames or the error).
@@ -399,7 +400,7 @@
   async function copyScript() {
     const text = fullScript()
     try {
-      await navigator.clipboard.writeText(text)
+      await copyText(text)
       toast.success('Script copied', { description: `${text.split('\n').length} lines` })
     } catch {
       toast.error('Could not copy the script')

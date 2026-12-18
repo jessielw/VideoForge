@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { copyText } from '../lib/clipboard'
   // The queue: jobs on the left (click, Ctrl/Shift-click, drag across rows, Shift+arrows or Ctrl+A to
   // select several), the selected job's editor on the right, or a batch panel when several are selected.
   import EncoderPanel from '../components/EncoderPanel.svelte'
@@ -435,7 +436,7 @@
   // Copy source / output paths: one a line, in queue order.
   async function copyPaths(paths: string[], what: 'Source' | 'Output') {
     await act(async () => {
-      await navigator.clipboard.writeText(paths.join('\n'))
+      await copyText(paths.join('\n'))
       toast.success(paths.length === 1 ? `${what} path copied` : `${paths.length} ${what.toLowerCase()} paths copied`)
     })
   }

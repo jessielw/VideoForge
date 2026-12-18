@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { copyText } from '../lib/clipboard'
   // Jobs: everything the jobs printed since the page opened, optionally one job only.
   // App: the server session's own log (start, settings, jobs started and finished, errors), from its file.
   import { tick } from 'svelte'
@@ -76,11 +77,11 @@
 
   async function copy(what: string, text: string) {
     try {
-      await navigator.clipboard.writeText(text)
+      await copyText(text)
       copied = what
       setTimeout(() => (copied = ''), 1500)
     } catch {
-      /* no clipboard (e.g. not a secure context) */
+      /* the browser refused both ways of copying */
     }
   }
 
