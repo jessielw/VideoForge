@@ -14,6 +14,7 @@
   import PluginManager from '../components/PluginManager.svelte'
   import ManagedPresets from '../components/ManagedPresets.svelte'
   import AudioPresetMenu from '../components/AudioPresetMenu.svelte'
+  import CustomAudioEncoders from '../components/CustomAudioEncoders.svelte'
   import EncoderPresetMenu from '../components/EncoderPresetMenu.svelte'
   import TemplateSubsEditor from '../components/TemplateSubsEditor.svelte'
   import Tip from '../components/Tip.svelte'
@@ -390,7 +391,8 @@
       {
         id: 'presets',
         label: 'Presets',
-        about: 'Saved encoder and audio settings you can pick in any job or template. Templates have their own page.',
+        about:
+          'Saved encoder and audio settings you can pick in any job or template, and your own audio encoders. Templates have their own page.',
       },
       {
         id: 'files',
@@ -877,6 +879,19 @@
             </div>
           </section>
           {#if config}
+            <CustomAudioEncoders
+              encoders={config.custom_audio}
+              problems={config.custom_audio_problems}
+              macros={config.audio_macros}
+              tools={config.custom_audio_tools}
+              allowCommands={config.allow_commands}
+              disabled={pending > 0 || !!saveError}
+              save={async (custom_audio) => {
+                const ok = await change({ custom_audio })
+                if (ok) await app.loadEncoders()
+                return ok
+              }}
+            />
             <ManagedPresets disabled={pending > 0 || !!saveError} refreshKey={pluginRefresh} />
           {/if}
         {:else if tab === 'files'}

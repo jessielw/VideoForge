@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Recent folders** in every **Browse…**: a button beside **Up** (or Alt+R) jumps to a folder you picked from lately, in any browser, or to a pinned output folder.
 - **Bit depth** for FLAC audio: the source's (the default), 16-bit or 24-bit.
+- **Custom audio encoders** (Settings → Presets): your own audio encodes, written as one command or two piped ones with macros such as `%source%`, `%filters%` and `%output%`, with their own options, layouts and bitrate. They're offered beside the built-in encoders in jobs, templates and audio presets, and are kept in configuration backups. Each command starts with a configured tool unless `[actions] commands = true`.
 - The Video tab names the subtitle a job burns in (under Filters) and says where it's drawn: placed on the cropped picture, on the full picture, or before the crop for VobSub.
 
 ### Changed

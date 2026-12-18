@@ -21,7 +21,7 @@ pass. The measure runs the encode's own downmix first, so the level it reads is 
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 import shutil
@@ -30,7 +30,8 @@ import sys
 from videoforge.core import dee
 from videoforge.core.arguments import split_args
 from videoforge.core.config import Tools
-from videoforge.core.macros import MacroDoc, MacroValue
+from videoforge.core.execute.process import ToolError
+from videoforge.core.macros import MacroDoc, MacroValue, expand
 from videoforge.core.models import AudioAction, AudioCodec, Layout, PlannedAudio
 
 
@@ -234,6 +235,8 @@ class AudioEncode:
     adds_no_speakers: bool = False
     upmixes_50: bool = False  # it can add a silent LFE to a 5.0 source (DeeZy's --upmix-50-to-51)
     options: tuple[EncodeOption, ...] = ()
+    # A custom encoder's (core.custom_audio) command templates, filled in by audio_macros: two are piped
+    templates: tuple[str, ...] = ()
 
     def configured(self, options: Mapping[str, str]) -> AudioEncode:
         """The layouts, defaults and rates for the selected encoder mode."""
@@ -328,9 +331,29 @@ class AudioEncode:
         return ""
 
 
+class _Encodes(Mapping[AudioAction, AudioEncode]):
+    """The built-in encodes, then the custom encoders (core.custom_audio) set_custom_encodes registered."""
+
+    def __init__(self, builtin: dict[AudioAction, AudioEncode]) -> None:
+        self.builtin = builtin
+        self.custom: dict[AudioAction, AudioEncode] = {}
+
+    def __getitem__(self, action: AudioAction) -> AudioEncode:
+        return self.builtin[action] if action in self.builtin else self.custom[action]
+
+    def __iter__(self) -> Iterator[AudioAction]:
+        yield from self.builtin
+        yield from self.custom
+
+    def __len__(self) -> int:
+        return len(self.builtin) + len(self.custom)
+
+
 _DOLBY = _layouts("1.0", "2.0", "5.0", "5.1")
 _ANY = _layouts("1.0", "2.0", "5.0", "5.1", "6.1", "7.1")
-ENCODES: dict[AudioAction, AudioEncode] = {
+ALL_LAYOUTS = _ANY  # every layout an encode may take
+NORMALIZE_OPTIONS = _NORMALIZE
+_BUILTIN: dict[AudioAction, AudioEncode] = {
     e.action: e
     for e in (
         AudioEncode(
@@ -593,6 +616,14 @@ ENCODES: dict[AudioAction, AudioEncode] = {
         ),
     )
 }
+
+
+ENCODES = _Encodes(_BUILTIN)
+
+
+def set_custom_encodes(encodes: Iterable[AudioEncode]) -> None:
+    """Replace the custom encoders ENCODES lists after the built-in ones (core.custom_audio.register)."""
+    ENCODES.custom = {e.action: e for e in encodes}
 
 
 # Options an encode had and lost: a saved preset or override that still names one has it dropped.
@@ -987,7 +1018,8 @@ def _opt(p: PlannedAudio, key: str, settings: AudioSettings | None = None) -> st
         return value
     if settings and (value := settings.option_defaults(p.action).get(key)):
         return value
-    return next((o.default for o in ENCODES[p.action].options if o.key == key), "")
+    enc = ENCODES.get(p.action)
+    return next((o.default for o in enc.options if o.key == key), "") if enc else ""
 
 
 def _extra_args(p: PlannedAudio) -> list[str]:
@@ -1088,11 +1120,13 @@ def audio_macros(
     tools: Tools,
     measured: Mapping[str, float] | None = None,
     settings: AudioSettings | None = None,
+    encode: AudioEncode | None = None,
 ) -> dict[str, MacroValue]:
-    """Every AUDIO_MACROS value for one planned track. measured: what its measure step found (needs_measure)."""
+    """Every AUDIO_MACROS value for one planned track. measured: what its measure step found (needs_measure).
+    encode: the track's encode, when ENCODES doesn't have it (a custom encoder being edited)."""
     track = planned.source
     chain = _chain(_pre(planned), normalize_filter(planned, measured))
-    enc = ENCODES.get(planned.action)
+    enc = encode or ENCODES.get(planned.action)
     values: dict[str, MacroValue] = {
         "ffmpeg": tools.ffmpeg,
         "qaac": tools.qaac,
@@ -1159,8 +1193,17 @@ def audio_command(
     step found (needs_measure), once that has run."""
     if planned.action is AudioAction.COPY:
         return None
+    enc = ENCODES.get(planned.action)
+    if enc is None:
+        raise ToolError(f"The custom audio encoder {planned.action.custom_id!r} is gone: choose another encoder")
     output = output_path(planned, position, temp_dir)
-    if planned.action is AudioAction.AAC:
+    if enc.templates:
+        values = audio_macros(planned, source, output, temp_dir, tools, measured, settings)
+        try:
+            argvs = tuple(expand(t, values) for t in enc.templates)
+        except ValueError as e:
+            raise ToolError(f"{enc.label}: {e}") from None
+    elif planned.action is AudioAction.AAC:
         argvs = _aac(planned, source, output, settings, tools, measured)
     elif planned.action is AudioAction.OPUSENC:
         argvs = _opusenc(planned, source, output, tools, measured)

@@ -114,6 +114,10 @@ async function fixture(page: Page) {
     ],
     action_tokens: { job: {}, queue: {} },
     allow_commands: false,
+    custom_audio: [],
+    custom_audio_problems: {},
+    audio_macros: [],
+    custom_audio_tools: [],
     plugins: { folder: 'plugins', loaded: [], disabled: [], failures: [] },
   }
   const bundle: ConfigurationBundle = {

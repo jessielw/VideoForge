@@ -49,6 +49,8 @@ A PGS or VobSub track with both forced and other captions also has **Save forced
 | Opus through opusenc | opus-tools; ffmpeg for decoding |
 | FLAC, Opus, AAC, AC-3, E-AC-3, MP3, Vorbis through ffmpeg | ffmpeg |
 
+To add an encoder of your own, such as ffmpeg with settings VideoForge doesn't offer, see [custom audio encoders](commands.md#custom-audio-encoders).
+
 The editor exposes each encoder's supported layouts and bitrates. An Atmos encode requires a suitable TrueHD Atmos source. Manually chosen settings that cannot be satisfied block the plan.
 
 For **DDP (DEE)**, open the track's **Settings** and select **DDP mode → Standard / Blu-ray**. Standard is the default. Blu-ray uses DeeZy's `ddp-bluray` encoder (7.1 with an AC-3 core), requires a source with at least eight channels and 7.1 output, and defaults to 1280 kb/s when bitrate is automatic. Standard 7.1 needs [dee_shim](../configuration/tools.md#dee-and-deezy); without it the plan is blocked until you set dee_shim or choose Blu-ray. Bitrate never switches the mode automatically. The mode is saved with audio presets and template outputs under **Advanced settings**. When a template is fitted to a source with fewer than eight channels, it uses Standard DDP and the source's default layout and bitrate.

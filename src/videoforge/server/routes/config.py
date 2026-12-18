@@ -13,14 +13,19 @@ from contextlib import suppress
 from dataclasses import asdict, fields
 import os
 from pathlib import Path
+import subprocess
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
+from videoforge.core import custom_audio
 from videoforge.core.actions import ACTION_LABELS, JOB_TOKENS, QUEUE_TOKENS, Action
 from videoforge.core.config import with_tools
-from videoforge.core.execute.audio import ENCODES, AudioEncode
+from videoforge.core.custom_audio import TOOL_MACROS, CustomAudioEncoder
+from videoforge.core.execute.audio import AUDIO_MACROS, ENCODES, AudioEncode, audio_macros
 from videoforge.core.execute.control import Priority
+from videoforge.core.macros import expand
+from videoforge.core.models import AudioCodec, AudioTrack, Layout, PlannedAudio
 from videoforge.core.naming import NamePolicy
 from videoforge.core.notify import DEFAULT_EVENTS, EVENT_LABELS, Destination
 from videoforge.core.plan_io import from_json, to_json
@@ -105,6 +110,12 @@ def _state(request: Request) -> dict[str, Any]:
         "action_kinds": [{"id": k.value, "label": label} for k, label in ACTION_LABELS.items()],
         "action_tokens": {"job": JOB_TOKENS, "queue": QUEUE_TOKENS},
         "allow_commands": s.base_config.allow_commands,
+        "custom_audio": [e.to_json() for e in saved.custom_audio],
+        "custom_audio_problems": {
+            e.id: e.problems(allow_commands=s.base_config.allow_commands) for e in saved.custom_audio
+        },
+        "audio_macros": [{"token": d.token, "help": d.help, "list": d.list} for d in AUDIO_MACROS],
+        "custom_audio_tools": [f"%{t}%" for t in TOOL_MACROS],
         "plugins": describe_plugins(s.plugins.report, saved.disabled_plugins) | {"folder": str(s.settings.plugins_dir)},
     }
 
@@ -128,7 +139,8 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
     work_root (absolute folder for new jobs and batch indexes, shared by profiles, or null),
     encoder_priority / tool_priority (a Priority; null for videoforge.toml's),
     notifications (the whole list: [{name, url, enabled, events}]), actions (the whole list:
-    [{name, kind, target, enabled, events, overwrite}]), disabled_plugins (plugin ids)."""
+    [{name, kind, target, enabled, events, overwrite}]), disabled_plugins (plugin ids),
+    custom_audio (the whole list of custom audio encoders: core.custom_audio.CustomAudioEncoder as JSON)."""
     s = request.app.state
     saved: SavedSettings = s.saved
     concurrency = None
@@ -200,6 +212,9 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
             actions = [Action.from_json(a) for a in body["actions"] or []]
         except (ValueError, TypeError, AttributeError) as ex:
             raise HTTPException(422, str(ex)) from None
+    custom = saved.custom_audio
+    if "custom_audio" in body:
+        custom = _custom_audio(body["custom_audio"], s.base_config.allow_commands)
     disabled = saved.disabled_plugins
     if "disabled_plugins" in body:
         disabled = sorted({str(i) for i in body["disabled_plugins"] or []})
@@ -220,6 +235,7 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
         auto_crop=crop,
         index_during_video=during_video,
         naming=naming,
+        custom_audio=custom,
         **priorities,
     )
     new.save(s.store)
@@ -250,6 +266,18 @@ def _work_root(value: Any) -> str | None:
     return str(path)
 
 
+def _custom_audio(value: Any, allow_commands: bool) -> list[CustomAudioEncoder]:
+    if not isinstance(value, list):
+        raise HTTPException(422, "custom_audio: a list of custom audio encoders")
+    try:
+        encoders = [CustomAudioEncoder.from_json(e) for e in value]
+    except ValueError as ex:
+        raise HTTPException(422, str(ex)) from None
+    if problems := custom_audio.check(encoders, allow_commands=allow_commands):
+        raise HTTPException(422, "; ".join(problems))
+    return encoders
+
+
 def _naming(value: Any) -> dict[str, NamePolicy]:
     """The naming map as sent: {rule set id: {file_name, title}}; a policy left as the templates say is dropped."""
     keys = {f.name for f in fields(NamePolicy)}
@@ -275,6 +303,8 @@ def apply_settings(request: Request, new: SavedSettings) -> None:
     s.notifier.destinations = new.notifications
     s.actions.actions = new.actions
     s.actions.allow_commands = s.base_config.allow_commands
+    custom_before = dict(ENCODES.custom)
+    custom_audio.register(new.custom_audio, allow_commands=s.base_config.allow_commands)
     if frozenset(new.disabled_plugins) != s.plugins_off_at_start:
         s.restart_for.add("plugins")
     else:
@@ -288,7 +318,7 @@ def apply_settings(request: Request, new: SavedSettings) -> None:
     s.config = cfg
     s.queue.app = cfg  # new probes and runs use it; a running job keeps the one it started with
     s.settings.roots = [Path(r) for r in new.roots] if new.roots else list(s.default_roots)
-    if cfg.tools != before:
+    if cfg.tools != before or ENCODES.custom != custom_before:
         s.queue.replan_all()  # an encode whose tool went missing (or came back) blocks (or unblocks)
     if cfg.tools.vs_plugins != before.vs_plugins:
         vsx.configure(cfg.tools.vs_plugins)  # vspipe runs inherit it from now on
@@ -366,6 +396,51 @@ def encoders(request: Request) -> list[dict[str, Any]]:
         }
         for e in ENCODES.values()
     ]
+
+
+@router.post("/custom-audio/preview")
+def preview_custom_audio(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+    """A custom audio encoder's commands (not saved) for a sample track: a 7.1 TrueHD source's audio 2, at the
+    encoder's default layout, bitrate and options. {problems: [...], commands: [one line each]}."""
+    try:
+        encoder = CustomAudioEncoder.from_json(body)
+    except ValueError as ex:
+        return {"problems": [str(ex)], "commands": []}
+    if problems := encoder.problems(allow_commands=request.app.state.base_config.allow_commands):
+        return {"problems": problems, "commands": []}
+    enc = encoder.encode()
+    source = AudioTrack(
+        id=2, index=1, codec=AudioCodec.TRUEHD, layout=Layout(7, 1), language="en", sample_rate=48000, bit_depth=24
+    )
+    layout = enc.default_layout(source.layout)
+    options, _ = enc.resolve_options({})
+    planned = PlannedAudio(
+        source=source,
+        action=enc.action,
+        out_codec=enc.codec,
+        out_layout=layout,
+        out_atmos=False,
+        bitrate_kbps=enc.default_bitrate(layout),
+        upmix_50=False,
+        language="en",
+        title="",
+        default=True,
+        options=options,
+    )
+    folder = Path("<job folder>")
+    values = audio_macros(
+        planned,
+        Path("<source>.mkv"),
+        folder / f"audio0_en{enc.suffix}",
+        folder,
+        request.app.state.config.tools,
+        encode=enc,
+    )
+    try:
+        argvs = [expand(t, values) for t in enc.templates]
+    except ValueError as ex:
+        return {"problems": [str(ex)], "commands": []}
+    return {"problems": [], "commands": [subprocess.list2cmdline(a) for a in argvs]}
 
 
 @router.get("/video-options/{encoder}")

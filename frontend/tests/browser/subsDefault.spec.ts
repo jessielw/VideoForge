@@ -88,6 +88,10 @@ test('Settings: default subtitle rules save as they change, naming included, and
     action_kinds: [],
     action_tokens: { job: {}, queue: {} },
     allow_commands: false,
+    custom_audio: [],
+    custom_audio_problems: {},
+    audio_macros: [],
+    custom_audio_tools: [],
     plugins: { folder: 'plugins', loaded: [], disabled: [], failures: [] },
   }
   const presets: Presets = {

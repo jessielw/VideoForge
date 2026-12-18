@@ -2,6 +2,7 @@
 import type {
   TemplateSubs,
   ActionSetting,
+  CustomAudioEncoder,
   AudioEncodeInfo,
   AudioBundle,
   AudioPresetSettings,
@@ -274,7 +275,10 @@ export const api = {
     notifications?: NotificationDestination[]
     actions?: ActionSetting[]
     disabled_plugins?: string[]
+    custom_audio?: CustomAudioEncoder[]
   }) => request<ConfigState>('PUT', '/api/config', changes),
+  previewCustomAudio: (encoder: CustomAudioEncoder) =>
+    post<{ problems: string[]; commands: string[] }>('/api/config/custom-audio/preview', encoder),
   testNotification: (url: string) => post<{ ok: boolean }>('/api/config/notifications/test', { url }),
   toolChecks: () => get<ToolCheck[]>('/api/config/tools'),
   // a video encoder's option names from its own help ([] when it isn't found)

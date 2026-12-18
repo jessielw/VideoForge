@@ -3249,3 +3249,56 @@ def test_the_queue_says_which_placed_subtitles_its_work_reads(tmp_path):
         assert q._placed_in_use() == set()  # idle: free to prune
         e.index_queued = True
         assert q._placed_in_use() == {burn_in.placed(e.burn, e.spec.work_dir, e.spec.video.crop)}
+
+
+def test_custom_audio_encoders(tmp_path):
+    """Saved in Settings, offered with the built-in encodes, encoded by their templates; deleting one blocks the
+    jobs that use it; another program than a tool needs [actions] commands."""
+    from videoforge.core.custom_audio import register
+
+    make_files(tmp_path)
+    flac24 = {
+        "id": "flac24",
+        "label": "FLAC 24-bit",
+        "codec": "flac",
+        "suffix": ".flac",
+        "commands": ["%ffmpeg% -i %source% -map 0:a:%track% %filters% -c:a flac -sample_fmt s32 %output%"],
+        "options": [{"key": "level", "label": "Level", "default": "8", "choices": ["5", "8"]}],
+    }
+    try:
+        with make_client(tmp_path) as client:
+            cfg = client.get("/api/config").json()
+            assert cfg["custom_audio"] == [] and "%filters%" in [m["token"] for m in cfg["audio_macros"]]
+            preview = client.post("/api/config/custom-audio/preview", json=flac24).json()
+            assert preview["problems"] == [] and "-sample_fmt s32" in preview["commands"][0]
+            assert "-i <source>.mkv" in preview["commands"][0] and "-map 0:a:1" in preview["commands"][0]
+            other = flac24 | {"commands": ["C:/sox.exe %source% %output%"]}
+            assert client.post("/api/config/custom-audio/preview", json=other).json()["problems"]
+            bad = client.put("/api/config", json={"custom_audio": [other]})
+            assert bad.status_code == 422 and "must start with a tool" in bad.json()["detail"]
+
+            saved = client.put("/api/config", json={"custom_audio": [flac24]}).json()["custom_audio"]
+            assert saved[0]["id"] == "flac24" and saved[0]["layouts"][-1] == "7.1"
+            listed = {e["id"]: e for e in client.get("/api/config/encoders").json()}
+            assert listed["custom:flac24"]["label"] == "FLAC 24-bit" and listed["custom:flac24"]["missing"] == []
+
+            (job_id,) = add(client, tmp_path)
+            wait_for(client, job_id, "ready", "warn")
+            job = client.get(f"/api/jobs/{job_id}").json()
+            key = f"id:{job['plan']['audio'][0]['source']['id']}"
+            overrides = job["spec"]["overrides"] | {"tracks": {key: {"action": "custom:flac24"}}}
+            job = client.patch(f"/api/jobs/{job_id}", json={"overrides": overrides}).json()
+            assert job["plan"]["audio"][0]["action"] == "custom:flac24" and job["status"] != "blocked"
+            commands = {c["id"]: c["command"] for c in client.get(f"/api/jobs/{job_id}/commands").json()}
+            assert "-sample_fmt s32" in commands["audio.1"] and ".flac" in commands["audio.1"]
+
+            client.put("/api/config", json={"custom_audio": []})  # deleted: the job is replanned and blocked
+            job = client.get(f"/api/jobs/{job_id}").json()
+            assert job["status"] == "blocked" and any(i["code"] == "audio.encoder" for i in job["issues"])
+            client.put("/api/config", json={"custom_audio": [flac24]})
+        with make_client(tmp_path) as client:  # kept across a restart
+            assert [e["id"] for e in client.get("/api/config").json()["custom_audio"]] == ["flac24"]
+            assert client.get(f"/api/jobs/{job_id}").json()["status"] != "blocked"
+    finally:
+        register([])
+

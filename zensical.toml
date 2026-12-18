@@ -23,6 +23,7 @@ nav = [
         { "Interlaced and telecined sources" = "usage/fields.md" },
         { "Encoders and HDR" = "usage/encoders.md" },
         { "Audio and subtitles" = "usage/tracks.md" },
+        { "Custom commands" = "usage/commands.md" },
         { "Output and chapters" = "usage/output.md" },
         { "Templates" = "usage/templates.md" },
         { "Tools" = "usage/tools.md" },

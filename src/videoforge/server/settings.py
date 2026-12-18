@@ -8,8 +8,10 @@ import os
 from pathlib import Path
 import string
 
+from videoforge.core import custom_audio
 from videoforge.core.actions import Action, load_actions
 from videoforge.core.config import PROJECT_ROOT, AppConfig, app_data_dir, with_tools
+from videoforge.core.custom_audio import CustomAudioEncoder
 from videoforge.core.execute.control import Priority
 from videoforge.core.naming import NamePolicy
 from videoforge.core.notify import Destination, load_destinations
@@ -94,6 +96,7 @@ class SavedSettings:
     auto_crop: bool = True  # ... and its crop detected (which indexes it first)
     index_during_video: bool = True  # index_waits_for_disk lets a job go while the encode is only encoding video
     naming: dict[str, NamePolicy] = field(default_factory=dict)  # rule set id -> the name template's switches
+    custom_audio: list[CustomAudioEncoder] = field(default_factory=list)  # the user's own audio encoders
 
     @classmethod
     def load(cls, store) -> SavedSettings:
@@ -116,6 +119,7 @@ class SavedSettings:
             auto_crop=bool(store.get_setting("auto_crop", True)),
             index_during_video=bool(store.get_setting("index_during_video", True)),
             naming=load_naming(store.get_setting("naming")),
+            custom_audio=custom_audio.load(store.get_setting("custom_audio")),
         )
 
     def save(self, store) -> None:

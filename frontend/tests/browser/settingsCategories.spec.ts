@@ -104,6 +104,10 @@ async function fixture(page: Page, extra: Partial<ConfigState> = {}) {
       queue: {},
     },
     allow_commands: false,
+    custom_audio: [],
+    custom_audio_problems: {},
+    audio_macros: [],
+    custom_audio_tools: [],
     plugins: { folder: 'plugins', loaded: [], disabled: [], failures: [] },
     ...extra,
   }

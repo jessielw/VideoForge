@@ -278,6 +278,10 @@ async function fixture(page: Page, mode: 'light' | 'dark', palette = 'gold') {
     action_kinds: [{ id: 'move', label: 'Move output' }],
     action_tokens: { job: {}, queue: {} },
     allow_commands: false,
+    custom_audio: [],
+    custom_audio_problems: {},
+    audio_macros: [],
+    custom_audio_tools: [],
     plugins: { folder: 'plugins', loaded: [], disabled: [], failures: [] },
   }
   const responses: Record<string, unknown> = {

@@ -210,6 +210,37 @@ export type AudioAction =
   | 'eac3'
   | 'mp3'
   | 'vorbis'
+  | `custom:${string}` // a custom audio encoder (Settings › Presets), by its id
+
+// A setting of a custom audio encoder, filled in as %opt:<key>%.
+export interface CustomAudioOption {
+  key: string
+  label: string
+  default: string
+  choices: string[] // a pick list when not empty; free text otherwise
+  help: string
+}
+
+// The user's own audio encoder: command templates with %macros% (core.custom_audio).
+export interface CustomAudioEncoder {
+  id: string
+  label: string
+  codec: string
+  suffix: string
+  commands: string[] // 1, or 2 piped
+  layouts: string[]
+  bitrate: number | null // the default kb/s; null: it takes no bitrate
+  bitrate_min: number
+  bitrate_max: number
+  options: CustomAudioOption[]
+  normalize: boolean
+}
+
+export interface AudioMacro {
+  token: string // e.g. %source%
+  help: string
+  list: boolean // a whole argument, which becomes 0..n arguments
+}
 
 // The layouts and bitrates an audio encode takes (or one of its modes does).
 export interface AudioEncodeLimits {
@@ -1047,6 +1078,10 @@ export interface ConfigState {
   action_tokens: { job: Record<string, string>; queue: Record<string, string> } // {token}: what it stands for
   allow_commands: boolean // videoforge.toml [actions] commands
   plugins: PluginsState
+  custom_audio: CustomAudioEncoder[]
+  custom_audio_problems: Record<string, string[]> // by id: why one isn't offered (e.g. [actions] commands is off)
+  audio_macros: AudioMacro[]
+  custom_audio_tools: string[] // the macros a command may start with
 }
 
 export type ActionKind = 'command' | 'move' | 'copy' | 'webhook' | 'shutdown' | 'sleep'

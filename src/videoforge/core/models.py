@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from fractions import Fraction
 from pathlib import Path
+import re
 
 
 class Severity(StrEnum):
@@ -288,6 +289,33 @@ class AudioAction(StrEnum):
     EAC3 = "eac3"
     MP3 = "mp3"
     VORBIS = "vorbis"
+
+    # A custom encoder (core.custom_audio) is "custom:<its id>": not a member, made on first use. One value is
+    # always the same object, so `is` compares them like the members; iterating the enum lists the built-in ones.
+    @classmethod
+    def _missing_(cls, value: object) -> AudioAction | None:
+        if not isinstance(value, str) or not value.startswith(CUSTOM_PREFIX):
+            return None
+        if not CUSTOM_ENCODER_ID.fullmatch(value.removeprefix(CUSTOM_PREFIX)):
+            return None
+        member = str.__new__(cls, value)
+        member._name_ = value
+        member._value_ = value
+        return cls._value2member_map_.setdefault(value, member)  # pyright: ignore[reportReturnType]
+
+    @classmethod
+    def custom(cls, encoder_id: str) -> AudioAction:
+        """The action of the custom encoder with this id."""
+        return cls(CUSTOM_PREFIX + encoder_id)
+
+    @property
+    def custom_id(self) -> str:
+        """A custom encoder's id ("" for a built-in action)."""
+        return self.value.removeprefix(CUSTOM_PREFIX) if self.value.startswith(CUSTOM_PREFIX) else ""
+
+
+CUSTOM_PREFIX = "custom:"
+CUSTOM_ENCODER_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,47}")
 
 
 @dataclass(slots=True)

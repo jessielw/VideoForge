@@ -115,6 +115,10 @@ async function layoutFixture(
     ],
     action_tokens: { job: {}, queue: {} },
     allow_commands: false,
+    custom_audio: [],
+    custom_audio_problems: {},
+    audio_macros: [],
+    custom_audio_tools: [],
     plugins: { folder: 'plugins', loaded: [], disabled: [], failures: [] },
   }
   await page.addInitScript(() => localStorage.setItem('videoforge.mode', 'dark'))
