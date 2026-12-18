@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **Recent folders** in every **Browse…**: a button beside **Up** (or Alt+R) jumps to a folder you picked from lately, in any browser, or to a pinned output folder.
+- **Bit depth** for FLAC audio: the source's (the default), 16-bit or 24-bit.
 - The Video tab names the subtitle a job burns in (under Filters) and says where it's drawn: placed on the cropped picture, on the full picture, or before the crop for VobSub.
 
 ### Changed

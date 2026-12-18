@@ -59,6 +59,8 @@ DDP codes the speakers the source has: a 5.0 source is 5.0 by default, and a 7.0
 
 For **DDP Atmos (DEE)**, **Atmos mode** picks the bed Atmos is coded over: **Streaming** is 5.1 (384 to 1024 kb/s, 768 by default), **Standard** is 7.1 (448 to 2048 kb/s, 1152 by default) and **Blu-ray** is 7.1 with an AC-3 core (1152 to 1664 kb/s, 1280 by default). Standard and Blu-ray need dee_shim. **Warp mode** only applies to a TrueHD Atmos track that doesn't carry one, from older disc authoring: DEE's default is Warping, where DeeZy 1 used Normal. Saved presets with the old **Bed conformance** option load without it, since DeeZy 2 has no such option.
 
+For **FLAC**, **Bit depth** keeps the source's by default (a float source, such as decoded DTS or AC-3, comes out 24-bit). **16-bit** and **24-bit** set it outright; 16-bit from a 24-bit source rounds the extra bits away.
+
 You can make more than one output from a source audio track, for example a copied original plus an encoded compatibility track. Each encoded output is a separate reusable step.
 
 ### Adjust audio delay

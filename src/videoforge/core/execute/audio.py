@@ -456,6 +456,13 @@ ENCODES: dict[AudioAction, AudioEncode] = {
                     int_range=(0, 12),
                     help="Higher levels make smaller files but take longer. Every level is lossless",
                 ),
+                EncodeOption(
+                    "bit_depth",
+                    "Bit depth",
+                    "",
+                    choices=(("", "Source's"), ("16", "16-bit"), ("24", "24-bit")),
+                    help="16-bit from a 24-bit or float source rounds the extra bits away",
+                ),
                 *_NORMALIZE,
                 _EXTRA,
             ),
@@ -986,8 +993,20 @@ def _extra_args(p: PlannedAudio) -> list[str]:
     return split_args(p.options.get("extra", ""))
 
 
+# FLAC's bit depth: ffmpeg's FLAC encoder writes s16 as 16-bit and s32 as 24-bit (said outright, so a build that
+# writes 32-bit FLAC can't change it)
+_FLAC_DEPTH = {"16": ("-sample_fmt", "s16"), "24": ("-sample_fmt", "s32", "-bits_per_raw_sample", "24")}
+
 _FFMPEG_ARGS = {
-    AudioAction.FLAC: lambda p: ("-c:a", "flac", "-compression_level", _opt(p, "level"), "-f", "flac"),
+    AudioAction.FLAC: lambda p: (
+        "-c:a",
+        "flac",
+        "-compression_level",
+        _opt(p, "level"),
+        *_FLAC_DEPTH.get(_opt(p, "bit_depth"), ()),
+        "-f",
+        "flac",
+    ),
     AudioAction.OPUS: lambda p: (
         "-c:a",
         "libopus",

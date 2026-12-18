@@ -317,6 +317,23 @@ def test_ffmpeg_encodes_for_real(tmp_path, action, out_layout, channels):
     assert "Audio:" in probe and (f"{channels} channels" in probe or ("5.1" if channels == 6 else "stereo") in probe)
 
 
+@pytest.mark.skipif(FFMPEG is None, reason="needs ffmpeg")
+@pytest.mark.parametrize(
+    ("depth", "source_fmt", "sample_fmt"), [("16", "pcm_s24le", "s16"), ("24", "pcm_s16le", "s32")]
+)
+def test_flac_bit_depth_for_real(tmp_path, depth, source_fmt, sample_fmt):
+    src = tmp_path / "src.wav"
+    subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=1", "-c:a", source_fmt, str(src)],
+                   check=True)  # fmt: skip
+    p = planned(C.LPCM, "1.0", A.FLAC, out_layout="1.0", bitrate=None)
+    p.options = {"bit_depth": depth}
+    tools = Tools(mkvmerge="", deezy="", dee="", truehdd="", qaac="", ffmpeg=FFMPEG)
+    cmd = audio_command(p, 1, src, tmp_path, AudioSettings(), tools)
+    subprocess.run(cmd.argvs[0], check=True)
+    probe = subprocess.run([FFMPEG, "-hide_banner", "-i", str(cmd.output)], capture_output=True, text=True).stderr
+    assert f"flac, 44100 Hz, mono, {sample_fmt}" in probe and (depth != "24" or "(24 bit)" in probe)
+
+
 def test_ffmpeg_encode_options():
     p = planned(C.TRUEHD, "5.1", A.OPUS, bitrate=384)
     p.options = {"vbr": "off", "application": "voip", "complexity": "5", "extra": "-cutoff 20000"}
@@ -328,6 +345,13 @@ def test_ffmpeg_encode_options():
     flac.options = {"level": "12"}
     (argv,) = command(flac).argvs
     assert argv[argv.index("-compression_level") + 1] == "12"
+    assert "-sample_fmt" not in argv  # the source's bit depth by default
+    flac.options = {"bit_depth": "16"}
+    (argv,) = command(flac).argvs
+    assert argv[argv.index("-sample_fmt") + 1] == "s16" and "-bits_per_raw_sample" not in argv
+    flac.options = {"bit_depth": "24"}
+    (argv,) = command(flac).argvs
+    assert argv[argv.index("-sample_fmt") + 1] == "s32" and argv[argv.index("-bits_per_raw_sample") + 1] == "24"
     ac3 = planned(C.TRUEHD, "5.1", A.AC3, bitrate=640)
     (argv,) = command(ac3).argvs
     assert argv[argv.index("-dialnorm") + 1] == "-31"  # the default when none is planned
