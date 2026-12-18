@@ -113,3 +113,32 @@ def test_sort_subs_endpoint_orders_each_job_and_skips_the_rest(tmp_path):
         client.patch(f"/api/jobs/{ids[0]}", json={"overrides": {"copies": ["id:1+1"]}})
         got = client.post(f"/api/jobs/{ids[0]}/track-order", json={"kind": "audio", "by": "language"}).json()
         assert got["keys"] == ["id:2", "id:1", "id:1+1"]
+
+
+def test_a_default_track_of_another_language_than_the_first_warns_once_reordered():
+    from types import SimpleNamespace as NS
+
+    from videoforge.core.job import default_issues
+
+    def job(order, audio, subs=()):
+        t = lambda lang_default: NS(language=lang_default[0], default=lang_default[1])
+        return NS(overrides=Overrides(order=order)), NS(audio=[t(a) for a in audio], subs=[t(s) for s in subs])
+
+    # English moved on top, Default left on Japanese: warned
+    issues = default_issues(*job(["id:2", "id:1"], [("en", False), ("ja", True)]))
+    assert [(i.code, i.message) for i in issues] == [
+        (
+            "audio.default_not_first",
+            "Default audio is Japanese (track 2), but English is first. Players pick the Default track: move Default "
+            "if the first track should play",
+        )
+    ]
+    assert not default_issues(*job(None, [("en", False), ("ja", True)]))  # the rule set's order: not ours to judge
+    assert not default_issues(*job(["id:1"], [("ja", True), ("en", False)]))  # Default is first
+    assert not default_issues(*job(["id:1"], [("en", False), ("en-US", True)]))  # one language: any order
+    assert not default_issues(*job(["id:1"], [("en", False), ("ja", False)]))  # no Default at all
+    # forced English first, Default on full English: fine; Default on Spanish below English: warned
+    assert not default_issues(*job(["id:1"], [], [("en", False), ("en", True)]))
+    assert [i.code for i in default_issues(*job(["id:1"], [], [("en", False), ("es", True)]))] == [
+        "subs.default_not_first"
+    ]

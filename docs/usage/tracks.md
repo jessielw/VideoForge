@@ -33,6 +33,8 @@ Within one language, tracks keep their current order, so `English`, `English (SD
 
 The sort uses the language, title and flags each track will be written with, your edits included. It's saved like a drag, so you can still move tracks after sorting, and **Reset** puts the rule set's order back.
 
+Sort never changes flags. Once tracks have been reordered (a drag, Sort, or a template that sorts), the job warns when its **Default** track is in another language than the first track, such as Default still on Japanese audio after English moved to the top. Players pick the Default track, so move Default if the first track should play. Tracks of one language in any order (forced English first, Default on full English) don't warn.
+
 The **Audio** tab has the same **Sort**, with the same languages first. One language's audio tracks keep their order, and a copy of a track (Add a track from…) stays beside it.
 
 To sort many jobs at once, select them in the queue and use **Subtitles → Sort by language** or **Sort by title** in the batch panel. Jobs that are running, whose tracks aren't read yet, or whose rule set picks the subtitles itself are skipped. To have new jobs start sorted, set **Order** in a template's subtitle rules or in **Settings → Default subtitles** ([Subtitle rules](templates.md#subtitle-rules)).

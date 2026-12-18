@@ -21,7 +21,7 @@ import re
 from typing import TYPE_CHECKING, Any
 import uuid
 
-from videoforge.core import naming
+from videoforge.core import lang, naming
 from videoforge.core.config import AppConfig, Tools
 from videoforge.core.execute.mux import MUXERS, MuxSettings, mux_issues
 from videoforge.core.jobs import ProbedInputs, plan_job, probe_inputs
@@ -180,6 +180,29 @@ class JobSpec:
 def offered(container: str, rule_set: RuleSet) -> str:
     """A container pick ("" = the rule set's) as the rule set makes it: the pick when it's offered, else its own."""
     return container if container in rule_set.containers else rule_set.container
+
+
+def default_issues(spec: JobSpec, plan: Plan) -> list[Issue]:
+    """Once the tracks were reordered (a drag, Sort, or a template that sorts): a Default track whose language
+    isn't the first track's, which players would pick over the track now on top. One language's tracks in any
+    order (forced English first, Default on full English) are left alone, and so is every flag: only a warning."""
+    if not spec.overrides.order:
+        return []
+    out = []
+    for kind, tracks in (("audio", plan.audio), ("subtitle", plan.subs)):
+        default = next((i for i, t in enumerate(tracks) if t.default), None)
+        if not default or lang.base_of(tracks[default].language) == lang.base_of(tracks[0].language):
+            continue
+        out.append(
+            Issue(
+                Severity.WARN,
+                f"{'audio' if kind == 'audio' else 'subs'}.default_not_first",
+                f"Default {kind} is {lang.display_name(tracks[default].language)} (track {default + 1}), but "
+                f"{lang.display_name(tracks[0].language)} is first. Players pick the Default track: move Default if "
+                "the first track should play",
+            )
+        )
+    return out
 
 
 def extra_issues(spec: JobSpec, rule_set: RuleSet) -> list[Issue]:
@@ -398,6 +421,7 @@ def plan_spec(spec: JobSpec, probed: ProbedInputs, rule_set: RuleSet, tools: Too
         plan.issues += tool_issues(plan, tools, spec.container(rule_set), rule_set.audio_settings())
     plan.issues += mux_issues(plan, spec.container(rule_set))
     plan.issues += extra_issues(spec, rule_set)
+    plan.issues += default_issues(spec, plan)
     plan.issues += naming.issues(spec)
     if spec.encodes_video:
         plan.issues += encoders.issues(spec.encoder, probed.source.video, spec.makes_qpfile)
