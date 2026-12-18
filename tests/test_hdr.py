@@ -45,6 +45,24 @@ def test_profile_7_from_mediainfo():
     assert hdr.dv_name == "7.6"  # FEL or MEL comes from the RPU (probe_inputs)
 
 
+@pytest.mark.parametrize("el", ["FEL", "MEL"])
+def test_profile_7_el_type_from_mediainfo_26_12(el):
+    """MediaInfo 26.12+ reads the RPU's el_type: "BL+FEL+RPU" / "BL+MEL+RPU" (the FEL and MEL test files)."""
+    mi = SimpleNamespace(
+        **{
+            **vars(P7_FEL),
+            "hdr_format_settings": f"BL+{el}+RPU / ",
+            "other_hdr_format": [
+                f"Dolby Vision, Version 1.0, Profile 7.6, dvhe.07.06, BL+{el}+RPU, no metadata compression, "
+                "Blu-ray compatible / SMPTE ST 2086, HDR10 compatible"
+            ],
+        }
+    )
+    hdr = from_mediainfo(mi)
+    assert hdr == VideoHdr(dv_profile=7, dv_compat=6, dv_level=6, dv_layers=f"BL+{el}+RPU", dv_el=el)
+    assert hdr.dv_name == f"7.6 {el}"
+
+
 def test_profile_8_with_hdr10plus():
     mi = SimpleNamespace(
         hdr_format="Dolby Vision / SMPTE ST 2094 App 4",
@@ -445,3 +463,20 @@ def test_formats_names_the_sources_hdr(dv, hdr10plus, transfer, expected):
     video.color.transfer = transfer
     assert hdr.formats(video) == expected
     assert hdr.formats(None) == []
+
+
+@pytest.mark.parametrize(("layers", "el", "reads"), [("BL+FEL+RPU", "FEL", False), ("BL+EL+RPU", "", True)])
+def test_probe_inputs_reads_el_type_only_when_mediainfo_doesnt(monkeypatch, tmp_path, layers, el, reads):
+    """MediaInfo 26.12+'s FEL / MEL stands; an older one's "BL+EL+RPU" still goes to dovi_tool."""
+    from videoforge.core import jobs
+    from videoforge.core.models import JobInputs, SourceInfo
+
+    video = VideoInfo(3840, 2160, hdr=VideoHdr(7, 6, 6, layers, dv_el=el))
+    monkeypatch.setattr(jobs, "probe", lambda *a, **k: SourceInfo(tmp_path / "s.mkv", "s.mkv", video))
+    monkeypatch.setattr(jobs, "locate", lambda _: "dovi_tool")
+    calls = []
+    monkeypatch.setattr(hdr, "read_el_type", lambda *a: calls.append(a) or "MEL")
+    tools = SimpleNamespace(mkvmerge="mkvmerge", ffprobe="ffprobe", dovi_tool="dovi_tool")
+    probed = jobs.probe_inputs(JobInputs(tmp_path / "s.mkv"), SimpleNamespace(tools=tools))
+    assert bool(calls) is reads
+    assert probed.source.video.hdr.dv_el == ("MEL" if reads else el)

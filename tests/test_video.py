@@ -1010,7 +1010,7 @@ def test_vspipe_into_encoder(clip_file, tmp_path, encoder):
     assert (video.color_primaries, video.transfer_characteristics) == ("BT.2020", "PQ")
     if encoder is Encoder.X265:
         assert video.mastering_display_luminance == "min: 0.0050 cd/m2, max: 1000 cd/m2"
-        assert video.maximum_content_light_level == "1000 cd/m2"
+        assert str(video.maximum_content_light_level).startswith("1000")  # 1000 (pymediainfo 8), "1000 cd/m2" before
 
 
 @needs_vs
@@ -1131,7 +1131,7 @@ def test_vspipe_into_svtav1_and_mux(clip_file, tmp_path, override):
         max_nits = 2000 if override else 1000
         assert video.mastering_display_luminance == f"min: 0.0050 cd/m2, max: {max_nits} cd/m2", file
         light = (video.maximum_content_light_level, video.maximum_frameaverage_light_level)
-        assert [n.split()[0] for n in light] == (["500", "100"] if override else ["1000", "400"]), file
+        assert [str(n).split()[0] for n in light] == (["500", "100"] if override else ["1000", "400"]), file
 
 
 @needs_vs

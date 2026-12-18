@@ -168,7 +168,7 @@ class VideoHdr:
     dv_profile: int = 0  # Dolby Vision profile: 5, 7, 8
     dv_compat: int | None = None  # its base layer's compatibility id: 7.6 -> 6, 8.1 -> 1, 8.4 -> 4
     dv_level: int = 0
-    dv_layers: str = ""  # "BL+EL+RPU", "BL+RPU"
+    dv_layers: str = ""  # "BL+FEL+RPU", "BL+MEL+RPU" (MediaInfo 26.12+), "BL+EL+RPU" (older), "BL+RPU"
     dv_el: str = ""  # a profile 7 enhancement layer: "FEL" or "MEL" (from the RPU); "" = none, or not read
     # The video stream (ffmpeg's 0:v:N) holding the RPU and enhancement layer: 1 for a UHD Blu-ray's M2TS, whose
     # enhancement layer is a track of its own (hdr.dual_layer), else 0.

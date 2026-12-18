@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Ticking Burn in on a job whose source is already indexed extracts the subtitle by itself (with Settings › Auto index on), so the preview comes back without pressing Index again.
 - Update fastapi and uvicorn.
 - Update AutoQPF to 0.3.0.
+- Update pymediainfo to 8.0.0 (MediaInfo 26.12). A Dolby Vision profile 7 source's FEL or MEL now comes from MediaInfo, so opening one no longer runs dovi_tool on a second of its video. dovi_tool still reads it for a UHD Blu-ray `.m2ts` and when an older MediaInfo library reports only `BL+EL+RPU`.
 
 ### Fixed
 
