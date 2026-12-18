@@ -109,7 +109,17 @@ def audio_output(
             "bitrate_kbps": None,
             "upmix_50": False,
         }
-    enc = ENCODES[action]
+    enc = ENCODES.get(action)
+    if enc is None:  # a custom encoder since deleted (or one with a problem)
+        issues.append(
+            Issue(
+                Severity.BLOCK,
+                "audio.encoder",
+                f"Audio #{t.id}: the custom audio encoder {action.custom_id!r} isn't there any more. "
+                "Choose another encoder, or fix it in Settings",
+            )
+        )
+        return audio_output(t, None, issues, settings)
     options, problems = enc.resolve_options(
         ov.options if ov else {}, (settings or AudioSettings()).option_defaults(action)
     )

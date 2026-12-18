@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { copyText } from '../lib/clipboard'
   // Settings > Access: the optional login. One username and password; by default local addresses
   // (this computer and the home network) skip it, the way Sonarr and Radarr do.
   import { onMount } from 'svelte'
@@ -83,7 +84,7 @@
   async function copyKey() {
     if (!status?.api_key) return
     try {
-      await navigator.clipboard.writeText(status.api_key)
+      await copyText(status.api_key)
       toast.success('API key copied')
     } catch {
       toast.error("Couldn't copy: select the key and copy it yourself")

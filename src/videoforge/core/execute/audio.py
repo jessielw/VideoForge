@@ -21,7 +21,7 @@ pass. The measure runs the encode's own downmix first, so the level it reads is 
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 import shutil
@@ -29,7 +29,9 @@ import sys
 
 from videoforge.core import dee
 from videoforge.core.arguments import split_args
-from videoforge.core.config import Tools
+from videoforge.core.config import PROJECT_ROOT, Tools, tools_dir
+from videoforge.core.execute.process import ToolError
+from videoforge.core.macros import MacroDoc, MacroValue, expand, fill
 from videoforge.core.models import AudioAction, AudioCodec, Layout, PlannedAudio
 
 
@@ -233,6 +235,9 @@ class AudioEncode:
     adds_no_speakers: bool = False
     upmixes_50: bool = False  # it can add a silent LFE to a 5.0 source (DeeZy's --upmix-50-to-51)
     options: tuple[EncodeOption, ...] = ()
+    # A custom encoder's (core.custom_audio) command templates, filled in by audio_macros: two are piped
+    templates: tuple[str, ...] = ()
+    filter: str = ""  # ... and its own ffmpeg filter, with macros: last in %filters% (after layout and normalize)
 
     def configured(self, options: Mapping[str, str]) -> AudioEncode:
         """The layouts, defaults and rates for the selected encoder mode."""
@@ -327,9 +332,29 @@ class AudioEncode:
         return ""
 
 
+class _Encodes(Mapping[AudioAction, AudioEncode]):
+    """The built-in encodes, then the custom encoders (core.custom_audio) set_custom_encodes registered."""
+
+    def __init__(self, builtin: dict[AudioAction, AudioEncode]) -> None:
+        self.builtin = builtin
+        self.custom: dict[AudioAction, AudioEncode] = {}
+
+    def __getitem__(self, action: AudioAction) -> AudioEncode:
+        return self.builtin[action] if action in self.builtin else self.custom[action]
+
+    def __iter__(self) -> Iterator[AudioAction]:
+        yield from self.builtin
+        yield from self.custom
+
+    def __len__(self) -> int:
+        return len(self.builtin) + len(self.custom)
+
+
 _DOLBY = _layouts("1.0", "2.0", "5.0", "5.1")
 _ANY = _layouts("1.0", "2.0", "5.0", "5.1", "6.1", "7.1")
-ENCODES: dict[AudioAction, AudioEncode] = {
+ALL_LAYOUTS = _ANY  # every layout an encode may take
+NORMALIZE_OPTIONS = _NORMALIZE
+_BUILTIN: dict[AudioAction, AudioEncode] = {
     e.action: e
     for e in (
         AudioEncode(
@@ -455,6 +480,13 @@ ENCODES: dict[AudioAction, AudioEncode] = {
                     "8",
                     int_range=(0, 12),
                     help="Higher levels make smaller files but take longer. Every level is lossless",
+                ),
+                EncodeOption(
+                    "bit_depth",
+                    "Bit depth",
+                    "",
+                    choices=(("", "Source's"), ("16", "16-bit"), ("24", "24-bit")),
+                    help="16-bit from a 24-bit or float source rounds the extra bits away",
                 ),
                 *_NORMALIZE,
                 _EXTRA,
@@ -585,6 +617,14 @@ ENCODES: dict[AudioAction, AudioEncode] = {
         ),
     )
 }
+
+
+ENCODES = _Encodes(_BUILTIN)
+
+
+def set_custom_encodes(encodes: Iterable[AudioEncode]) -> None:
+    """Replace the custom encoders ENCODES lists after the built-in ones (core.custom_audio.register)."""
+    ENCODES.custom = {e.action: e for e in encodes}
 
 
 # Options an encode had and lost: a saved preset or override that still names one has it dropped.
@@ -979,15 +1019,28 @@ def _opt(p: PlannedAudio, key: str, settings: AudioSettings | None = None) -> st
         return value
     if settings and (value := settings.option_defaults(p.action).get(key)):
         return value
-    return next((o.default for o in ENCODES[p.action].options if o.key == key), "")
+    enc = ENCODES.get(p.action)
+    return next((o.default for o in enc.options if o.key == key), "") if enc else ""
 
 
 def _extra_args(p: PlannedAudio) -> list[str]:
     return split_args(p.options.get("extra", ""))
 
 
+# FLAC's bit depth: ffmpeg's FLAC encoder writes s16 as 16-bit and s32 as 24-bit (said outright, so a build that
+# writes 32-bit FLAC can't change it)
+_FLAC_DEPTH = {"16": ("-sample_fmt", "s16"), "24": ("-sample_fmt", "s32", "-bits_per_raw_sample", "24")}
+
 _FFMPEG_ARGS = {
-    AudioAction.FLAC: lambda p: ("-c:a", "flac", "-compression_level", _opt(p, "level"), "-f", "flac"),
+    AudioAction.FLAC: lambda p: (
+        "-c:a",
+        "flac",
+        "-compression_level",
+        _opt(p, "level"),
+        *_FLAC_DEPTH.get(_opt(p, "bit_depth"), ()),
+        "-f",
+        "flac",
+    ),
     AudioAction.OPUS: lambda p: (
         "-c:a",
         "libopus",
@@ -1037,6 +1090,86 @@ _FFMPEG_ARGS = {
 }
 
 
+# The macros an audio command template can use (custom encoders), as audio_macros fills them in.
+AUDIO_MACROS = (
+    MacroDoc("ffmpeg", "ffmpeg, as set in Settings → Tools"),
+    MacroDoc("qaac", "qaac, as set in Settings → Tools"),
+    MacroDoc("opusenc", "opusenc, as set in Settings → Tools"),
+    MacroDoc("deezy", "DeeZy, as set in Settings → Tools"),
+    MacroDoc("source", "The file the track is read from: the source, or an added audio file"),
+    MacroDoc("track", "The track's audio index in that file (ffmpeg's 0:a:N)"),
+    MacroDoc("source_dir", "The folder of that file"),
+    MacroDoc("source_name", "That file's name without its extension"),
+    MacroDoc("output", "The file the encode must write"),
+    MacroDoc("output_name", "That file's name without its extension"),
+    MacroDoc("temp_dir", "The job's folder, for any other file the encode needs"),
+    MacroDoc("tools_dir", "The folder for your own tools: a program in it can run without [actions] commands"),
+    MacroDoc("app_dir", "VideoForge's own folder"),
+    MacroDoc("channels", "The output's channel count, e.g. 6"),
+    MacroDoc("layout", "The output's layout as ffmpeg names it, e.g. 5.1 or stereo"),
+    MacroDoc("bitrate", "The track's bitrate in kb/s (empty when none is set)"),
+    MacroDoc("sample_rate", "The source track's sample rate in Hz (empty when unknown)"),
+    MacroDoc("bit_depth", "The source track's bit depth (empty when unknown or lossy)"),
+    MacroDoc("language", "The output track's language, e.g. en"),
+    MacroDoc("delay_ms", "The source track's delay relative to video. The mux applies it: use it only to bake it in"),
+    MacroDoc(
+        "filters",
+        "-af and the encode's filters (the output layout, normalizing, then the encoder's own Filter); nothing when "
+        "none",
+        True,
+    ),
+    MacroDoc("af", "The same filters as one text, without -af (empty when none)"),
+    MacroDoc("opt:<key>", "The value of the encoder's option <key>"),
+)
+
+
+def audio_macros(
+    planned: PlannedAudio,
+    source: Path,
+    output: Path,
+    temp_dir: Path,
+    tools: Tools,
+    measured: Mapping[str, float] | None = None,
+    settings: AudioSettings | None = None,
+    encode: AudioEncode | None = None,
+) -> dict[str, MacroValue]:
+    """Every AUDIO_MACROS value for one planned track. measured: what its measure step found (needs_measure).
+    encode: the track's encode, when ENCODES doesn't have it (a custom encoder being edited)."""
+    track = planned.source
+    enc = encode or ENCODES.get(planned.action)
+    values: dict[str, MacroValue] = {
+        "ffmpeg": tools.ffmpeg,
+        "qaac": tools.qaac,
+        "opusenc": tools.opusenc,
+        "deezy": tools.deezy,
+        "source": str(source),
+        "source_dir": str(source.parent),
+        "source_name": source.stem,
+        "track": str(track.index),
+        "output": str(output),
+        "output_name": output.stem,
+        "temp_dir": str(temp_dir),
+        "tools_dir": str(tools_dir()),
+        "app_dir": str(PROJECT_ROOT),
+        "channels": str(planned.out_layout.channels),
+        "layout": _FFMPEG_LAYOUT.get(str(planned.out_layout), str(planned.out_layout)),
+        "bitrate": str(planned.bitrate_kbps or ""),
+        "sample_rate": str(track.sample_rate or ""),
+        "bit_depth": str(track.bit_depth or ""),
+        "language": planned.language,
+        "delay_ms": str(track.delay_ms),
+    }
+    for o in enc.options if enc else ():
+        values[f"opt:{o.key}"] = (
+            _opt(planned, o.key, settings) if encode is None else planned.options.get(o.key, o.default)
+        )
+    own = fill(enc.filter, values) if enc and enc.filter else ""
+    chain = _chain(_pre(planned), normalize_filter(planned, measured), own)
+    values["filters"] = ("-af", chain) if chain else ()
+    values["af"] = chain
+    return values
+
+
 def _ffmpeg(
     planned: PlannedAudio, source: Path, output: Path, tools: Tools, measured: Mapping[str, float] | None
 ) -> tuple[str, ...]:
@@ -1079,8 +1212,17 @@ def audio_command(
     step found (needs_measure), once that has run."""
     if planned.action is AudioAction.COPY:
         return None
+    enc = ENCODES.get(planned.action)
+    if enc is None:
+        raise ToolError(f"The custom audio encoder {planned.action.custom_id!r} is gone: choose another encoder")
     output = output_path(planned, position, temp_dir)
-    if planned.action is AudioAction.AAC:
+    if enc.templates:
+        values = audio_macros(planned, source, output, temp_dir, tools, measured, settings)
+        try:
+            argvs = tuple(expand(t, values) for t in enc.templates)
+        except ValueError as e:
+            raise ToolError(f"{enc.label}: {e}") from None
+    elif planned.action is AudioAction.AAC:
         argvs = _aac(planned, source, output, settings, tools, measured)
     elif planned.action is AudioAction.OPUSENC:
         argvs = _opusenc(planned, source, output, tools, measured)

@@ -240,6 +240,10 @@ def _run(
 
         built = build_steps(spec, plan, rule_set, app, output, publish=publish)
         encoded = built.encoded_audio
+        for step in built.stale_edits:
+            log(f"Your edit to {step.label} was reset: its settings changed since, so it runs VideoForge's command")
+        for step_id in built.edited:
+            log(f"{next(s.label for s in built.steps if s.id == step_id)}: runs your edited command")
         state.run = [s.to_run() for s in built.steps] + [validate]
         for r in state.run:
             on_step(r)

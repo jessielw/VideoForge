@@ -23,6 +23,22 @@ from videoforge.core.pairing import MatchRules
 PROJECT_ROOT = Path(os.environ.get("VIDEOFORGE_ROOT") or Path(__file__).resolve().parents[3])
 
 
+def tools_dir() -> Path:
+    """The folder for tools of the user's own (%tools_dir%): tools/ in the app's folder, /tools in the Docker
+    image (VIDEOFORGE_TOOLS_DIR)."""
+    return Path(os.environ.get("VIDEOFORGE_TOOLS_DIR") or PROJECT_ROOT / "tools")
+
+
+def in_tools_dir(program: str) -> bool:
+    """True for a program inside tools_dir() (after resolving it: a `..` that leaves the folder doesn't count).
+    Commands may run one without `[actions] commands = true`: nobody can put a file there from the web page."""
+    try:
+        path = Path(program).resolve()
+        return path != tools_dir().resolve() and path.is_relative_to(tools_dir().resolve())
+    except (OSError, ValueError):
+        return False
+
+
 def app_data_dir() -> Path:
     """The default data folder (`serve --data-dir` moves it): %APPDATA%\\VideoForge, else the XDG data home's."""
     base = os.environ.get("APPDATA") or os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")

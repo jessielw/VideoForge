@@ -97,6 +97,12 @@ async function fixture(page: Page, posted: Record<string, unknown>[], qpf = true
     action_kinds: [],
     action_tokens: { job: {}, queue: {} },
     allow_commands: false,
+    custom_audio: [],
+    custom_audio_problems: {},
+    audio_macros: [],
+    subs_first: [],
+    subs_kinds: false,
+    custom_audio_tools: [],
     plugins: { folder: 'plugins', loaded: [], disabled: [], failures: [] },
   }
   const sources = ['D:/Media/Show.S01E01.mkv', 'D:/Media/Show.S01E02.mkv']

@@ -78,13 +78,16 @@ from videoforge.core.models import (
 )
 from videoforge.core.naming import NamePolicy
 from videoforge.core.notify import Sender, send as notify_send
-from videoforge.core.pipeline import claims, crfsearch
+from videoforge.core.pipeline import claims, crfsearch, edits
 from videoforge.core.pipeline.build import (
+    JobSteps,
     auto_crop,
+    build_steps,
     field_scan_steps,
     index_steps,
     indexed,
     job_output,
+    output_path,
     script_reads,
     source_rpu,
 )
@@ -96,6 +99,7 @@ from videoforge.core.pipeline.steps import ProgressFn, Step, StepProgress, run_s
 from videoforge.core.plan_io import to_json
 from videoforge.core.record import JsonLines, RunRecorder, event
 from videoforge.core.rule_set import RuleSet
+from videoforge.core.subtitle_order import SortPrefs
 from videoforge.core.template import CropMode, Template, apply_audio, apply_subs, template_choice
 from videoforge.core.tools import versions as tool_versions
 from videoforge.core.video import burn as burn_in
@@ -230,6 +234,9 @@ class Entry:
     # The queue group it's shown in (JobQueue._groups), "" for none. A group's jobs are always next to each
     # other in the queue order (JobQueue._normalize_groups). A queue matter only: not in the spec or job file.
     group: str = ""
+    # The labels of the steps whose command edit (spec.command_edits) was dropped since the user last looked:
+    # the job's settings changed their command
+    edits_reset: list[str] = field(default_factory=list)
 
     @property
     def id(self) -> str:
@@ -386,6 +393,7 @@ class JobQueue:
         # Settings' word on the name template's switches, by rule set id (NamePolicy): what a job takes with a
         # template or its rule set's defaults; its own Output tab edits come after.
         self.name_policies: dict[str, NamePolicy] = {}
+        self.sub_sort = SortPrefs()  # Settings' subtitle sort: languages first, by kind
 
     def _name_by_policy(self, spec: JobSpec) -> None:
         """The job's naming switches as Settings has them for its rule set, over its template's."""
@@ -791,7 +799,7 @@ class JobQueue:
                 s.audio_from_template = template_choice(s.overrides, [track_key(t) for t in audio])
             if s.subs_template is not None:
                 subs = e.probed.source.subs + e.probed.external_subs
-                s.overrides = apply_subs(s.overrides, s.subs_template, subs)
+                s.overrides = apply_subs(s.overrides, s.subs_template, subs, self.sub_sort)
                 s.subs_from_template = template_choice(s.overrides, [track_key(t) for t in subs])
         s.audio_template = s.subs_template = None
         return True
@@ -896,7 +904,73 @@ class JobQueue:
                 e.spec.overrides.original_language = e.plan.original_language
         except Exception as ex:  # a rule set bug shouldn't take the queue down
             e.plan, e.probe_error = None, f"Planning failed: {type(ex).__name__}: {ex}"
+        self._prune_edits(e)
         self._refresh_outputs([e])
+
+    def steps(self, e: Entry, spec: JobSpec | None = None) -> JobSteps:
+        """The steps a job would run (with spec in place of its own), its command edits applied: a preview,
+        nothing is started. Raises ToolError or ValueError when they can't be made."""
+        if e.plan is None:
+            raise ValueError("VideoForge hasn't read the job's tracks yet")
+        spec = spec or e.spec
+        rule_set = self.rule_set(e)
+        out_dir = spec.output_dir or Path("<output folder>")
+        return build_steps(spec, e.plan, rule_set, self.app, output_path(spec, e.plan, rule_set, out_dir))
+
+    def edit_command(
+        self, job_id: str, step_id: str, texts: Sequence[str] | None, *, allow_commands: bool = False
+    ) -> list[str]:
+        """Save the user's command(s) for one of a job's steps (one line per piped command), or with texts None go
+        back to VideoForge's. Clears the job's notes of dropped edits. Returns warnings that didn't stop it;
+        raises Busy, KeyError (no such step) or ValueError (a command that can't be used)."""
+        e = self.get(job_id)
+        warnings: list[str] = []
+        with self._lock:
+            if e.busy:
+                raise Busy(f"{e.spec.name} is queued or running")
+            if texts is None:
+                e.spec.command_edits.pop(step_id, None)
+            else:
+                spec = replace(e.spec, command_edits={})  # the step as VideoForge makes it
+                built = self.steps(e, spec)
+                step = next((s for s in built.steps if s.id == step_id), None)
+                if step is None:
+                    raise KeyError(f"The job has no step {step_id!r}")
+                command, warnings = edits.parse(texts, step, allow_commands=allow_commands, rule_set=self.rule_set(e))
+                if command.argvs == step.argvs:
+                    e.spec.command_edits.pop(step_id, None)  # as VideoForge makes it: no edit
+                else:
+                    e.spec.command_edits[step_id] = command
+            e.edits_reset.clear()
+            self._save(e)
+        self._changed(e)
+        return warnings
+
+    def dismiss_edits_reset(self, job_id: str) -> None:
+        e = self.get(job_id)
+        with self._lock:
+            e.edits_reset.clear()
+        self._changed(e)
+
+    def _prune_edits(self, e: Entry) -> None:
+        """Drop the job's command edits its settings made stale (or whose step is gone), noting them for the user.
+        The run drops them too; this tells the user while they're still editing."""
+        if not e.spec.command_edits or e.plan is None:
+            return
+        try:
+            built = self.steps(e)
+        except Exception:
+            return
+        ids = {s.id for s in built.steps}
+        gone = [(s.id, s.label) for s in built.stale_edits]
+        gone += [(i, f"step {i}") for i in e.spec.command_edits if i not in ids]
+        if not gone:
+            return
+        for step_id, label in gone:
+            e.spec.command_edits.pop(step_id, None)
+            if label not in e.edits_reset:
+                e.edits_reset.append(label)
+        self._save(e)
 
     def _refresh_outputs(self, fresh: Iterable[Entry] = ()) -> None:
         """Under the lock: each planned job's issues about the file it writes, as StaxRip's assistant warns of

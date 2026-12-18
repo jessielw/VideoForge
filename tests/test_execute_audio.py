@@ -317,6 +317,23 @@ def test_ffmpeg_encodes_for_real(tmp_path, action, out_layout, channels):
     assert "Audio:" in probe and (f"{channels} channels" in probe or ("5.1" if channels == 6 else "stereo") in probe)
 
 
+@pytest.mark.skipif(FFMPEG is None, reason="needs ffmpeg")
+@pytest.mark.parametrize(
+    ("depth", "source_fmt", "sample_fmt"), [("16", "pcm_s24le", "s16"), ("24", "pcm_s16le", "s32")]
+)
+def test_flac_bit_depth_for_real(tmp_path, depth, source_fmt, sample_fmt):
+    src = tmp_path / "src.wav"
+    subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=1", "-c:a", source_fmt, str(src)],
+                   check=True)  # fmt: skip
+    p = planned(C.LPCM, "1.0", A.FLAC, out_layout="1.0", bitrate=None)
+    p.options = {"bit_depth": depth}
+    tools = Tools(mkvmerge="", deezy="", dee="", truehdd="", qaac="", ffmpeg=FFMPEG)
+    cmd = audio_command(p, 1, src, tmp_path, AudioSettings(), tools)
+    subprocess.run(cmd.argvs[0], check=True)
+    probe = subprocess.run([FFMPEG, "-hide_banner", "-i", str(cmd.output)], capture_output=True, text=True).stderr
+    assert f"flac, 44100 Hz, mono, {sample_fmt}" in probe and (depth != "24" or "(24 bit)" in probe)
+
+
 def test_ffmpeg_encode_options():
     p = planned(C.TRUEHD, "5.1", A.OPUS, bitrate=384)
     p.options = {"vbr": "off", "application": "voip", "complexity": "5", "extra": "-cutoff 20000"}
@@ -328,6 +345,13 @@ def test_ffmpeg_encode_options():
     flac.options = {"level": "12"}
     (argv,) = command(flac).argvs
     assert argv[argv.index("-compression_level") + 1] == "12"
+    assert "-sample_fmt" not in argv  # the source's bit depth by default
+    flac.options = {"bit_depth": "16"}
+    (argv,) = command(flac).argvs
+    assert argv[argv.index("-sample_fmt") + 1] == "s16" and "-bits_per_raw_sample" not in argv
+    flac.options = {"bit_depth": "24"}
+    (argv,) = command(flac).argvs
+    assert argv[argv.index("-sample_fmt") + 1] == "s32" and argv[argv.index("-bits_per_raw_sample") + 1] == "24"
     ac3 = planned(C.TRUEHD, "5.1", A.AC3, bitrate=640)
     (argv,) = command(ac3).argvs
     assert argv[argv.index("-dialnorm") + 1] == "-31"  # the default when none is planned
@@ -482,3 +506,24 @@ def test_standard_ddp_71_goes_past_1024_through_dee_shim():
     assert ddp.bitrate_problem(1280, Layout(7, 1)) == ""  # DeeZy 1.5 stopped at 1024
     assert ddp.bitrate_problem(1280, Layout(5, 1)) == "DDP (DEE) at 5.1 takes 1024 kb/s, not 1280 (DEE's rates)"
     assert ddp.configured({"ddp_mode": "bluray"}).bitrate_problem(1280, Layout(7, 1)) == ""
+
+
+# --- macros ---------------------------------------------------------------------------
+
+
+def test_audio_macros_fill_a_template_like_the_built_in_encode():
+    from videoforge.core.execute.audio import AUDIO_MACROS, audio_macros
+    from videoforge.core.macros import expand, unknown
+
+    p = planned(C.TRUEHD, "7.1", A.FLAC, out_layout="5.1", bitrate=None, index=2)
+    p.options = {"level": "5"}
+    tools = Tools(mkvmerge="", deezy="", dee="", truehdd="", qaac="", ffmpeg="ffmpeg")
+    built = audio_command(p, 1, Path("src file.mkv"), TMP, AudioSettings(), tools)
+    values = audio_macros(p, Path("src file.mkv"), built.output, TMP, tools)
+    assert not unknown(" ".join(d.token for d in AUDIO_MACROS), values)
+    argv = expand(
+        "%ffmpeg% -i %source% -map 0:a:%track% %filters% -c:a flac -compression_level %opt:level% %output%", values
+    )
+    assert argv == ("ffmpeg", "-i", "src file.mkv", "-map", "0:a:2", "-af", "aformat=channel_layouts=5.1",
+                    "-c:a", "flac", "-compression_level", "5", str(built.output))  # fmt: skip
+    assert values["channels"] == "6" and values["bitrate"] == "" and values["opt:bit_depth"] == ""

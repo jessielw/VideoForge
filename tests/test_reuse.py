@@ -198,22 +198,22 @@ def test_jobs_on_one_source_keep_their_own_folders_and_link_identical_encodes(ru
 def test_organized_profiles_share_the_index_and_matching_encodes(rule_set, tmp_path):
     plan = make_plan(tmp_path)
     root = tmp_path / "work"
-    hallowed, first = variant(
-        video_job(plan, tmp_path), plan, "hallowed", work_location=WorkLocation(root, "Hallowed", "1080p")
+    archive, first = variant(
+        video_job(plan, tmp_path), plan, "archive", work_location=WorkLocation(root, "Archive", "1080p")
     )
-    assert "x264" in run_logged(hallowed, first, rule_set, JobState())[0]
-    (hallowed.work_dir / f"{hallowed.inputs.source.name}.ffindex").write_bytes(b"index")
+    assert "x264" in run_logged(archive, first, rule_set, JobState())[0]
+    (archive.work_dir / f"{archive.inputs.source.name}.ffindex").write_bytes(b"index")
 
-    bhd, second = variant(hallowed, first, "bhd", work_location=WorkLocation(root, "BHDStudio"))
-    assert hallowed.work_dir == bhd.work_dir
-    assert hallowed.job_dir.relative_to(root).parts[:2] == ("Hallowed", "1080p")
-    assert bhd.job_dir.relative_to(root).parts[0] == "BHDStudio"
-    assert bhd.job_dir != hallowed.job_dir
-    assert hallowed.work_dir.parent.name == "_shared"
-    tools, lines = run_logged(bhd, second, rule_set, JobState())
+    streaming, second = variant(archive, first, "streaming", work_location=WorkLocation(root, "Streaming"))
+    assert archive.work_dir == streaming.work_dir
+    assert archive.job_dir.relative_to(root).parts[:2] == ("Archive", "1080p")
+    assert streaming.job_dir.relative_to(root).parts[0] == "Streaming"
+    assert streaming.job_dir != archive.job_dir
+    assert archive.work_dir.parent.name == "_shared"
+    tools, lines = run_logged(streaming, second, rule_set, JobState())
     assert tools == ["mkvmerge"]
-    assert any("Hallowed/1080p/hallowed" in line and "reused" in line for line in lines)
-    assert bhd.video_output.read_bytes() == hallowed.video_output.read_bytes()
+    assert any("Archive/1080p/archive" in line and "reused" in line for line in lines)
+    assert streaming.video_output.read_bytes() == archive.video_output.read_bytes()
 
 
 def test_a_section_made_again_is_not_taken_from_another_job(rule_set, tmp_path):

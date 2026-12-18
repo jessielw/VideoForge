@@ -54,6 +54,7 @@ from videoforge.core.models import (
     VideoColor,
     VideoInfo,
 )
+from videoforge.core.pipeline import edits
 from videoforge.core.pipeline.steps import Step
 from videoforge.core.tools import locate
 from videoforge.core.video import burn as burn_in, fieldscan, hdr, info, remux, target, vfr
@@ -82,6 +83,10 @@ class JobSteps:
     steps: list[Step]
     output: Path
     encoded_audio: dict[int, Path] = field(default_factory=dict)  # plan.audio position -> file
+    # The user's command edits (JobSpec.command_edits): the steps edited, as VideoForge made them, by id; and the
+    # steps whose edit is stale (their settings changed since), which run VideoForge's command
+    edited: dict[str, Step] = field(default_factory=dict)
+    stale_edits: list[Step] = field(default_factory=list)
 
 
 def output_path(spec: JobSpec, plan: Plan, rule_set: RuleSet, out_dir: Path) -> Path:
@@ -940,4 +945,5 @@ def build_steps(
         for i, step in enumerate(steps):
             if step.id in {"video", "video.pass1", "video.pass2", "script.info", "hdr10plus.check", "dovi.check"}:
                 steps[i] = replace(step, reads=script_files)
-    return JobSteps(steps, output, encoded)
+    edited, stale = edits.apply(steps, spec.command_edits, rule_set)
+    return JobSteps(steps, output, encoded, edited, stale)

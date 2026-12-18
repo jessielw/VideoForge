@@ -18,6 +18,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from videoforge.core import custom_audio
 from videoforge.core.actions import ActionRunner
 from videoforge.core.config import AppConfig, load_app_config
 from videoforge.core.events import EventBus, JobFinished, QueueFinished
@@ -77,6 +78,7 @@ def create_app(
     if restored_base := store.get_setting("configuration_base"):
         base = from_json(AppConfig, restored_base)
     saved = SavedSettings.load(store)
+    custom_audio.register(saved.custom_audio, allow_commands=base.allow_commands)  # before any job is planned
     plugin_manager = PluginManager(settings.data_dir)
     plugin_manager.apply_pending()  # before the rule sets: a ZIP can bring one
     use_folder(settings.plugins_dir, saved.disabled_plugins)
@@ -111,6 +113,7 @@ def create_app(
     job_queue.auto_index = saved.auto_index
     job_queue.auto_crop = saved.auto_crop
     job_queue.name_policies = dict(saved.naming)
+    job_queue.sub_sort = saved.sub_sort
     notifier = Notifier(services.send_notification, list(saved.notifications))
     bus.subscribe(notifier.on_event, JobFinished, QueueFinished, name="notifications")
     actions = ActionRunner(

@@ -14,8 +14,10 @@
   import PluginManager from '../components/PluginManager.svelte'
   import ManagedPresets from '../components/ManagedPresets.svelte'
   import AudioPresetMenu from '../components/AudioPresetMenu.svelte'
+  import CustomAudioEncoders from '../components/CustomAudioEncoders.svelte'
   import EncoderPresetMenu from '../components/EncoderPresetMenu.svelte'
   import TemplateSubsEditor from '../components/TemplateSubsEditor.svelte'
+  import LanguagePicker from '../components/LanguagePicker.svelte'
   import Tip from '../components/Tip.svelte'
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up'
   import CheckIcon from '@lucide/svelte/icons/check'
@@ -379,7 +381,7 @@
         id: 'jobs',
         label: 'Jobs',
         about:
-          'The rule set, output names and subtitle rules new jobs start with, and whether test encodes measure their quality.',
+          'The rule set, output names and subtitle rules new jobs start with, how tracks sort, and whether test encodes measure their quality.',
       },
       {
         id: 'queue',
@@ -390,7 +392,8 @@
       {
         id: 'presets',
         label: 'Presets',
-        about: 'Saved encoder and audio settings you can pick in any job or template. Templates have their own page.',
+        about:
+          'Saved encoder and audio settings you can pick in any job or template, and your own audio encoders. Templates have their own page.',
       },
       {
         id: 'files',
@@ -631,6 +634,40 @@
                   </div>
                 {/each}
               </div>
+            </section>
+
+            <section class="space-y-3" aria-labelledby="subs-first">
+              <h2 id="subs-first" class="font-medium">Track sort</h2>
+              <label class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <span class="text-muted-foreground">Languages first</span>
+                <LanguagePicker
+                  class="w-72"
+                  aria-label="Track sort: languages first"
+                  placeholder="None: A-Z only"
+                  value={config.subs_first}
+                  onchange={(v: string[]) => change({ subs_first: v })}
+                />
+              </label>
+              <p class="text-xs text-muted-foreground">
+                Sort (a job's Audio or Subtitles tab, the queue's batch, or a template set to sort its subtitles) puts
+                these languages at the top, in this order, then the rest A-Z by language or by title. English takes
+                every English track (en-US, en-GB); a region such as Spanish (Latin America) takes only itself.
+              </p>
+              <label class="flex items-start gap-3 text-sm">
+                <Checkbox
+                  class="mt-0.5"
+                  checked={config.subs_kinds}
+                  aria-labelledby="subs-kinds"
+                  aria-describedby="subs-kinds-help"
+                  onCheckedChange={(v) => change({ subs_kinds: v })}
+                />
+                <span>
+                  <span id="subs-kinds">Subtitles in each language: forced, full, SDH, commentary</span>
+                  <span id="subs-kinds-help" class="block text-xs text-muted-foreground">
+                    A language's tracks go in that order, by their flags or titles. Off, they keep the order they had.
+                  </span>
+                </span>
+              </label>
             </section>
 
             <section class="col-span-full min-w-0 space-y-3" aria-label="Default subtitles">
@@ -877,6 +914,19 @@
             </div>
           </section>
           {#if config}
+            <CustomAudioEncoders
+              encoders={config.custom_audio}
+              problems={config.custom_audio_problems}
+              macros={config.audio_macros}
+              tools={config.custom_audio_tools}
+              allowCommands={config.allow_commands}
+              disabled={pending > 0 || !!saveError}
+              save={async (custom_audio) => {
+                const ok = await change({ custom_audio })
+                if (ok) await app.loadEncoders()
+                return ok
+              }}
+            />
             <ManagedPresets disabled={pending > 0 || !!saveError} refreshKey={pluginRefresh} />
           {/if}
         {:else if tab === 'files'}

@@ -1,7 +1,7 @@
 <script lang="ts">
   // A template's subtitles as rules: each track (source tracks and added files) takes the first rule
   // matching its language, format and traits, and is kept (with a title and flags) or left out; the
-  // tracks no rule matches are kept or left out. Kept tracks go in rule order, and a default set by a
+  // tracks no rule matches are kept or left out. Kept tracks go in rule order (or sorted: sort), and a default set by a
   // rule goes to the first track it reaches only.
   import ArrowDownIcon from '@lucide/svelte/icons/arrow-down'
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up'
@@ -12,7 +12,7 @@
   import { Input } from '$lib/components/ui/input'
   import { NativeSelect } from '$lib/components/ui/native-select'
   import TrackFlags from './TrackFlags.svelte'
-  import type { SubFormat, SubRule, TemplateSubs, TrackProperty } from '../lib/types'
+  import type { SubFormat, SubRule, SubSort, TemplateSubs, TrackProperty } from '../lib/types'
   import LanguagePicker from './LanguagePicker.svelte'
   import Tip from './Tip.svelte'
 
@@ -95,8 +95,8 @@
   {:else}
     <p class="text-xs text-muted-foreground">
       Each subtitle track, added files too, takes the first rule it matches, and an empty field matches anything. Kept
-      tracks go in rule order. A rule that sets Default gives it to the first track it reaches, and every other subtitle
-      has it off. {appliedNote}
+      tracks go in rule order, or sorted by language or title (Order, below). A rule that sets Default gives it to the
+      first track it reaches, and every other subtitle has it off. {appliedNote}
     </p>
     {#each value.rules as r, i (i)}
       <div class="space-y-3 rounded-lg border p-3" role="group" aria-label="Rule {i + 1}">
@@ -227,6 +227,23 @@
             onCheckedChange={(on) => change((s) => (s.name_untitled = on))}
           />
           Name untitled tracks <span class="text-xs text-muted-foreground">English (SDH)</span>
+        </label>
+      </Tip>
+      <Tip
+        text="By language or by title: the languages in Settings → Jobs → Track sort go first, then the rest A–Z, whatever rule kept them"
+      >
+        <label class="flex items-center gap-2 text-sm text-muted-foreground">
+          Order
+          <NativeSelect
+            aria-label="Subtitle order"
+            value={value.sort ?? 'rules'}
+            {disabled}
+            onchange={(e) => change((s) => (s.sort = e.currentTarget.value as SubSort))}
+          >
+            <option value="rules">By rule</option>
+            <option value="language">By language</option>
+            <option value="title">By title</option>
+          </NativeSelect>
         </label>
       </Tip>
       <label class="ml-auto flex items-center gap-2 text-sm text-muted-foreground">

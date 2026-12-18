@@ -39,6 +39,9 @@ class RuleSet(ABC):
     # True: the rule set picks the output tracks by its own rules (e.g. a group's spec), so Settings'
     # default subtitle rules leave its new jobs alone; a template's rules, picked for the job, still apply.
     picks_tracks: ClassVar[bool] = False
+    # False: a job's commands can't be edited before it runs (core/pipeline/edits.py), so its releases are made
+    # with the commands the rule set's settings make.
+    command_edits: ClassVar[bool] = True
 
     @abstractmethod
     def plan(self, probed: ProbedInputs, original_language: str | None, overrides: Overrides) -> Plan:

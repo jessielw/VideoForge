@@ -104,6 +104,12 @@ async function fixture(page: Page, extra: Partial<ConfigState> = {}) {
       queue: {},
     },
     allow_commands: false,
+    custom_audio: [],
+    custom_audio_problems: {},
+    audio_macros: [],
+    subs_first: [],
+    subs_kinds: false,
+    custom_audio_tools: [],
     plugins: { folder: 'plugins', loaded: [], disabled: [], failures: [] },
     ...extra,
   }
@@ -411,13 +417,16 @@ test('the menus on Settings › Jobs show their whole choice in a 320 px wide wi
 const ABOUT: [string, string][] = [
   [
     'Jobs',
-    'The rule set, output names and subtitle rules new jobs start with, and whether test encodes measure their quality.',
+    'The rule set, output names and subtitle rules new jobs start with, how tracks sort, and whether test encodes measure their quality.',
   ],
   [
     'Queue & indexing',
     'When jobs are indexed, how many audio encodes run beside the video, and how encodes share the CPU with other programs.',
   ],
-  ['Presets', 'Saved encoder and audio settings you can pick in any job or template. Templates have their own page.'],
+  [
+    'Presets',
+    'Saved encoder and audio settings you can pick in any job or template, and your own audio encoders. Templates have their own page.',
+  ],
   [
     'Files & folders',
     "Saved output folders, work folder location and cleanup, what the folder browser can open, and VideoForge's data folder.",

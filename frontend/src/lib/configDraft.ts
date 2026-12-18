@@ -18,6 +18,9 @@ export function configDraft(config: ConfigState, changes: ConfigChanges): Config
     'auto_crop',
     'naming',
     'work_root',
+    'custom_audio',
+    'subs_first',
+    'subs_kinds',
   ] as const) {
     if (changes[key] !== undefined) Object.assign(next, { [key]: changes[key] })
   }

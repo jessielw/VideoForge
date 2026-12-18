@@ -25,7 +25,11 @@ class AudioPresetSettings:
             if self.layout is not None or self.bitrate_kbps is not None or self.options:
                 raise ValueError("Copy does not take channels, bitrate, or encoder options")
             return
-        enc = ENCODES[self.action]
+        enc = ENCODES.get(self.action)
+        if enc is None:  # a custom encoder not (or no longer) registered: applying the preset blocks the plan
+            if any(not isinstance(v, str) for v in self.options.values()):
+                raise ValueError("Encoder option values must be text")
+            return
         retired = RETIRED_OPTIONS.get(self.action, frozenset())
         self.options = {k: v for k, v in self.options.items() if k not in retired}  # saved before the option went
         if any(not isinstance(v, str) for v in self.options.values()):

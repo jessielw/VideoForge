@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { copyText } from '../lib/clipboard'
   // The queue: jobs on the left (click, Ctrl/Shift-click, drag across rows, Shift+arrows or Ctrl+A to
   // select several), the selected job's editor on the right, or a batch panel when several are selected.
   import EncoderPanel from '../components/EncoderPanel.svelte'
@@ -30,6 +31,7 @@
     type QueueRow,
   } from '../lib/queueView'
   import { saves } from '../lib/saves'
+  import ArrowDownAZIcon from '@lucide/svelte/icons/arrow-down-a-z'
   import ArrowDownIcon from '@lucide/svelte/icons/arrow-down'
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up'
   import CheckIcon from '@lucide/svelte/icons/check'
@@ -435,7 +437,7 @@
   // Copy source / output paths: one a line, in queue order.
   async function copyPaths(paths: string[], what: 'Source' | 'Output') {
     await act(async () => {
-      await navigator.clipboard.writeText(paths.join('\n'))
+      await copyText(paths.join('\n'))
       toast.success(paths.length === 1 ? `${what} path copied` : `${paths.length} ${what.toLowerCase()} paths copied`)
     })
   }
@@ -1012,6 +1014,19 @@
       )
       const fresh = await api.job(ids[0])
       if (selected.length > 1 && selected[0] === ids[0]) batchSource = fresh
+    })
+  }
+
+  // The batch's subtitles sorted, each job by its own tracks: Settings' languages first, then A-Z.
+  async function sortSubs(by: 'language' | 'title') {
+    const ids = [...selected]
+    await act(async () => {
+      await saves.flush()
+      const r = await api.sortSubs(ids, by)
+      toast.success(
+        `Subtitles sorted by ${by} in ${plural(r.updated.length, 'job')}` +
+          (r.skipped.length ? `, ${r.skipped.length} skipped (busy, not read yet, or a rule set that picks them)` : ''),
+      )
     })
   }
 
@@ -2259,6 +2274,21 @@
                 The language the content was made in, such as Japanese for anime whose English dub comes first. Template
                 audio rules and some rule sets choose and flag tracks by it. Each job keeps its other track choices.
                 Cleared, each job reads it from its source again.
+              </p>
+            </Card.Root>
+            <Card.Root class="gap-2 p-4">
+              <div class="flex flex-wrap items-center gap-3">
+                <span class="text-sm">Subtitles</span>
+                <Button variant="outline" size="sm" onclick={() => sortSubs('language')}
+                  ><ArrowDownAZIcon />Sort by language</Button
+                >
+                <Button variant="outline" size="sm" onclick={() => sortSubs('title')}
+                  ><ArrowDownAZIcon />Sort by title</Button
+                >
+              </div>
+              <p class="text-xs text-muted-foreground">
+                Each job's subtitles, with the languages in Settings → Jobs → Track sort first, then the rest A–Z. A
+                job keeps its other track choices.
               </p>
             </Card.Root>
             {#if batchContainers.length > 1}

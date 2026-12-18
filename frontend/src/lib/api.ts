@@ -2,6 +2,7 @@
 import type {
   TemplateSubs,
   ActionSetting,
+  CustomAudioEncoder,
   AudioEncodeInfo,
   AudioBundle,
   AudioPresetSettings,
@@ -274,7 +275,12 @@ export const api = {
     notifications?: NotificationDestination[]
     actions?: ActionSetting[]
     disabled_plugins?: string[]
+    custom_audio?: CustomAudioEncoder[]
+    subs_first?: string[]
+    subs_kinds?: boolean
   }) => request<ConfigState>('PUT', '/api/config', changes),
+  previewCustomAudio: (encoder: CustomAudioEncoder) =>
+    post<{ problems: string[]; commands: string[] }>('/api/config/custom-audio/preview', encoder),
   testNotification: (url: string) => post<{ ok: boolean }>('/api/config/notifications/test', { url }),
   toolChecks: () => get<ToolCheck[]>('/api/config/tools'),
   // a video encoder's option names from its own help ([] when it isn't found)
@@ -332,6 +338,11 @@ export const api = {
   jobs: () => get<JobSummary[]>('/api/jobs'),
   job: (id: string) => get<JobDetail>(`/api/jobs/${id}`),
   update: (id: string, changes: SpecChanges) => patch<JobDetail>(`/api/jobs/${id}`, changes),
+  // audio or subtitle track keys sorted with Settings' languages first; nothing is saved
+  trackOrder: (id: string, kind: 'audio' | 'sub', by: 'language' | 'title') =>
+    post<{ keys: string[] }>(`/api/jobs/${id}/track-order`, { kind, by }),
+  sortSubs: (ids: string[], by: 'language' | 'title') =>
+    post<{ updated: string[]; skipped: string[] }>('/api/jobs/sort-subs', { ids, by }),
   apply: (ids: string[], changes: SpecChanges) =>
     post<{ updated: string[]; skipped: string[] }>('/api/jobs/apply', { ids, ...changes }),
   applyCrop: (ids: string[], crop: Crop) =>
@@ -368,6 +379,11 @@ export const api = {
   reprobe: (ids: string[]) => post('/api/jobs/reprobe', { ids }),
   log: (id: string) => get<{ lines: string[] }>(`/api/jobs/${id}/log`),
   commands: (id: string) => get<CommandStep[]>(`/api/jobs/${id}/commands`),
+  editCommand: (id: string, step: string, lines: string[]) =>
+    request<{ warnings: string[] }>('PUT', `/api/jobs/${id}/commands/${encodeURIComponent(step)}`, { lines }),
+  resetCommand: (id: string, step: string) =>
+    request<{ warnings: string[] }>('DELETE', `/api/jobs/${id}/commands/${encodeURIComponent(step)}`),
+  dismissEditsReset: (id: string) => request<{ id: string }>('DELETE', `/api/jobs/${id}/edits-reset`),
   // MediaInfo's text report of one of the job's files (no path: the source); parsed on request
   mediainfo: (id: string, path?: string) =>
     get<{ path: string; text: string }>(`/api/jobs/${id}/mediainfo${path ? `?${new URLSearchParams({ path })}` : ''}`),

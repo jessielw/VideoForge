@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { copyText } from '../lib/clipboard'
   // MediaInfo's text report of one of the job's files: the source, its encode, added audio and subtitles, and
   // the output once a run made one.
   // The server parses it when asked (and keeps it while the file is unchanged), so a click waits here.
@@ -74,7 +75,7 @@
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(text)
+      await copyText(text)
       copied = true
       setTimeout(() => (copied = false), 1500)
     } catch {

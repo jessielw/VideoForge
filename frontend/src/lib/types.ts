@@ -210,6 +210,39 @@ export type AudioAction =
   | 'eac3'
   | 'mp3'
   | 'vorbis'
+  | `custom:${string}` // a custom audio encoder (Settings › Presets), by its id
+
+// A setting of a custom audio encoder, filled in as %opt:<key>%.
+export interface CustomAudioOption {
+  key: string
+  label: string
+  default: string
+  choices: string[] // a pick list when not empty; free text otherwise
+  help: string
+}
+
+// The user's own audio encoder: command templates with %macros% (core.custom_audio).
+export interface CustomAudioEncoder {
+  id: string
+  label: string
+  codec: string
+  suffix: string
+  commands: string[] // 1, or 2 piped
+  layouts: string[]
+  bitrate: number | null // the default kb/s; null: it takes no bitrate
+  bitrate_min: number
+  bitrate_max: number
+  options: CustomAudioOption[]
+  normalize: boolean
+  filter: string // its own ffmpeg filter (macros allowed), last in %filters%
+}
+
+export interface AudioMacro {
+  token: string // e.g. %source%
+  help: string
+  list: boolean // a whole argument, which becomes 0..n arguments
+  value: string | null // the same for every job (a tool's path, a folder); null: it depends on the job
+}
 
 // The layouts and bitrates an audio encode takes (or one of its modes does).
 export interface AudioEncodeLimits {
@@ -540,6 +573,7 @@ export interface RunMade {
 export interface JobDetail extends JobSummary {
   spec: JobSpec
   issues: Issue[]
+  edits_reset?: string[] // the steps whose command edit the job's settings dropped (absent from an older server)
   steps: Record<string, StepRecord>
   made: RunMade | null // null until a run wrote the output, and while the job isn't done or invalid
   plan: Plan | null
@@ -856,7 +890,9 @@ export interface TemplateSubs {
   rules: SubRule[]
   others: 'keep' | 'exclude' // tracks no rule matches
   name_untitled?: boolean // a kept track left untitled is named from its language and flags ("English (SDH)")
+  sort?: SubSort // rules: the rules' order; language / title: Settings' languages first, then A-Z
 }
+export type SubSort = 'rules' | 'language' | 'title'
 export interface Presets {
   video: Preset<VideoPresetData>[]
   encoder: Preset<EncoderSettings>[]
@@ -993,6 +1029,10 @@ export interface CommandStep {
   id: string
   label: string
   command: string
+  lines: string[] // one per piped command, as the editor shows them
+  editable: boolean
+  reason: string // why it can't be edited
+  generated: string[] | null // an edited step: VideoForge's own lines
 }
 
 // The Settings page (GET/PUT /api/config)
@@ -1027,6 +1067,8 @@ export interface ConfigState {
   sample_quality: boolean // a test encode measures its quality (SSIMULACRA2, XPSNR) after it
   auto_index: boolean // a new job goes in the index lane once probed
   auto_crop: boolean // ... and its crop is detected (after the index)
+  subs_first: string[] // language tags the subtitle sort puts first, in order
+  subs_kinds: boolean // ... and a language's tracks go forced, full, SDH, commentary
   naming: Record<string, NamePolicy> // rule set id -> the name template's switches; left out = as templates say
   parallel_audio: number // audio encodes at once beside a job's video; 0 = one by one
   parallel_audio_default: number // videoforge.toml's
@@ -1047,6 +1089,10 @@ export interface ConfigState {
   action_tokens: { job: Record<string, string>; queue: Record<string, string> } // {token}: what it stands for
   allow_commands: boolean // videoforge.toml [actions] commands
   plugins: PluginsState
+  custom_audio: CustomAudioEncoder[]
+  custom_audio_problems: Record<string, string[]> // by id: why one isn't offered (e.g. [actions] commands is off)
+  audio_macros: AudioMacro[]
+  custom_audio_tools: string[] // the macros a command may start with
 }
 
 export type ActionKind = 'command' | 'move' | 'copy' | 'webhook' | 'shutdown' | 'sleep'

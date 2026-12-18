@@ -51,13 +51,13 @@ With this layout, the source directory must be writable. Allow space for interme
 
 Set **Settings → Files & folders → Global work folder** to put the work for new jobs on one drive. VideoForge saves that location with each job. Existing jobs continue to use their saved folders. Clearing the setting puts new jobs beside their sources again.
 
-VideoForge arranges new jobs by profile. A template can add a **Work subfolder** under the profile. For example, Hallowed might use `1080p` and BHDStudio might use its profile folder directly.
+VideoForge arranges new jobs by profile. A template can add a **Work subfolder** under the profile. For example, an Archive profile might use `1080p`, while a Streaming profile uses its profile folder directly.
 
 ```text
 VideoForge/
   _shared/Movie.mkv-<source key>_tmp/            indexes, HDR metadata, source extracts
-  Hallowed/1080p/Movie.mkv-<source key>_tmp/main/ scripts, encodes, log, job files
-  BHDStudio/Movie.mkv-<source key>_tmp/main/      scripts, encodes, log, job files
+  Archive/1080p/Movie.mkv-<source key>_tmp/main/ scripts, encodes, log, job files
+  Streaming/Movie.mkv-<source key>_tmp/main/      scripts, encodes, log, job files
 ```
 
 The source key includes the full source path, so files with the same name from different folders have their own caches. Batch Index uses the current global work folder. Use **Index** on the Queue for jobs saved to a previous location. Jobs on the same source and source filter share the index, and jobs in different profiles or template subfolders can reuse matching intermediate encodes. Add the source from each profile or choose a different template work subfolder to keep both jobs in the queue. If both jobs produce the same filename, give them distinct output folders or names.
@@ -80,7 +80,7 @@ Use **Import presets…** in the same panel to preview and select entries from a
 
 ### Full configuration backup
 
-For a configuration-only backup, open **Settings → Configuration backup → Export configuration**. It covers the active profile; switch profiles to export another. One JSON file includes all of that profile's saved templates, video processing presets, video and audio encoder presets (with names and folders), default template selections, app settings, tool paths, folder choices, notifications, actions, pairing rules, and plugin configuration and switches.
+For a configuration-only backup, open **Settings → Configuration backup → Export configuration**. It covers the active profile; switch profiles to export another. One JSON file includes all of that profile's saved templates, video processing presets, video and audio encoder presets (with names and folders), default template selections, app settings, tool paths, folder choices, notifications, actions, custom audio encoders, pairing rules, and plugin configuration and switches.
 
 Use **Import configuration…** in the same panel to preview the libraries and included scripts and actions, then choose where the backup goes: **A new profile** (named after the profile it was exported from, or the file for older backups) or an existing profile, whose configuration it replaces; other profiles stay as they are. Export a profile's configuration first if you want to keep it. Importing into a profile other than the active one applies nothing until you switch to it; **Switch to it after importing** does that at once (the queue must be stopped). The restore is atomic and preserves template default references. Empty libraries in a backup clear that library. Existing jobs keep their own settings. Unavailable rule sets and browser roots are reported; install missing rule sets and check paths when moving between machines. Plugin configuration changes require a restart. New exports use configuration format version 6, including the profile's name, saved plugin form values, the default subtitle rules and the test encode's quality score setting. Version 5 and older backups carry no profile name. Version 4 and older backups name the default rule set `profile`; it restores as the rule set. Version 3 and older backups restore that setting off; version 2 backups restore no default subtitle rules; version 1 backups also restore an empty set of plugin UI overrides. Plugin staging and the startup permission to manage plugins are not transferred. The template editor and New jobs preset selections reset to the imported defaults; selected source files in the New jobs form are kept.
 

@@ -97,6 +97,12 @@ async function fixture(page: Page, folders: { path: string; pinned: boolean }[])
     action_kinds: [],
     action_tokens: { job: {}, queue: {} },
     allow_commands: false,
+    custom_audio: [],
+    custom_audio_problems: {},
+    audio_macros: [],
+    subs_first: [],
+    subs_kinds: false,
+    custom_audio_tools: [],
     plugins: { folder: 'plugins', loaded: [], disabled: [], failures: [] },
   }
   await page.routeWebSocket('**/api/events', () => {})

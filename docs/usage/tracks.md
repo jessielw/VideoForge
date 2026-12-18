@@ -20,6 +20,25 @@ A rule set with its own rules can also offer the full editor. Its rules then pic
 
 **Name subtitles** on the Subtitles tab titles the kept tracks from their language and flags: `English`, `English (Forced)`, `English (SDH)`, `Spanish (Latin America) (Commentary)`. **Name untitled tracks** fills only the empty titles; **Rename all kept tracks** replaces every title. Each is an ordinary title edit, so it can be changed or reset afterwards. Template subtitle rules can do the same on their own ([Name untitled tracks](templates.md#subtitle-rules)).
 
+### Sort tracks
+
+**Sort** on the Subtitles tab orders every subtitle track in one click. The languages in **Settings → Jobs → Track sort → Languages first** (English unless you change it) go to the top, in the order listed. The rest follow A–Z:
+
+- **By language** sorts by language name. A region sorts with its language, so `en-US` counts as English.
+- **By title** sorts by each track's title, for when your titles name languages your own way (`Chinese (Cantonese)` rather than `Cantonese`). A track with no title sorts by its language name. A listed language's tracks stay together at the top.
+
+Tracks without a language go last. A base language in the list takes its regions too (`English` puts `en-US` and `en-GB` first), while a region such as `Spanish (Latin America)` takes only itself. Clear the list to sort A–Z with nothing pinned first.
+
+Within one language, tracks keep their current order, so `English`, `English (SDH)` and `English (Forced)` stay where they were. Turn on **Subtitles in each language: forced, full, SDH, commentary** in the same Settings section to put them in that order instead, going by each track's flags or its title (`English (Forced)`, `English SDH`).
+
+The sort uses the language, title and flags each track will be written with, your edits included. It's saved like a drag, so you can still move tracks after sorting, and **Reset** puts the rule set's order back.
+
+Sort never changes flags. Once tracks have been reordered (a drag, Sort, or a template that sorts), the job warns when its **Default** track is in another language than the first track, such as Default still on Japanese audio after English moved to the top. Players pick the Default track, so move Default if the first track should play. Tracks of one language in any order (forced English first, Default on full English) don't warn.
+
+The **Audio** tab has the same **Sort**, with the same languages first. One language's audio tracks keep their order, and a copy of a track (Add a track from…) stays beside it.
+
+To sort many jobs at once, select them in the queue and use **Subtitles → Sort by language** or **Sort by title** in the batch panel. Jobs that are running, whose tracks aren't read yet, or whose rule set picks the subtitles itself are skipped. To have new jobs start sorted, set **Order** in a template's subtitle rules or in **Settings → Default subtitles** ([Subtitle rules](templates.md#subtitle-rules)).
+
 ### Preview subtitles
 
 **Preview** on a subtitle track shows what it holds before you decide what to do with it. It works for PGS, VobSub, SRT and ASS/SSA tracks of an MKV source, and for added `.sup`, `.idx`, `.srt`, `.ass` and `.ssa` files, even while the job is locked.
@@ -49,6 +68,8 @@ A PGS or VobSub track with both forced and other captions also has **Save forced
 | Opus through opusenc | opus-tools; ffmpeg for decoding |
 | FLAC, Opus, AAC, AC-3, E-AC-3, MP3, Vorbis through ffmpeg | ffmpeg |
 
+To add an encoder of your own, such as ffmpeg with settings VideoForge doesn't offer, see [custom audio encoders](commands.md#custom-audio-encoders).
+
 The editor exposes each encoder's supported layouts and bitrates. An Atmos encode requires a suitable TrueHD Atmos source. Manually chosen settings that cannot be satisfied block the plan.
 
 For **DDP (DEE)**, open the track's **Settings** and select **DDP mode → Standard / Blu-ray**. Standard is the default. Blu-ray uses DeeZy's `ddp-bluray` encoder (7.1 with an AC-3 core), requires a source with at least eight channels and 7.1 output, and defaults to 1280 kb/s when bitrate is automatic. Standard 7.1 needs [dee_shim](../configuration/tools.md#dee-and-deezy); without it the plan is blocked until you set dee_shim or choose Blu-ray. Bitrate never switches the mode automatically. The mode is saved with audio presets and template outputs under **Advanced settings**. When a template is fitted to a source with fewer than eight channels, it uses Standard DDP and the source's default layout and bitrate.
@@ -58,6 +79,8 @@ DDP codes the speakers the source has: a 5.0 source is 5.0 by default, and a 7.0
 **DD (DEE)** is DeeZy's Dolby Digital (AC-3) encoder, the AC-3 a Blu-ray carries, made by DEE rather than ffmpeg's **AC-3**. It takes 1.0, 2.0, 5.0 and 5.1 at DEE's rates: 96 to 640 kb/s for 1.0 and 2.0, 224 to 640 for 5.0 and 5.1 (640 by default). Like DDP it codes the speakers the source has and can make 5.1 from a 5.0, 6.0 or 7.0 source with a silent LFE. **Stereo downmix** sets how 2.0 is made from more channels, Dolby Pro Logic II among the choices.
 
 For **DDP Atmos (DEE)**, **Atmos mode** picks the bed Atmos is coded over: **Streaming** is 5.1 (384 to 1024 kb/s, 768 by default), **Standard** is 7.1 (448 to 2048 kb/s, 1152 by default) and **Blu-ray** is 7.1 with an AC-3 core (1152 to 1664 kb/s, 1280 by default). Standard and Blu-ray need dee_shim. **Warp mode** only applies to a TrueHD Atmos track that doesn't carry one, from older disc authoring: DEE's default is Warping, where DeeZy 1 used Normal. Saved presets with the old **Bed conformance** option load without it, since DeeZy 2 has no such option.
+
+For **FLAC**, **Bit depth** keeps the source's by default (a float source, such as decoded DTS or AC-3, comes out 24-bit). **16-bit** and **24-bit** set it outright; 16-bit from a 24-bit source rounds the extra bits away.
 
 You can make more than one output from a source audio track, for example a copied original plus an encoded compatibility track. Each encoded output is a separate reusable step.
 

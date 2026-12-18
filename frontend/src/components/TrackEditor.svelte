@@ -6,7 +6,9 @@
   // replans; each track shows its source at a glance and what will be written.
   // Files can be added to the job here and removed again, and an audio track can be used more
   // than once ("Add a track from…": a copy with its own encode, title and flags).
-  import type { InputChanges } from '../lib/api'
+  import { api, type InputChanges } from '../lib/api'
+  import { saves } from '../lib/saves'
+  import { toast } from 'svelte-sonner'
   import {
     audioFormat,
     emptyOverride,
@@ -41,6 +43,7 @@
   } from '../lib/audioPresets'
   import { selectSubtitles } from '../lib/subtitleSelection'
   import { pathDrop } from '../lib/dropPaths.svelte'
+  import ArrowDownAZIcon from '@lucide/svelte/icons/arrow-down-a-z'
   import ArrowDownIcon from '@lucide/svelte/icons/arrow-down'
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up'
   import AudioLinesIcon from '@lucide/svelte/icons/audio-lines'
@@ -264,6 +267,33 @@
       edit(o, t.key, (ov) => (ov.title = name === autoTitle(t) ? null : name))
     }
     commit(o)
+  }
+
+  // Sorting the tracks in one click: Settings' languages first, then A-Z by language or title, as the
+  // server sorts them (core/subtitle_order.py, which templates and the queue's batch Sort use too). Saved
+  // as the output order, like a drag, so a track can still be moved after it.
+  let subsFirst = $state<{ first: string[]; kinds: boolean } | null>(null)
+  function loadSubsFirst() {
+    api
+      .config()
+      .then((c) => (subsFirst = { first: c.subs_first, kinds: c.subs_kinds }))
+      .catch(() => {})
+  }
+  // Audio sorts the same way; one language's audio keeps its order (copies beside their source).
+  async function sortTracks(by: 'language' | 'title') {
+    try {
+      await saves.flush() // the server sorts by the saved languages and titles
+      const { keys } = await api.trackOrder(job.id, kind, by)
+      const byKey = new Map(rows.map((t) => [t.key, t]))
+      const sorted = keys.map((k) => byKey.get(k)).filter((t): t is Track => !!t)
+      const list = [...sorted, ...rows.filter((t) => !keys.includes(t.key))]
+      if (kind === 'audio') commit(draft(), list, subRows)
+      else commit(draft(), audioRows, list)
+    } catch (e) {
+      toast.error(`Couldn't sort the ${kind === 'audio' ? 'audio' : 'subtitles'}`, {
+        description: e instanceof Error ? e.message : String(e),
+      })
+    }
   }
 
   // Burning a subtitle in: one track per job (marking one unmarks the others); it leaves the mux. Only an
@@ -966,6 +996,30 @@
             </DropdownMenu.Content>
           </DropdownMenu.Root>
         {/if}
+        <DropdownMenu.Root onOpenChange={(open) => open && loadSubsFirst()}>
+          <Tip text="Sort the {kind === 'audio' ? 'audio' : 'subtitle'} tracks A-Z, with Settings' languages first">
+            <DropdownMenu.Trigger disabled={!editable || rows.length < 2}>
+              {#snippet child({ props })}
+                <Button {...props} variant="outline"
+                  ><ArrowDownAZIcon />Sort<ChevronDownIcon class="size-3.5 text-muted-foreground" /></Button
+                >
+              {/snippet}
+            </DropdownMenu.Trigger>
+          </Tip>
+          <DropdownMenu.Content align="end" class="w-72">
+            <DropdownMenu.Label class="font-normal text-muted-foreground"
+              >{subsFirst === null
+                ? 'First: …'
+                : subsFirst.first.length
+                  ? `First: ${subsFirst.first.map(languageName).join(', ')}`
+                  : 'No languages first (Settings → Jobs)'}{kind === 'sub' && subsFirst?.kinds
+                ? '. Each language: forced, full, SDH, commentary'
+                : ''}</DropdownMenu.Label
+            >
+            <DropdownMenu.Item onSelect={() => sortTracks('language')}>By language</DropdownMenu.Item>
+            <DropdownMenu.Item onSelect={() => sortTracks('title')}>By title</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
         <Tip text="Add {kind === 'audio' ? 'audio' : 'subtitle'} files to this job">
           <Button variant="outline" onclick={() => (browsing = true)}><FilePlusIcon />Add files…</Button>
         </Tip>

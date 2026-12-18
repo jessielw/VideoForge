@@ -32,6 +32,7 @@
   import Settings from './pages/Settings.svelte'
   import Templates from './pages/Templates.svelte'
   import Tools from './pages/Tools.svelte'
+  import Macros from './pages/Macros.svelte'
 
   const NAV: { page: Page; label: string; icon: typeof PlusIcon }[] = [
     { page: 'new', label: 'New jobs', icon: PlusIcon },
@@ -257,6 +258,8 @@
           <Tools />
         {:else if router.page === 'settings'}
           <Settings />
+        {:else if router.page === 'macros'}
+          <Macros />
         {:else}
           <Log />
         {/if}

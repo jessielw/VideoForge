@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Custom audio encoders** (Settings → Presets): your own audio encodes, written as one command or two piped ones with macros such as `%source%`, `%filters%` and `%output%`, with their own options, layouts and bitrate. They're offered beside the built-in encoders in jobs, templates and audio presets, and are kept in configuration backups. A custom encoder can add its own ffmpeg **Filter** (such as a dither to 16-bit), placed last in `%filters%`.
+- **Command macros page**: **All macros ↗** opens every macro in a browser tab of its own, with search, a copy button for each, and this server's tool and folder paths.
+- Path macros `%source_dir%`, `%source_name%`, `%output_name%` and `%app_dir%`, and `%tools_dir%`: the folder for your own tools (`tools` beside VideoForge, `/tools` in Docker). A command may run a program inside it without `[actions] commands = true`; any other program still needs that.
+- A job's **Commands** tab lists every command it runs, in order and in full.
+- **Edit a job's commands** before it runs, on its **Commands** tab: the audio and video encodes, and a remux's mux. An edit holds until a setting changes that step's command; VideoForge then uses its own again, and the job (a dot on the tab) and its log say so. A step that can't be edited says why. A rule set can refuse edits (`RuleSet.command_edits = False`).
+- **Sort subtitles** in one click on a job's Subtitles tab, by language or by title. The languages in **Settings → Jobs → Track sort** (English by default) go first, then the rest A–Z. A setting there also puts each language's subtitles forced, full, SDH, commentary. Both are kept in configuration backups.
+- The **Audio** tab has the same **Sort**, with the same languages first.
+- A warning when, after the tracks were reordered, the **Default** audio or subtitle track is in another language than the first track. Sort itself never changes flags.
+- **Sort many jobs' subtitles at once** from the queue's batch panel (**Subtitles → Sort by language / by title**).
+- Template subtitle rules and **Settings → Default subtitles** have an **Order**: by rule (as before), by language or by title, so new jobs start sorted.
+- **Bit depth** for FLAC audio: the source's (the default), 16-bit or 24-bit.
+
+### Fixed
+
+- Copy buttons work when VideoForge is opened over plain http from another machine (Docker on a LAN), where browsers turn the clipboard off; before, some said copied without copying.
+
 ## [0.3.2] - 2026-12-17
 
 ### Added

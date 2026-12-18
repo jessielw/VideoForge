@@ -21,7 +21,7 @@ import re
 from typing import TYPE_CHECKING, Any
 import uuid
 
-from videoforge.core import naming
+from videoforge.core import lang, naming
 from videoforge.core.config import AppConfig, Tools
 from videoforge.core.execute.mux import MUXERS, MuxSettings, mux_issues
 from videoforge.core.jobs import ProbedInputs, plan_job, probe_inputs
@@ -32,12 +32,14 @@ from videoforge.core.models import (
     Plan,
     Severity,
     SourceInfo,
+    SubSort,
     TemplateAudio,
     TemplateChoice,
     TemplateSubs,
     TrackOverride,
     VideoInfo,
     track_key,
+    with_copies,
 )
 from videoforge.core.tools import tool_issues
 from videoforge.core.video import encoders, fieldscan, filters, hdr, options, target
@@ -48,6 +50,7 @@ from videoforge.core.workdir import WorkLocation, job_dir, plain_work_path, work
 
 if TYPE_CHECKING:
     from videoforge.core.rule_set import RuleSet
+    from videoforge.core.subtitle_order import SortPrefs
 
 
 class JobStatus(StrEnum):
@@ -66,6 +69,15 @@ class OutputPolicy(StrEnum):
     SKIP = "skip"
     RENAME = "rename"
     REPLACE = "replace"
+
+
+@dataclass(frozen=True, slots=True)
+class CommandEdit:
+    """The user's own command line for one step (core/pipeline/edits.py). base: the fingerprint of the command
+    VideoForge made when it was edited; once that changes (the job's settings did), the edit is dropped."""
+
+    base: str
+    argvs: tuple[tuple[str, ...], ...]
 
 
 @dataclass(slots=True)
@@ -108,6 +120,8 @@ class JobSpec:
     output_policy: OutputPolicy = OutputPolicy.STOP
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     work_location: WorkLocation | None = None
+    # Step id -> the user's command for it, in place of the one VideoForge makes (core/pipeline/edits.py)
+    command_edits: dict[str, CommandEdit] = field(default_factory=dict)
 
     @staticmethod
     def upgrade_json(data: dict[str, Any]) -> dict[str, Any]:
@@ -166,6 +180,29 @@ class JobSpec:
 def offered(container: str, rule_set: RuleSet) -> str:
     """A container pick ("" = the rule set's) as the rule set makes it: the pick when it's offered, else its own."""
     return container if container in rule_set.containers else rule_set.container
+
+
+def default_issues(spec: JobSpec, plan: Plan) -> list[Issue]:
+    """Once the tracks were reordered (a drag, Sort, or a template that sorts): a Default track whose language
+    isn't the first track's, which players would pick over the track now on top. One language's tracks in any
+    order (forced English first, Default on full English) are left alone, and so is every flag: only a warning."""
+    if not spec.overrides.order:
+        return []
+    out = []
+    for kind, tracks in (("audio", plan.audio), ("subtitle", plan.subs)):
+        default = next((i for i, t in enumerate(tracks) if t.default), None)
+        if not default or lang.base_of(tracks[default].language) == lang.base_of(tracks[0].language):
+            continue
+        out.append(
+            Issue(
+                Severity.WARN,
+                f"{'audio' if kind == 'audio' else 'subs'}.default_not_first",
+                f"Default {kind} is {lang.display_name(tracks[default].language)} (track {default + 1}), but "
+                f"{lang.display_name(tracks[0].language)} is first. Players pick the Default track: move Default if "
+                "the first track should play",
+            )
+        )
+    return out
 
 
 def extra_issues(spec: JobSpec, rule_set: RuleSet) -> list[Issue]:
@@ -384,6 +421,7 @@ def plan_spec(spec: JobSpec, probed: ProbedInputs, rule_set: RuleSet, tools: Too
         plan.issues += tool_issues(plan, tools, spec.container(rule_set), rule_set.audio_settings())
     plan.issues += mux_issues(plan, spec.container(rule_set))
     plan.issues += extra_issues(spec, rule_set)
+    plan.issues += default_issues(spec, plan)
     plan.issues += naming.issues(spec)
     if spec.encodes_video:
         plan.issues += encoders.issues(spec.encoder, probed.source.video, spec.makes_qpfile)
@@ -433,3 +471,45 @@ def track_defaults(spec: JobSpec, probed: ProbedInputs, rule_set: RuleSet) -> di
         kept = replace(base, tracks={k: TrackOverride(exclude=False) for k in left_out})
         record(plan_job(rule_set, probed, o.original_language, kept), False)
     return out
+
+
+def track_order(
+    spec: JobSpec, probed: ProbedInputs, plan: Plan, rule_set: RuleSet, kind: str, by: SubSort, prefs: SortPrefs
+) -> list[str]:
+    """The job's audio ("audio": source tracks, added files and copies) or subtitle ("sub") track keys sorted
+    (core.subtitle_order) by the language, title and flags each will be written with: a hand edit, else what the
+    rule set makes of it. Audio has no forced or SDH tracks: one language keeps its order."""
+    from videoforge.core.subtitle_order import SortItem, sort_subs
+    from videoforge.core.template import sub_traits
+
+    o = spec.overrides
+    auto = track_defaults(spec, probed, rule_set)
+    src = probed.source
+    if kind == "audio":
+        tracks: list = with_copies([*src.audio, *(probed.external_audio if rule_set.external_audio else [])], o.copies)
+        prefs = replace(prefs, kinds=False)
+    else:
+        tracks = [*src.subs, *probed.external_subs]
+    items = []
+    for t in tracks:
+        key = track_key(t)
+        ov, a = o.tracks.get(key), auto.get(key, {})
+        flags = {}
+        if kind != "audio":
+            detected, traits = rule_set.detected(t, plan.original_language), sub_traits(t)
+            flags = {
+                k: bool((ov.flags if ov else {}).get(k, detected.get(k, traits[k])))
+                for k in ("forced", "hearing_impaired", "commentary")
+            }
+        language = (ov.language if ov else None) or a.get("language") or t.language
+        title = ov.title if ov and ov.title is not None else a.get("title", t.title)
+        items.append(SortItem(key, language, title or "", **flags))
+    return sort_subs(items, by, prefs)
+
+
+def with_sub_order(spec: JobSpec, plan: Plan, subs: list[str]) -> Overrides:
+    """The job's overrides with the subtitles in this order, saved as the output order like a track editor
+    drag; the audio keeps its order (the saved one, else the plan's)."""
+    o, ours = spec.overrides, set(subs)
+    audio = [k for k in o.order if k not in ours] if o.order else [track_key(p.source) for p in plan.audio]
+    return replace(o, order=audio + subs)

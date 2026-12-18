@@ -104,8 +104,8 @@ def test_global_work_folder_shares_batch_indexes_and_cleans_only_the_selected_jo
     root = tmp_path / "workspace"
     with make_client(tmp_path, runner=FakeIndexer()) as client:
         assert client.put("/api/config", json={"work_root": "relative"}).status_code == 422
-        profile = client.post("/api/profiles", json={"name": "Hallowed"}).json()["profiles"][-1]["id"]
-        bhd = client.post("/api/profiles", json={"name": "BHDStudio"}).json()["profiles"][-1]["id"]
+        profile = client.post("/api/profiles", json={"name": "Archive"}).json()["profiles"][-1]["id"]
+        streaming = client.post("/api/profiles", json={"name": "Streaming"}).json()["profiles"][-1]["id"]
         assert client.post(f"/api/profiles/{profile}/activate").status_code == 200
         assert client.put("/api/config", json={"work_root": str(root)}).json()["work_root"] == str(root)
 
@@ -127,16 +127,16 @@ def test_global_work_folder_shares_batch_indexes_and_cleans_only_the_selected_jo
         assert saved.status_code == 200, saved.text
         queue = client.app.state.queue
         spec = queue.get(first).spec
-        assert spec.job_dir == root / "Hallowed" / "1080p" / cached.name / "main"
+        assert spec.job_dir == root / "Archive" / "1080p" / cached.name / "main"
         assert spec.work_dir == cached
 
-        switched = client.post(f"/api/profiles/{bhd}/activate")
+        switched = client.post(f"/api/profiles/{streaming}/activate")
         assert switched.status_code == 200 and switched.json()["config"]["work_root"] == str(root)
         assert client.post("/api/match", json=match).json()["jobs"][0]["existing_id"] is None
-        [second] = add(client, tmp_path, output_dir=str(tmp_path / "bhd-out"))
+        [second] = add(client, tmp_path, output_dir=str(tmp_path / "streaming-out"))
         other = queue.get(second).spec
         assert other.work_dir == cached
-        assert other.job_dir == root / "BHDStudio" / cached.name / "main"
+        assert other.job_dir == root / "Streaming" / cached.name / "main"
         assert client.get(f"/api/jobs/{second}").json()["indexed"]
         home = spec.job_dir
         (home / "videoforge.log").write_bytes(b"encode log")
