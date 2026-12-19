@@ -1608,19 +1608,20 @@ def test_templates(tmp_path):
             to_json(MuxSettings(container="mkv", extra="-x")),
         ]
 
-        # Auto again, held: the job shows it, can't be queued, and a hand crop meanwhile wins.
+        # Auto again, held: the job shows it, queueing it waits for the crop, and a hand crop meanwhile wins.
         gate.clear()
         client.patch(f"/api/jobs/{ids[0]}", json={"template": template})
         job = wait_for(client, ids[0], "cropping")
-        assert client.post("/api/queue/enqueue", json={"ids": [ids[0]]}).json()["enqueued"] == []
-        assert client.get(f"/api/jobs/{ids[0]}").json()["status"] == "cropping"
+        state = client.post("/api/queue/enqueue", json={"ids": [ids[0]]}).json()
+        assert state["enqueued"] == [ids[0]] and state["queued"] == 0  # queued once it's cropped
+        job = client.get(f"/api/jobs/{ids[0]}").json()
+        assert job["status"] == "cropping" and job["queue_after_crop"]
         hand = job["spec"]["video"] | {"crop": {"left": 0, "top": 8, "right": 0, "bottom": 8}}
         client.patch(f"/api/jobs/{ids[0]}", json={"video": hand})
         gate.set()
-        job = wait_for(client, ids[0], "ready", "warn")
+        job = wait_for(client, ids[0], "queued")
         assert job["spec"]["video"]["crop"]["top"] == 8 and not job["spec"]["autocrop"]
-        state = client.post("/api/queue/enqueue", json={"ids": [ids[0]]}).json()
-        assert state["enqueued"] == [ids[0]] and state["queued"] == 1  # the ids it queued; the queue's count
+        assert client.get("/api/queue").json()["queued"] == 1
         client.post("/api/queue/dequeue", json={"ids": [ids[0]]})
 
         saved = client.put("/api/presets/template/Show", json=fixed).json()["template"]
@@ -2073,6 +2074,64 @@ def test_index_lane_stop(tmp_path):
             "index_queued": 0,
             "index_held": 0,
         }
+
+
+def test_a_pending_auto_crop_is_never_skipped(tmp_path):
+    """A job whose index was stopped keeps its auto crop pending: queueing it sends it through the lane (index,
+    crop) and it's queued after; undo after removing it puts it back in the lane; a stop meanwhile doesn't queue it."""
+    make_files(tmp_path, "S01E01", "S01E02")
+    indexer = FakeIndexer(hold=["Show.S01E01.mkv", "Show.S01E02.mkv"])
+    with make_client(tmp_path, detect_crop=lambda spec: Crop(0, 20, 0, 22), runner=indexer) as client:
+        a, b = add(client, tmp_path, auto_crop=True, auto_index=True)
+        indexer.wait(1)
+        wait_for(client, a, "indexing")
+        client.post("/api/queue/index/stop")
+        for i in (a, b):
+            job = wait_for(client, i, "ready", "warn")
+            assert job["spec"]["autocrop"] and job["spec"]["video"]["crop"]["top"] == 0
+
+        # Queued with its crop pending: the lane first, then the encode queue.
+        assert client.post("/api/queue/enqueue", json={"ids": [a]}).json()["enqueued"] == [a]
+        assert wait_for(client, a, "indexing")["queue_after_crop"]
+        indexer.gates["Show.S01E01.mkv"].set()
+        job = wait_for(client, a, "queued")
+        assert job["spec"]["video"]["crop"] == {"left": 0, "top": 20, "right": 0, "bottom": 22}
+        assert not job["spec"]["autocrop"] and not job["queue_after_crop"]
+        client.post("/api/queue/dequeue", json={"ids": [a]})
+
+        # Stopped again while it waits for the lane: not queued, the crop still pending.
+        client.post("/api/queue/enqueue", json={"ids": [b]})
+        wait_for(client, b, "indexing")
+        client.post("/api/queue/index/stop")
+        job = wait_for(client, b, "ready", "warn")
+        assert job["spec"]["autocrop"] and not job["queue_after_crop"]
+
+        # Removed and brought back: in the lane again, as when it was added.
+        assert client.post("/api/jobs/remove", json={"ids": [b]}).json()["removed"] == [b]
+        indexer.gates["Show.S01E02.mkv"].set()
+        client.post("/api/jobs/restore", json={"ids": [b]})
+        job = wait_for(client, b, "ready", "warn", timeout=10)
+        while job["spec"]["autocrop"]:
+            job = wait_for(client, b, "ready", "warn")
+        assert job["indexed"] and job["spec"]["video"]["crop"]["top"] == 20
+
+
+def test_start_waits_for_a_job_cropped_first(tmp_path):
+    """Start on a job whose auto crop is pending: the worker waits for the lane, then runs it cropped."""
+    make_files(tmp_path, "S01E01")
+    indexer = FakeIndexer(hold=["Show.S01E01.mkv"])
+    run = FakeRun()
+    with make_client(tmp_path, run=run, detect_crop=lambda spec: Crop(0, 20, 0, 22), runner=indexer) as client:
+        [a] = add(client, tmp_path, auto_crop=True, auto_index=True)
+        indexer.wait(1)
+        wait_for(client, a, "indexing")
+        client.post("/api/queue/index/stop")
+        wait_for(client, a, "ready", "warn")
+        client.post("/api/queue/start", json={"ids": [a]})
+        wait_for(client, a, "indexing")
+        indexer.gates["Show.S01E01.mkv"].set()
+        job = wait_for(client, a, "done", timeout=10)
+        assert job["spec"]["video"]["crop"]["top"] == 20
 
 
 def test_index_now_goes_first(tmp_path):

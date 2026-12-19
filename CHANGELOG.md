@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.4] - 2026-12-19
+
+### Fixed
+
+- A job's auto crop was skipped when its index was stopped: the job showed ready with no crop and could be queued and encoded uncropped. Queueing (or starting) such a job now sends it through the index lane first, to index it and detect its crop, and it's queued after; the queue row says **Queued once auto crop is done**. If the index is stopped again or the crop can't be detected, it isn't queued.
+- **Undo** after removing a job with a pending auto crop puts it back in the index lane, as adding it does. Before, it came back unindexed and its crop was never detected.
+- Stopping the index lane no longer leaves the jobs waiting in it unable to be queued.
+- The editor's **Auto crop** button says why when it fails; before, it did nothing. The server log records each auto crop's result.
+
 ## [0.3.3] - 2026-12-18
 
 ### Added

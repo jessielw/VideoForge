@@ -210,6 +210,7 @@ class Entry:
     indexing: bool = False
     index_on_probe: bool = False  # a new job: the index lane takes it once it is probed (auto_index)
     crop_pending: bool = False  # the lane detects the crop after indexing (a template's auto crop)
+    queue_after_crop: bool = False  # queued with its auto crop pending: the lane crops it first, then it's queued
     index_now: bool = False  # asked for by itself (Index now): doesn't wait for an encode on its disk
     index_held: bool = False  # waiting in the lane while an encode reads its disk
     index_error: str = ""
@@ -867,6 +868,9 @@ class JobQueue:
             e.cropping = False
             if self._entries.get(e.id) is not e:  # removed meanwhile
                 return
+            if crop is None and e.queue_after_crop:
+                e.queue_after_crop = False  # not queued with the crop it had: Auto crop or a hand crop first
+                self._admission.notify_all()
             if e.spec.autocrop:  # an edit since didn't set a crop or another template
                 e.spec.autocrop = False
                 if crop is not None:
@@ -1187,6 +1191,7 @@ class JobQueue:
                     continue
                 e, position = self._removed.pop(job_id)
                 e.queued = e.index_queued = e.index_now = e.index_held = False
+                e.crop_pending = e.queue_after_crop = False  # removed while waiting in the lane: claimed again below
                 if e.group not in self._groups:  # ungrouped meanwhile
                     e.group = ""
                 position = min(position, len(self._order))
@@ -1200,6 +1205,10 @@ class JobQueue:
                 restored.append(job_id)
             self._normalize_groups()
             self.store.reorder(self._order)
+            # a template's auto crop still pending (removed before the lane got to it, or with its index stopped):
+            # in the lane again, as when it was added
+            if lane := [i for i in restored if self._claim_lane(self._entries[i])]:
+                self.index(lane, in_order=True)
         for job_id in restored:
             self.events.publish("job.added", id=job_id)
         return restored
@@ -1321,24 +1330,45 @@ class JobQueue:
     def enqueue(self, ids: Iterable[str] | None = None) -> list[str]:
         """Queue explicit runnable jobs, or only pending work by default. Retries/reruns are explicit."""
         wanted = set(ids) if ids is not None else None
-        queued = []
+        queued, lane = [], []
         with self._lock:
             for e in self.entries():
-                if (
-                    (e.state.status is None if wanted is None else e.id in wanted)
-                    and e.runnable
-                    and not self._tool_busy(e)
-                ):
+                if not (e.state.status is None if wanted is None else e.id in wanted) or self._tool_busy(e):
+                    continue
+                if self._crop_first(e):  # never encoded uncropped: the lane crops it, then queues it
+                    if e.indexing or e.cropping or e.index_queued:  # in the lane already: it crops after the index
+                        e.crop_pending = True
+                    elif self._claim_crop(e):
+                        lane.append(e.id)
+                    e.queue_after_crop = True
+                    queued.append(e.id)
+                    continue
+                if e.runnable:
                     e.queued = True
                     e.index_queued = e.index_now = e.index_held = False  # the run indexes it first anyway
                     e.sample_percent = e.search = None
                     self._save(e)  # its last result stays until it runs: unqueued again, it shows as it was
                     queued.append(e.id)
             self._save_lane()
+            if lane:
+                self.index(lane, in_order=True)
         for job_id in queued:
             self._changed(self.get(job_id))
         self._queue_changed()
         return queued
+
+    def _crop_first(self, e: Entry) -> bool:
+        """Under the lock: whether a job being queued still has a template's auto crop pending (its index was
+        stopped, or it came back with undo) that the lane runs first."""
+        return (
+            e.spec.autocrop
+            and e.spec.encodes_video
+            and self.services.detect_crop is not None
+            and e.probed is not None
+            and e.plan is not None
+            and not e.plan.blocked
+            and not e.busy
+        )
 
     def apply_crop(self, ids: Iterable[str], crop: Crop) -> dict[str, Any]:
         updated: list[str] = []
@@ -1363,6 +1393,10 @@ class JobQueue:
         with self._lock:
             for job_id in ids:
                 e = self._entries.get(job_id)
+                if e is not None and e.queue_after_crop:
+                    e.queue_after_crop = False  # the lane still crops it, but it isn't queued after
+                    self._admission.notify_all()
+                    self._changed(e)
                 if e is not None and e.queued:
                     e.queued = False
                     # Its settings can change now: queued or started again, it's asked again.
@@ -1738,8 +1772,8 @@ class JobQueue:
                     self._waiting = waiting
                     if reason:
                         self.events.publish("queue", **self.queue_state())
-                if e is None and not self._runs:
-                    return None
+                if e is None and not self._runs and not any(o.queue_after_crop for o in self.entries()):
+                    return None  # (a job the lane crops before it's queued: wait for it)
                 if run is not None and e is not None:
                     self._runs[e.id] = run
                     e.queued, e.running, e.progress = False, True, None
@@ -2180,6 +2214,9 @@ class JobQueue:
             for e in dropped:
                 e.index_queued = e.index_now = e.index_held = False
                 e.sample_percent = e.search = None
+                e.crop_pending = e.queue_after_crop = False  # its auto crop stays pending (spec.autocrop): enqueue
+            if dropped:
+                self._admission.notify_all()
             current = next((e for e in self.entries() if e.indexing or e.sampling or e.scanning or e.cropping), None)
             if self._index_cancel is not None and (wanted is None or current is not None and current.id in wanted):
                 self._index_cancel.cancel()
@@ -2294,6 +2331,7 @@ class JobQueue:
                         e.progress = e.sample_percent = e.search = None
                         self._index_cancel = None
                         self._sample_kind = self._lane_paths = None
+                        self._queue_cropped(e)
                         self._save(e)
                         self._save_lane()
                         self._changed(e)
@@ -2303,6 +2341,17 @@ class JobQueue:
             else:
                 break
         self._queue_changed()
+
+    def _queue_cropped(self, e: Entry) -> None:
+        """Under the lock, the lane done with e: a job queued while its auto crop was pending is queued now that
+        its crop is set. Stopped, or its detection failed, it stays unqueued (never encoded uncropped)."""
+        if not e.queue_after_crop:
+            return
+        e.queue_after_crop = False
+        if self._entries.get(e.id) is e and not e.spec.autocrop and e.runnable and not self._tool_busy(e):
+            e.queued = True
+            e.index_queued = e.index_now = e.index_held = False
+        self._admission.notify_all()  # a worker waiting for it takes it now, or stops
 
     def _index(self, e: Entry) -> None:
         log_file = _open_log(e)  # makes the work folder too
