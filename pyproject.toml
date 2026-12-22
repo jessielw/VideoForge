@@ -70,7 +70,6 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]
-markers = ["builtin_plugins: load the built-in plugins (tests/conftest.py leaves them out otherwise)"]
 
 [tool.ruff]
 line-length = 120

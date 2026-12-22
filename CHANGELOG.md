@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **[Plugin repositories](https://jessielw.github.io/VideoForge/plugin-repositories/)** (Settings → Plugins): add a web address, with a token if it's private, to install plugins and rule sets from it. VideoForge looks for new versions once a day and shows a notice; **Update…** says what changed and installs it on the next start. The format is NfoForge's, so one address can serve both.
 - **Edit filters on several jobs at once**: the Queue's batch panel has the filter chain, starting as the first selected job's. **Apply filters to N jobs** puts it on every selected job; each keeps its own crop and resize values.
 
+### Removed
+
+- The built-in **FrameForge indexes** plugin: FrameForge 3 reads files through FFmpeg and doesn't use L-SMASH Works indexes. Indexes it already wrote stay in their work folders, and a `[plugins.frameforge]` table in `videoforge.toml` is ignored.
+
 ### Fixed
 
 - **Browse…** for a folder uses the path typed or pasted in its Path box when you press **Use this folder** without Enter first. Before, it took the folder it had opened in, such as the last season's output folder. A path that can't be opened keeps the browser up with the error. Paths pasted with quotes (Copy as path) work too.
