@@ -191,7 +191,9 @@ async function fixture(
     else if (path === '/api/queue/index') {
       indexed.push(route.request().postDataJSON())
       json = { taken: ['job-0'] }
-    } else if (path === '/api/jobs/job-0/log-snapshot') json = { seq: 0, steps: [], lines: [] }
+    } else if (path === '/api/jobs/job-0/video/autocrop')
+      json = { left: 0, top: 0, right: 0, bottom: 0, origin: 'detected black borders' }
+    else if (path === '/api/jobs/job-0/log-snapshot') json = { seq: 0, steps: [], lines: [] }
     else if (path === '/api/jobs/job-0/video/info')
       json = { frames: 240, width: 64, height: 36, fps_num: 24, fps_den: 1, format: 'YUV420P8', bits: 8, fps: 24 }
     else if (path === '/api/config/video-options/x265') json = { dashes: '--', options: [] }
@@ -223,6 +225,13 @@ test('the scan shows its verdict, and Apply saves its chain with pulldown on Bes
   const video = (saved.at(-1) as { video: JobDetail['spec']['video'] }).video
   expect(video.filters.map((s) => s.name)).toEqual(['Field scan: IVTC + QTGMC', 'Crop', 'Resize'])
   expect([video.pulldown, video.source_filter]).toEqual([true, 'bestsource'])
+  expect(errors).toEqual([])
+})
+
+test('Auto-crop says when it found nothing to crop', async ({ page }) => {
+  const { errors } = await fixture(page, { report: null })
+  await page.getByRole('button', { name: 'Auto-crop', exact: true }).click()
+  await expect(page.getByText('Auto-crop found nothing to crop')).toBeVisible()
   expect(errors).toEqual([])
 })
 

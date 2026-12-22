@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Edit filters on several jobs at once**: the Queue's batch panel has the filter chain, starting as the first selected job's. **Apply filters to N jobs** puts it on every selected job; each keeps its own crop and resize values.
+
+### Fixed
+
+- **Browse…** for a folder uses the path typed or pasted in its Path box when you press **Use this folder** without Enter first. Before, it took the folder it had opened in, such as the last season's output folder. A path that can't be opened keeps the browser up with the error. Paths pasted with quotes (Copy as path) work too.
+- **Auto-crop** in the editor says when it found nothing to crop, or the crop the job already has. Before, the button only flashed.
+- Stopping the index lane, or closing VideoForge, while a job's crop was being detected no longer drops its auto crop: it stays pending, and queueing the job detects it first.
+- A new job whose auto crop fails says so on its queue row, with the reason. Before, only the logs did.
+- An edit made in the Video tab just as a job's auto crop finished no longer puts back the crop from before it.
+
 ## [0.3.4] - 2026-12-19
 
 ### Fixed

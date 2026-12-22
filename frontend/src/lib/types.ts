@@ -177,6 +177,7 @@ export interface JobSummary {
   index_held: boolean // waiting in the index lane while an encode reads its disk
   index_wait_reason?: string
   sample_waiting: boolean // in the index lane for a test encode
+  crop_error?: string // the last auto crop in the index lane failed: why
   queue_after_crop?: boolean // queued with its auto crop pending: queued once the lane has cropped it
   sample_error: string // the last test encode failed: why
   searching: boolean // the index lane's test encode for the job is a CRF search

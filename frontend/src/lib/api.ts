@@ -26,6 +26,7 @@ import type {
   HeaderChange,
   HeaderFile,
   FilterPreset,
+  FilterStep,
   NamePolicy,
   NameTokens,
   JobDetail,
@@ -349,6 +350,11 @@ export const api = {
     post<{ updated: string[]; skipped: Record<string, string>; failed: Record<string, string> }>(
       '/api/jobs/apply-crop',
       { ids, crop },
+    ),
+  applyFilters: (ids: string[], filters: FilterStep[]) =>
+    post<{ updated: string[]; skipped: Record<string, string>; failed: Record<string, string> }>(
+      '/api/jobs/apply-filters',
+      { ids, filters },
     ),
   remove: (ids: string[], workDirs = false) =>
     post<{ removed: string[]; deleted: string[]; kept: Record<string, string> }>('/api/jobs/remove', {

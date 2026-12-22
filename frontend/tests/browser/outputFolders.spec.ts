@@ -140,6 +140,33 @@ test('a few saved folders show no filter box, and picking one fills the output f
   expect(errors).toEqual([])
 })
 
+test('Use this folder takes the path typed in the Path box, and stays open when it is wrong', async ({ page }) => {
+  const errors = await fixture(page, [folder(1, true)])
+  await page.route('**/api/fs/roots', (route) => route.fulfill({ json: ['D:/'] }))
+  await page.route('**/api/fs/list*', (route) => {
+    const path = new URL(route.request().url()).searchParams.get('path')!
+    if (path.includes('missing')) return route.fulfill({ status: 404, json: { detail: 'No such folder' } })
+    return route.fulfill({ json: { path, parent: 'D:/', dirs: [], files: [] } })
+  })
+  await page.getByRole('button', { name: 'Saved output folders' }).click()
+  await page.getByRole('menuitem', { name: /show-1/ }).click()
+  await page
+    .locator('div:has(> div > button[aria-label="Saved output folders"])')
+    .getByRole('button', { name: 'Browse…' })
+    .click()
+  const browser = page.getByRole('dialog', { name: 'Output folder' })
+  const box = browser.getByRole('textbox', { name: 'Path', exact: true })
+  await expect(box).toHaveValue('D:/Out/show-1')
+  await box.fill('D:/Out/missing')
+  await browser.getByRole('button', { name: 'Use this folder' }).click()
+  await expect(browser.getByText('No such folder')).toBeVisible()
+  await box.fill('"D:/Out/season-2"')
+  await browser.getByRole('button', { name: 'Use this folder' }).click()
+  await expect(browser).toBeHidden()
+  await expect(page.getByRole('list', { name: 'Output folder' })).toContainText('season-2')
+  expect(errors).toEqual([])
+})
+
 test('a long list gets a filter box that narrows it and keeps typing inside it', async ({ page }, testInfo) => {
   const errors = await fixture(page, [folder(1, true), ...Array.from({ length: 9 }, (_, i) => folder(i + 2))])
   await page.getByRole('button', { name: 'Saved output folders' }).click()

@@ -30,6 +30,7 @@
     crop,
     resize,
     template = false,
+    batch = false,
     disabled = false,
     onchange = () => {},
   }: {
@@ -37,6 +38,7 @@
     crop?: Crop // shown on the crop step (a template's crop may be per job: none)
     resize: Resize | null
     template?: boolean // a keep-AR resize's height is each job's
+    batch?: boolean // several jobs' chain: the crop and resize are each job's, with no section here to go to
     disabled?: boolean
     onchange?: () => void
   } = $props()
@@ -118,6 +120,7 @@
   }
 
   function summary(s: FilterStep): string {
+    if (batch && (s.category === 'crop' || s.category === 'resize')) return 'per job'
     if (s.category === 'crop') {
       if (!crop) return 'per job'
       const { left, top, right, bottom } = crop
@@ -235,10 +238,17 @@
           {/if}
           <Tip
             class="flex min-w-0 flex-1"
-            text={fixed ? `Go to the ${s.name} section` : expanded === i ? 'Hide its settings' : 'Show its settings'}
+            text={fixed && batch
+              ? `${s.name}: each job keeps its own`
+              : fixed
+                ? `Go to the ${s.name} section`
+                : expanded === i
+                  ? 'Hide its settings'
+                  : 'Show its settings'}
           >
             <button
               class="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 text-left"
+              disabled={fixed && batch}
               aria-expanded={fixed ? undefined : expanded === i}
               onclick={(e) => (fixed ? goTo(s.category, e.currentTarget) : (expanded = expanded === i ? null : i))}
             >

@@ -128,6 +128,7 @@ async function queueFixture(
     else if (path === '/api/jobs/reorder') json = { ids: request.postDataJSON().ids }
     else if (/^\/api\/jobs\/job-\d+\/log-snapshot$/.test(path)) json = { seq: 0, steps: [], lines: [] }
     else if (/^\/api\/jobs\/job-\d+$/.test(path)) json = detail(jobs.find((job) => job.id === path.split('/').at(-1))!)
+    else if (path === '/api/jobs/apply-filters') json = { updated: request.postDataJSON().ids, skipped: {}, failed: {} }
     else if (path === '/api/jobs/remove') json = { removed: request.postDataJSON().ids, deleted: [], kept: {} }
     else if (path === '/api/queue/start') json = {}
     else if (path === '/api/queue/enqueue') json = { enqueued: request.postDataJSON().ids }
@@ -788,6 +789,32 @@ test("several jobs: Sort by title sorts every selected job's subtitles and says 
   await page.getByRole('button', { name: 'Sort by title', exact: true }).click()
   await expect.poll(() => sent).toEqual([{ ids: ['job-0', 'job-1', 'job-2'], by: 'title' }])
   await expect(page.getByText('Subtitles sorted by title in 2 jobs, 1 skipped', { exact: false })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('several jobs: the filter chain is applied to all of them with its button', async ({ page }) => {
+  const { calls, errors } = await queueFixture(page, 3, ['ready'])
+  const preset = {
+    name: 'Test grain',
+    category: 'grain',
+    family: 'Test grain',
+    variant: '',
+    description: 'A test filter',
+    script: 'clip = clip.std.Median()',
+    fill_in: false,
+  }
+  await page.route('**/api/filter-presets', (route) => route.fulfill({ json: [preset] }))
+  await page.reload()
+  await page.locator('[data-job="job-0"]').click()
+  await page.locator('[data-job="job-2"]').click({ modifiers: ['Shift'] })
+  await page.getByRole('button', { name: 'Add filter' }).click()
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  expect(calls.some((c) => c.path === '/api/jobs/apply-filters')).toBe(false) // only with its button
+  await page.getByRole('button', { name: 'Apply filters to 3 jobs' }).click()
+  await expect(page.getByText('Filters: 3 updated, 0 skipped, 0 failed')).toBeVisible()
+  const { body } = calls.find((c) => c.path === '/api/jobs/apply-filters')!
+  expect(body.ids).toEqual(['job-0', 'job-1', 'job-2'])
+  expect((body.filters as { name: string }[]).map((s) => s.name)).toContain('Test grain')
   expect(errors).toEqual([])
 })
 
