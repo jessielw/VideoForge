@@ -11,6 +11,8 @@ import type {
   ConfigState,
   ConfigurationBundle,
   ConfigurationPreview,
+  CatalogPlugin,
+  PluginCatalog,
   PluginInventory,
   PluginPreview,
   Crop,
@@ -219,6 +221,12 @@ export const api = {
       `/api/plugins/import?${new URLSearchParams({ revision, replace: String(replace) })}`,
       file,
     ),
+  pluginCatalog: (fresh = false) => get<PluginCatalog>(`/api/plugins/catalog${fresh ? '?fresh=true' : ''}`),
+  pluginUpdates: () => get<CatalogPlugin[]>('/api/plugins/updates'),
+  installFromCatalog: (repository: string, id: string, version: string) =>
+    post<PluginInventory>('/api/plugins/catalog/install', { repository, id, version }),
+  addPluginRepository: (url: string, token: string) => post<PluginCatalog>('/api/plugins/repositories', { url, token }),
+  removePluginRepository: (url: string) => post<PluginCatalog>('/api/plugins/repositories/remove', { url }),
   removePlugin: (id: string, revision: string) => post<PluginInventory>('/api/plugins/remove', { id, revision }),
   enablePlugin: (id: string, enabled: boolean) =>
     request<PluginInventory>('PUT', '/api/plugins/enabled', { id, enabled }),

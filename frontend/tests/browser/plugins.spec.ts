@@ -1,13 +1,50 @@
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import type { ConfigState, ManagedPlugin, ManagedPreset, PluginInventory } from '../../src/lib/types.ts'
+import type {
+  CatalogPlugin,
+  ConfigState,
+  ManagedPlugin,
+  ManagedPreset,
+  PluginCatalog,
+  PluginInventory,
+} from '../../src/lib/types.ts'
 import { authStatus } from './authStatus.ts'
 
 const EMPTY_PRESETS = { video: [], encoder: [], audio: [], template: [], template_defaults: {}, encoder_starters: [] }
 
+function offering(state: CatalogPlugin['state']): PluginCatalog {
+  const url = 'https://example.com/plugins.json'
+  return {
+    repositories: [{ url, name: 'My site', token_set: true, problem: '', left_out: [], plugins: 1 }],
+    plugins: [
+      {
+        id: 'example',
+        name: 'Library scan',
+        summary: 'Scan after encoding.',
+        author: 'Me',
+        homepage: '',
+        repository: url,
+        repository_name: 'My site',
+        version: '1.1',
+        date: '2026-12-22',
+        changes: 'Scans twice as fast.',
+        newer: '',
+        installed: state === 'new' ? null : '1.0',
+        state,
+      },
+    ],
+  }
+}
+
 async function fixture(
   page: Page,
-  options: { installed?: boolean; enabled?: boolean; id?: string; managed?: ManagedPreset[] } = {},
+  options: {
+    installed?: boolean
+    enabled?: boolean
+    id?: string
+    managed?: ManagedPreset[]
+    catalog?: PluginCatalog
+  } = {},
 ) {
   const errors: string[] = []
   const calls: { path: string; body: unknown }[] = []
@@ -69,6 +106,7 @@ async function fixture(
       .filter((m) => m.stale)
       .map(({ plugin, kind, key, shipping }) => ({ plugin, kind, key, shipping })),
   })
+  const catalog: PluginCatalog = options.catalog ?? { repositories: [], plugins: [] }
   const inventory: PluginInventory = {
     folder: 'plugins',
     items: options.installed ? [plugin] : [],
@@ -134,6 +172,26 @@ async function fixture(
       })
       return
     }
+    if (path.startsWith('/api/plugins/') && request.method() === 'POST' && /catalog|repositories/.test(path)) {
+      const body = request.postDataJSON()
+      calls.push({ path, body })
+      if (path.endsWith('/catalog/install')) {
+        catalog.plugins[0].state = 'pending'
+        inventory.items = [{ ...plugin, version: body.version, pending: options.installed ? 'replace' : 'install' }]
+        await route.fulfill({ json: inventory })
+        return
+      }
+      if (path.endsWith('/remove')) Object.assign(catalog, { repositories: [], plugins: [] })
+      else if (!body.token) {
+        await route.fulfill({
+          status: 422,
+          json: { detail: 'It asks for a token, or refuses the one given (HTTP 401)' },
+        })
+        return
+      } else Object.assign(catalog, offering('new'))
+      await route.fulfill({ json: catalog })
+      return
+    }
     if (path === '/api/plugins/preview') {
       expect(request.headers()['content-type']).toBe('application/zip')
       await route.fulfill({
@@ -185,6 +243,8 @@ async function fixture(
       '/api/config': config,
       '/api/config/tools': [],
       '/api/plugins': inventory,
+      '/api/plugins/catalog': catalog,
+      '/api/plugins/updates': catalog.plugins.filter((p) => p.state === 'update'),
     }
     if (!(path in responses)) throw new Error(`Unexpected plugin request: ${request.method()} ${path}`)
     await route.fulfill({ json: responses[path] })
@@ -435,4 +495,66 @@ test('presets a plugin ships: a notice outside Settings while some differ, linki
   await expect(page.getByRole('heading', { name: 'Plugin presets' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Plugin presets' }).locator('..')).toBeFocused()
   expect(errors).toEqual([])
+})
+
+test('a repository is added with its token, then installs a plugin on restart', async ({ page }) => {
+  const { calls, errors } = await fixture(page)
+  const manager = page.getByRole('region', { name: 'Plugin manager' })
+  const form = manager.getByRole('form', { name: 'Add a repository' })
+  await form.getByLabel('Address of its plugins.json').fill('https://example.com/plugins.json')
+  await form.getByRole('button', { name: 'Add repository' }).click()
+  await expect(form.getByRole('alert')).toContainText('asks for a token')
+  await form.getByLabel('Token (private repositories)').fill('secret')
+  await form.getByRole('button', { name: 'Add repository' }).click()
+  await expect(manager.getByText('1 plugin, read with a token')).toBeVisible()
+  await expect(form.getByLabel('Token (private repositories)')).toHaveValue('')
+  await manager.getByRole('button', { name: 'Install Library scan' }).click()
+  await page
+    .getByRole('dialog', { name: 'Install Library scan?' })
+    .getByRole('button', { name: 'Install on restart' })
+    .click()
+  await expect(manager.getByText('Changes on next start', { exact: true })).toBeVisible()
+  expect(calls.at(-1)).toEqual({
+    path: '/api/plugins/catalog/install',
+    body: { repository: 'https://example.com/plugins.json', id: 'example', version: '1.1' },
+  })
+  await manager.getByRole('button', { name: 'Remove My site' }).click()
+  await expect(manager.getByText('No repository added yet.')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('an update is pointed out on every page, shows what changed, and is accessible', async ({ page }, testInfo) => {
+  const { errors } = await fixture(page, { installed: true, catalog: offering('update') })
+  await page.goto('/#/queue')
+  const notice = page.getByRole('status').filter({ hasText: 'Plugin update' })
+  await expect(notice).toContainText('Library scan 1.1')
+  await notice.getByRole('button', { name: 'Review' }).click()
+  const manager = page.getByRole('region', { name: 'Plugin manager' })
+  await expect(manager.getByText('1.0 installed, 1.1 available')).toBeVisible()
+  const report = await new AxeBuilder({ page }).include('[aria-label="Plugin manager"]').analyze()
+  expect(report.violations).toEqual([])
+  await manager.screenshot({ path: testInfo.outputPath('repositories.png') })
+  await manager.getByRole('button', { name: 'Update Library scan' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Update Library scan?' })
+  await expect(dialog.getByText('Scans twice as fast.')).toBeVisible()
+  await dialog.screenshot({ path: testInfo.outputPath('update.png') })
+  await dialog.getByRole('button', { name: 'Update on restart' }).click()
+  await expect(manager.getByText(/Replaced on next start/)).toBeVisible()
+  await page.goto('/#/queue')
+  await expect(notice).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('a dismissed update notice stays away until there is another version', async ({ page }) => {
+  const catalog = offering('update')
+  await fixture(page, { installed: true, catalog })
+  await page.goto('/#/queue')
+  const notice = page.getByRole('status').filter({ hasText: 'Plugin update' })
+  await notice.getByRole('button', { name: 'Dismiss' }).click()
+  await page.reload()
+  await expect(page.getByRole('navigation').first()).toBeVisible()
+  await expect(notice).toHaveCount(0)
+  catalog.plugins[0].version = '1.2'
+  await page.reload()
+  await expect(notice).toContainText('Library scan 1.2')
 })

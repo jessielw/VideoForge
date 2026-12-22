@@ -29,6 +29,7 @@ from videoforge.plugins.manifest import (
     read_manifest,
     safe_id,
 )
+from videoforge.plugins.repositories import RepositoriesFile
 
 MAX_ZIP_BYTES = 50 * 1024 * 1024
 MAX_EXTRACTED_BYTES = 250 * 1024 * 1024
@@ -166,6 +167,7 @@ class PluginManager:
     def __init__(self, data_dir: Path):
         self.folder = data_dir / "plugins"
         self.staging = data_dir / "plugin-staging"
+        self.repositories_file = RepositoriesFile(data_dir)
         self.lock = threading.RLock()
         self.startup_failures: list[str] = []
 
@@ -201,7 +203,7 @@ class PluginManager:
                 value = json.loads((root / "operation.json").read_text(encoding="utf-8"))
                 if (
                     not isinstance(value, dict)
-                    or set(value) != {"id", "kind", "target"}
+                    or set(value) - {"repository"} != {"id", "kind", "target"}
                     or any(not isinstance(v, str) for v in value.values())
                 ):
                     raise PluginError("Invalid staged operation metadata")
@@ -252,7 +254,8 @@ class PluginManager:
                 _plain_directory(temporary, self.staging)
                 shutil.rmtree(temporary)
 
-    def stage_install(self, package: Package, revision: str, *, replace: bool = False) -> None:
+    def stage_install(self, package: Package, revision: str, *, replace: bool = False, repository: str = "") -> None:
+        """`repository`: the address it was fetched from, which then is the one that updates it."""
         with self.lock:
             preview = self.preview(package)
             if revision != preview["revision"]:
@@ -272,7 +275,8 @@ class PluginManager:
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     destination.write_bytes(data)
                 (temporary / "operation.json").write_text(
-                    json.dumps({"id": pid, "target": target, "kind": "install"}), encoding="utf-8"
+                    json.dumps({"id": pid, "target": target, "kind": "install", "repository": repository}),
+                    encoding="utf-8",
                 )
 
     def stage_remove(self, pid: str, revision: str) -> None:
@@ -334,6 +338,7 @@ class PluginManager:
                         if old.exists():
                             raise PluginError("Removal has both current and recovery folders; resolve the conflict")
                         target.rename(old)
+                    self._record_source(value)
                     # Mark committed before cleanup: interrupted deletion must never look pending.
                     completed = operation.with_name(f".done-{operation.name}")
                     operation.rename(completed)
@@ -350,6 +355,19 @@ class PluginManager:
                             logger.exception("Couldn't restore previous plugin %s", value["id"])
                     self.startup_failures.append(f"{value['id']}: {ex}")
                     logger.exception("Couldn't apply pending plugin change for %s", value["id"])
+
+    def _record_source(self, operation: dict) -> None:
+        """Which repository updates the plugin from now on: none for a ZIP installed by hand, or a removed one."""
+        pid, repository = operation["id"], operation.get("repository", "")
+        try:
+            if self.repositories_file.read().sources.get(pid, "") == repository:
+                return
+            with self.repositories_file.change() as settings:
+                settings.sources.pop(pid, None)
+                if repository:
+                    settings.sources[pid] = repository
+        except (OSError, ValueError) as ex:  # the plugin itself is in place
+            self.startup_failures.append(f"{pid}: where it came from couldn't be recorded: {ex}")
 
     def effective_settings(self, base: dict, overrides: dict) -> dict:
         result = {pid: dict(values) for pid, values in base.items()}

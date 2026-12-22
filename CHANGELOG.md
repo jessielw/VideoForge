@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **[Plugin repositories](https://jessielw.github.io/VideoForge/plugin-repositories/)** (Settings → Plugins): add a web address, with a token if it's private, to install plugins and rule sets from it. VideoForge looks for new versions once a day and shows a notice; **Update…** says what changed and installs it on the next start. The format is NfoForge's, so one address can serve both.
 - **Edit filters on several jobs at once**: the Queue's batch panel has the filter chain, starting as the first selected job's. **Apply filters to N jobs** puts it on every selected job; each keeps its own crop and resize values.
 
 ### Fixed

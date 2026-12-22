@@ -37,6 +37,10 @@ Subclass `videoforge.core.rule_set.RuleSet`. The required `plan(probed, original
 
 Use the current [RuleSet interface](https://github.com/jessielw/VideoForge/blob/main/src/videoforge/core/rule_set.py) and [manual implementation](https://github.com/jessielw/VideoForge/blob/main/src/videoforge/rule_sets/manual.py) as the concrete reference. Rule sets use the core Python types and should be checked when updating VideoForge; they do not have the separately versioned plugin API.
 
+## Ship updates
+
+[Package the rule set as a plugin ZIP](../plugins.md#a-rule-set-as-a-plugin) and put it in a [plugin repository](../plugin-repositories.md#publish-your-own): its users are then told about each new version, and install it from Settings. Set `min_app` to the oldest VideoForge the rule set works with.
+
 ## Rule sets, templates, and plugins
 
 A template saves user settings without a source. A rule set defines planning and validation policy. A plugin responds to lifecycle events after the queue emits them. Choose the smallest extension point that expresses the behavior you need.

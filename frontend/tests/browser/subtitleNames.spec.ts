@@ -201,6 +201,7 @@ async function fixture(page: Page, extra: SubTrack[] = []) {
           ? { keys: ['id:2', 'id:3', 'id:6', 'id:5', 'id:4'] }
           : { keys: ['id:3', 'id:2', 'id:5', 'id:6'] }, // id:4 missing: kept after the rest
       '/api/config/encoders': [],
+      '/api/plugins/updates': [],
       '/api/config/video-options/x265': { dashes: '--', options: [] },
     }
     if (!(path in responses)) throw new Error(`Unexpected subtitle names request: ${path}`)

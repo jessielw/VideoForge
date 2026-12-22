@@ -1157,6 +1157,37 @@ export interface PluginInventory {
   restart: string[]
 }
 
+export interface PluginRepository {
+  url: string
+  name: string
+  token_set: boolean
+  problem: string // why it couldn't be read
+  left_out: string[] // entries that aren't described properly
+  plugins: number
+}
+
+// A plugin a repository offers, against what is installed (plugins/catalog.py).
+export interface CatalogPlugin {
+  id: string
+  name: string
+  summary: string
+  author: string
+  homepage: string
+  repository: string
+  repository_name: string
+  version: string | null // the newest that fits this VideoForge
+  date: string
+  changes: string
+  newer: string // a version that doesn't fit, and why
+  installed: string | null
+  state: 'new' | 'current' | 'update' | 'replace' | 'elsewhere' | 'pending' | 'unfit'
+}
+
+export interface PluginCatalog {
+  repositories: PluginRepository[]
+  plugins: CatalogPlugin[]
+}
+
 export interface PluginPreview {
   plugin: {
     id: string

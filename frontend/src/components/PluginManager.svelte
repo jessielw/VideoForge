@@ -5,6 +5,7 @@
   import * as Dialog from '$lib/components/ui/dialog'
   import { api } from '../lib/api'
   import { saves } from '../lib/saves'
+  import PluginRepositories from './PluginRepositories.svelte'
   import type { ConfigState, ManagedPlugin, PluginInventory, PluginPreview } from '../lib/types'
 
   let { refreshKey = 0, onupdated }: { refreshKey?: number; onupdated: (config: ConfigState) => void } = $props()
@@ -217,6 +218,17 @@
     </div>
     {#each inventory.failures as failure}<p class="text-xs text-destructive" role="alert">{failure}</p>{/each}
   {/if}
+  <PluginRepositories
+    may_change={!!inventory?.management_enabled}
+    stamp={inventory}
+    {busy}
+    install={(plugin) =>
+      update(
+        () => api.installFromCatalog(plugin.repository, plugin.id, plugin.version ?? ''),
+        `${plugin.name} ${plugin.version} is installed when VideoForge starts again`,
+      )}
+    installError={dialogError}
+  />
   {#if error && !installOpen && !editing && !removing}<p class="text-xs text-destructive" role="alert">{error}</p>{/if}
 </section>
 

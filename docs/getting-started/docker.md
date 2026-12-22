@@ -78,7 +78,7 @@ Command actions are disabled in the Docker configuration. Their opt-in setting i
 | --- | --- |
 | `VIDEOFORGE_ALLOW_HOST` | Hostnames or IPs you open the page at, without port; comma-separated, such as `192.168.1.50,tower` |
 | `VIDEOFORGE_ALLOW_ORIGIN` | Browser origins for a proxy that rewrites Host, such as `https://video.example`; comma-separated |
-| `VIDEOFORGE_PLUGIN_MANAGEMENT` | `true` allows installing, removing and configuring plugins from the page; off by default in Docker |
+| `VIDEOFORGE_PLUGIN_MANAGEMENT` | `true` allows installing, updating, removing and configuring plugins from the page, and looks for updates in your [plugin repositories](../plugin-repositories.md); off by default in Docker |
 | `PUID` / `PGID` | Run as this user and group, set together (Unraid: `99` / `100`); the container must start as root |
 | `UMASK` | File-creation mask for what it writes: 1-4 octal digits, such as `002` for group-writable files |
 | `TZ` | Time zone for logs and job records, such as `America/New_York`; default UTC |

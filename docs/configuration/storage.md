@@ -22,6 +22,7 @@ The data folder contains:
 | `plugins/` | Installed folder-based plugins |
 | `plugin-data/` | Files owned by individual plugins |
 | `plugin-staging/` | Pending plugin file changes, applied on the next start |
+| `plugin-repositories.json` | The [plugin repositories](../plugin-repositories.md) you added, with their tokens in plain text: keep it private |
 
 The newest **50 application session logs** are kept. The current session's log is also on the **Log** page, under **App**. The queue-wide event stream rolls over at **10 MB**, retaining three rotated files. Archived records and text logs retain the newest **100 of each**; they are not a permanent archive of every run.
 
