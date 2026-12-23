@@ -63,6 +63,7 @@ import type {
   TemplateBundle,
   VideoSettings,
 } from './types'
+import type { AppearanceSettings } from './appearance'
 import { login, type AuthMode, type AuthStatus } from './auth.svelte'
 
 export type OutputFolder = { path: string; pinned: boolean }
@@ -287,6 +288,7 @@ export const api = {
     custom_audio?: CustomAudioEncoder[]
     subs_first?: string[]
     subs_kinds?: boolean
+    appearance?: AppearanceSettings
   }) => request<ConfigState>('PUT', '/api/config', changes),
   previewCustomAudio: (encoder: CustomAudioEncoder) =>
     post<{ problems: string[]; commands: string[] }>('/api/config/custom-audio/preview', encoder),

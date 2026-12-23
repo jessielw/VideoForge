@@ -23,7 +23,7 @@ from videoforge.server.settings import (
 from videoforge.server.store import MAX_PROFILE_NAME
 
 FORMAT = "videoforge.configuration"
-VERSION = 11  # 11: settings.subs_first and subs_kinds; 10: settings.custom_audio; 3: subs_default; 4: settings.sample_quality; 5: profile renamed rule_set; 6: profile (its name); 7: settings.auto_index and auto_crop; 8: settings.index_during_video; 9: settings.naming
+VERSION = 12  # 12: settings.appearance; 11: settings.subs_first and subs_kinds; 10: settings.custom_audio; 3: subs_default; 4: settings.sample_quality; 5: profile renamed rule_set; 6: profile (its name); 7: settings.auto_index and auto_crop; 8: settings.index_during_video; 9: settings.naming
 MAX_BYTES = 20 * 1024 * 1024
 BASE_KEY = "configuration_base"
 SETTING_KEYS = tuple(f.name for f in fields(SavedSettings))
@@ -39,6 +39,7 @@ SETTINGS_SINCE = {
     "custom_audio": (10, []),
     "subs_first": (11, ["en"]),
     "subs_kinds": (11, False),
+    "appearance": (12, None),
 }
 FOLDER_KEYS = ("output_dir", "last_dir")
 

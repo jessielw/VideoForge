@@ -120,6 +120,7 @@ async function layoutFixture(
     audio_macros: [],
     subs_first: [],
     subs_kinds: false,
+    appearance: { mode: 'dark', palette: 'gold', radius: 'default', density: 'default', accent: null, oled: false },
     custom_audio_tools: [],
     plugins: { folder: 'plugins', loaded: [], disabled: [], failures: [] },
   }

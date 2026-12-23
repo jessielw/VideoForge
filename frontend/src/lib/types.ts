@@ -1,4 +1,5 @@
 // Shapes of the VideoForge API (src/videoforge/server/views.py and the core dataclasses).
+import type { AppearanceSettings } from './appearance.ts'
 
 export type Status =
   | 'probing'
@@ -1071,6 +1072,7 @@ export interface ConfigState {
   auto_crop: boolean // ... and its crop is detected (after the index)
   subs_first: string[] // language tags the subtitle sort puts first, in order
   subs_kinds: boolean // ... and a language's tracks go forced, full, SDH, commentary
+  appearance?: AppearanceSettings | null // the profile's look; null = never chosen
   naming: Record<string, NamePolicy> // rule set id -> the name template's switches; left out = as templates say
   parallel_audio: number // audio encodes at once beside a job's video; 0 = one by one
   parallel_audio_default: number // videoforge.toml's

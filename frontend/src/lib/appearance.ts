@@ -1,6 +1,6 @@
-// Look-and-feel choices kept in this browser: a colour palette and how round the corners are.
-// Light / dark / system is separate (mode-watcher). The palettes themselves live in app.css as
-// `:root[data-theme='<id>']` overrides; the swatches here only draw the picker cards.
+// Look-and-feel choices, saved in each profile: light / dark / system, a colour palette, how round the corners are.
+// The palettes themselves live in app.css as `:root[data-palette='<id>']` overrides; the swatches here only draw
+// the picker cards.
 
 export type Swatches = readonly [background: string, surface: string, primary: string]
 
@@ -66,6 +66,12 @@ export const PALETTES = [
 
 export type PaletteId = (typeof PALETTES)[number]['id']
 
+export type ModeId = 'light' | 'dark' | 'system'
+
+export function normalizeMode(value: unknown): ModeId {
+  return value === 'light' || value === 'dark' ? value : 'system'
+}
+
 export const RADII = [
   { id: 'sharp', label: 'Sharp', rem: 0.2 },
   { id: 'default', label: 'Default', rem: 0.5 },
@@ -108,6 +114,17 @@ export const DEFAULT_DENSITY: DensityId = 'default'
 export const DENSITY_KEY = 'videoforge.density'
 export const ACCENT_KEY = 'videoforge.accent'
 export const OLED_KEY = 'videoforge.oled'
+export const IN_PROFILE_KEY = 'videoforge.appearanceInProfile' // set once this browser's look is a profile's
+
+/** The whole look, as a profile saves it. */
+export interface AppearanceSettings {
+  mode: ModeId
+  palette: PaletteId
+  radius: RadiusId
+  density: DensityId
+  accent: string | null // #rrggbb; null = the palette's own
+  oled: boolean
+}
 
 export function normalizeDensity(value: unknown): DensityId {
   const hit = DENSITIES.find((d) => d.id === value)

@@ -35,6 +35,7 @@
   import { Input } from '$lib/components/ui/input'
   import { NativeSelect } from '$lib/components/ui/native-select'
   import { api } from '../lib/api'
+  import { appearance } from '../lib/appearance.svelte'
   import { configDraft } from '../lib/configDraft'
   import { SETTINGS_TAB_KEY, peekSettingsSection, takeSettingsSection } from '../lib/settingsLink'
   import { saves } from '../lib/saves'
@@ -118,6 +119,15 @@
     if (policy.file_name === 'template' && policy.title === 'template') delete naming[ruleSet]
     else naming[ruleSet] = policy
     if (await change({ naming })) app.ruleSets = await api.ruleSets().catch(() => app.ruleSets)
+  }
+
+  // The whole configuration changed: another profile, a reset or an import
+  function replaceConfig(value: ConfigState) {
+    config = value
+    appearance.show(value.appearance)
+    pluginRefresh++
+    checks = {}
+    checkAll()
   }
 
   async function change(changes: Parameters<typeof api.saveConfig>[0]): Promise<boolean> {
@@ -425,7 +435,7 @@
       },
     ],
     [
-      { id: 'appearance', label: 'Appearance', about: 'How VideoForge looks in this browser.' },
+      { id: 'appearance', label: 'Appearance', about: 'How VideoForge looks. Each profile has its own look.' },
       {
         id: 'profiles',
         label: 'Profiles',
@@ -1411,37 +1421,13 @@
         {:else if tab === 'appearance'}
           <AppearanceSettings />
         {:else if tab === 'profiles'}
-          <ProfileManager
-            disabled={pending > 0 || !!saveError}
-            onswitched={(value) => {
-              config = value
-              pluginRefresh++
-              checks = {}
-              checkAll()
-            }}
-          />
+          <ProfileManager disabled={pending > 0 || !!saveError} onswitched={replaceConfig} />
           {#if config}
-            <ResetConfiguration
-              disabled={pending > 0 || !!saveError || app.queue.running}
-              onreset={(value) => {
-                config = value
-                pluginRefresh++
-                checks = {}
-                checkAll()
-              }}
-            />
+            <ResetConfiguration disabled={pending > 0 || !!saveError || app.queue.running} onreset={replaceConfig} />
           {/if}
         {:else if tab === 'transfer'}
           {#if config}
-            <ConfigurationTransfer
-              disabled={pending > 0 || !!saveError}
-              onimported={(value) => {
-                config = value
-                pluginRefresh++
-                checks = {}
-                checkAll()
-              }}
-            />
+            <ConfigurationTransfer disabled={pending > 0 || !!saveError} onimported={replaceConfig} />
             <PresetPackTransfer disabled={pending > 0 || !!saveError} />
 
             <section class="col-span-full space-y-3">

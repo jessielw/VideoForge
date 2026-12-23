@@ -125,6 +125,7 @@ async function queueFixture(
     else if (path === '/api/presets')
       json = { video: [], encoder: [], audio: [], template: [], template_defaults: {}, encoder_starters: [] }
     else if (path === '/api/queue/reuse') json = { jobs: [] }
+    else if (path === '/api/config') json = { appearance: null }
     else if (path === '/api/config/video-options/x265') json = { dashes: '--', options: [] }
     else if (path === '/api/jobs/reorder') json = { ids: request.postDataJSON().ids }
     else if (/^\/api\/jobs\/job-\d+\/log-snapshot$/.test(path)) json = { seq: 0, steps: [], lines: [] }

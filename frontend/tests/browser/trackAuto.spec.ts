@@ -244,6 +244,7 @@ async function fixture(page: Page, seed?: (job: JobDetail) => void) {
       '/api/health': { ok: true, version: 'test' },
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/filter-presets': [],
+      '/api/config': { appearance: null },
       '/api/config/encoders': [ddp],
       '/api/plugins/updates': [],
       '/api/config/video-options/x265': { dashes: '--', options: [] },
