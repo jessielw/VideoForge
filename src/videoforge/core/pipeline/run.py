@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+import errno
 import os
 from pathlib import Path
 import time
@@ -74,6 +75,56 @@ class OutputTarget:
                 original = _identity(path)
                 number += 1
         return cls(path, original)
+
+
+def existing_output(policy: OutputPolicy, target: OutputTarget, own: StepRecord | None) -> tuple[JobStatus, str] | None:
+    """Why a run ends before it starts, by the job's Existing output choice: a file is at the target that isn't the
+    job's own last output (own: its mux step's record). None when it may run."""
+    output = target.path
+    if target.original is None or (own is not None and own.outputs_match([output])):
+        return None
+    if policy is OutputPolicy.STOP:
+        return (
+            JobStatus.FAILED,
+            f"The output already exists ({output}). Change Existing output on the Output tab to skip, "
+            "rename or replace it",
+        )
+    if policy is OutputPolicy.SKIP:
+        return JobStatus.SKIPPED, f"Kept existing output: {output}"
+    return None
+
+
+# What a file system without hard links answers (many network mounts)
+_NO_LINKS = {errno.EPERM, errno.EACCES, errno.ENOSYS, errno.EOPNOTSUPP, errno.ENOTSUP, errno.EMLINK}
+
+
+def place(candidate: Path, target: OutputTarget) -> None:
+    """Move a finished file to its target, never over a file the run didn't know of: the target must be as it was
+    when the run reserved it. Raises OSError, the candidate left where it is."""
+    path = target.path
+    if _identity(path) != target.original:
+        raise OSError(f"The file at the output path appeared or changed during the run, so it was kept ({path})")
+    if target.original is not None:
+        candidate.replace(path)
+    # An exclusive publication: even a file appearing after the check cannot be overwritten.
+    elif os.name == "nt":
+        candidate.rename(path)  # Windows rename refuses an existing target
+    else:
+        try:
+            os.link(candidate, path)
+        except OSError as ex:
+            if ex.errno not in _NO_LINKS:
+                raise
+            # No hard links here: take the name with an empty file of our own (refused if there is one), then
+            # replace that.
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666))
+            try:
+                candidate.replace(path)
+            except OSError:
+                path.unlink(missing_ok=True)
+                raise
+        else:
+            candidate.unlink()
 
 
 def missing_inputs(spec: JobSpec) -> list[Path]:
@@ -177,17 +228,8 @@ def _run(
         original = target.original
         if _identity(output) != original:
             return result(JobStatus.FAILED, error=f"The output changed after it was reserved ({output})")
-        own = state.steps.get("mux")
-        owned = own is not None and own.outputs_match([output])
-        if original is not None and not owned:
-            if spec.output_policy is OutputPolicy.STOP:
-                return result(
-                    JobStatus.FAILED,
-                    error=f"The output already exists ({output}). Change Existing output on the Output tab to skip, "
-                    "rename or replace it",
-                )
-            if spec.output_policy is OutputPolicy.SKIP:
-                return result(JobStatus.SKIPPED, error=f"Kept existing output: {output}")
+        if refused := existing_output(spec.output_policy, target, state.steps.get("mux")):
+            return result(refused[0], error=refused[1])
 
         def validate_output(path: Path) -> None:
             nonlocal issues
@@ -218,19 +260,7 @@ def _run(
             nonlocal rejected
             try:
                 validate_output(candidate)
-                if _identity(target) != original:
-                    raise OSError(
-                        f"The file at the output path appeared or changed during the run, so it was kept ({target})"
-                    )
-                if original is None:
-                    # An exclusive publication: even a file appearing after the check cannot be overwritten.
-                    if os.name == "nt":
-                        candidate.rename(target)  # Windows rename refuses an existing target
-                    else:
-                        os.link(candidate, target)
-                        candidate.unlink()
-                else:
-                    candidate.replace(target)
+                place(candidate, OutputTarget(target, original))
             except Exception:
                 if candidate.exists():
                     rejected = target.with_name(f"{target.stem}.unpublished-{uuid.uuid4().hex[:8]}{target.suffix}")

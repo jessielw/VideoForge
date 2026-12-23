@@ -122,6 +122,8 @@ class JobSpec:
     work_location: WorkLocation | None = None
     # Step id -> the user's command for it, in place of the one VideoForge makes (core/pipeline/edits.py)
     command_edits: dict[str, CommandEdit] = field(default_factory=dict)
+    # Set only on the copy a node runs: its work folders carry the node's tag (workdir.work_dir)
+    work_tag: str = ""
 
     @staticmethod
     def upgrade_json(data: dict[str, Any]) -> dict[str, Any]:
@@ -139,12 +141,12 @@ class JobSpec:
     @property
     def work_dir(self) -> Path:
         """The source's work folder, shared by every job on it (what comes from the source alone)."""
-        return work_dir(self.inputs.source, self.work_location.root if self.work_location else None)
+        return work_dir(self.inputs.source, self.work_location.root if self.work_location else None, self.work_tag)
 
     @property
     def job_dir(self) -> Path:
         """The job's own folder for its script, encodes, log and records."""
-        return job_dir(self.inputs.source, self.label, self.work_location)
+        return job_dir(self.inputs.source, self.label, self.work_location, self.work_tag)
 
     @property
     def cleanup_dir(self) -> Path:

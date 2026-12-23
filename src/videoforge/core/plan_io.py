@@ -9,6 +9,7 @@ Version 1 files (per-subtitle forced/sdh/dub overrides) are upgraded on load.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import dataclasses
 from enum import Enum
 from functools import cache
@@ -33,48 +34,48 @@ def _hints(cls: type) -> dict[str, Any]:
     return typing.get_type_hints(cls)
 
 
-def to_json(value: Any) -> Any:
-    """A dataclass tree as JSON-ready values."""
+def to_json(value: Any, path: Callable[[Path], str] = str) -> Any:
+    """A dataclass tree as JSON-ready values. path writes each Path (core/path_map.py's, for another machine)."""
     if isinstance(value, Layout):
         return str(value)
     if dataclasses.is_dataclass(value):
-        return {f.name: to_json(getattr(value, f.name)) for f in dataclasses.fields(value)}
+        return {f.name: to_json(getattr(value, f.name), path) for f in dataclasses.fields(value)}
     if isinstance(value, Enum):
         return value.value
     if isinstance(value, Path):
-        return str(value)
+        return path(value)
     if isinstance(value, frozenset):
-        return sorted(to_json(v) for v in value)
+        return sorted(to_json(v, path) for v in value)
     if isinstance(value, (list, tuple)):
-        return [to_json(v) for v in value]
+        return [to_json(v, path) for v in value]
     if isinstance(value, dict):
-        return {k: to_json(v) for k, v in value.items()}
+        return {k: to_json(v, path) for k, v in value.items()}
     return value
 
 
-def from_json(tp: Any, value: Any) -> Any:
-    """The inverse of to_json, driven by the type hints of tp."""
+def from_json(tp: Any, value: Any, path: Callable[[str], Path] = Path) -> Any:
+    """The inverse of to_json, driven by the type hints of tp. path reads each Path."""
     origin = typing.get_origin(tp)
     args = typing.get_args(tp)
     if origin in (typing.Union, types.UnionType):
         if value is None:
             return None
         (inner,) = [a for a in args if a is not type(None)]
-        return from_json(inner, value)
+        return from_json(inner, value, path)
     if origin is list:
-        return [from_json(args[0], v) for v in value]
+        return [from_json(args[0], v, path) for v in value]
     if origin is tuple:
-        return tuple(from_json(args[0], v) for v in value)
+        return tuple(from_json(args[0], v, path) for v in value)
     if origin is frozenset:
-        return frozenset(from_json(args[0], v) for v in value)
+        return frozenset(from_json(args[0], v, path) for v in value)
     if origin is dict:
-        return {from_json(args[0], k): from_json(args[1], v) for k, v in value.items()}
+        return {from_json(args[0], k, path): from_json(args[1], v, path) for k, v in value.items()}
     if tp is int and isinstance(value, str):  # a JSON object key
         return int(value)
     if tp is Layout:
         return Layout.parse(value)
     if tp is Path:
-        return Path(value)
+        return path(value)
     if isinstance(tp, type) and issubclass(tp, Enum):
         return tp(value)
     if dataclasses.is_dataclass(tp):
@@ -82,7 +83,7 @@ def from_json(tp: Any, value: Any) -> Any:
             value = upgrade(value)
         hints = _hints(tp)
         names = {f.name for f in dataclasses.fields(tp)}
-        return tp(**{k: from_json(hints[k], v) for k, v in value.items() if k in names})
+        return tp(**{k: from_json(hints[k], v, path) for k, v in value.items() if k in names})
     return value
 
 

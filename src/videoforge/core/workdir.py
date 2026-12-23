@@ -7,6 +7,7 @@ the source shares. Each job's own files are in `<label>/` (`main/` without a
 label): its script, encodes, chapters, log and records. In a global work folder,
 the shared source files live under `_shared/` and the job files under their
 profile and optional template subfolder. Cleanup archives the records first.
+A node's folder carries its tag: `<source>.<tag>_tmp/`.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ RECORD_GLOB = "*.videoforge.json"  # record.RECORD_SUFFIX
 KEPT_LOG_SUFFIX = ".videoforge.log"
 KEEP_RECORDS = 100  # of each kind (records, logs) in the folder keep_records copies to
 SHARED = "_shared"
+TAG = re.compile(r"[a-z0-9]{1,16}")  # a node's part of its work folders' names (work_dir)
 FOLDER_NAME_LIMIT = 80
 _INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -91,25 +93,38 @@ class WorkLocation:
         return self.root / self.profile / self.subfolder
 
 
-def _source_folder(source: Path) -> str:
+def _source_folder(source: Path, tag: str = "") -> str:
     path = os.path.normcase(os.path.abspath(source))
     key = sha256(os.fsencode(path)).hexdigest()[:16]
     name = _INVALID.sub("_", Path(path).name)[:64].strip(" .")
-    return f"{name or 'source'}-{key}{SUFFIX}"
+    return f"{name or 'source'}-{key}{_tagged(tag)}"
 
 
-def work_dir(source: Path, root: Path | None = None) -> Path:
-    return source.with_name(source.name + SUFFIX) if root is None else root / SHARED / _source_folder(source)
+def _tagged(tag: str) -> str:
+    """The folder's ending. A node (another machine running this source's job) has a folder of its own, told by its
+    tag: the claims on a folder's files only hold inside one process. It still ends in SUFFIX, so what skips work
+    folders skips it too."""
+    if not tag:
+        return SUFFIX
+    if not TAG.fullmatch(tag):
+        raise ValueError(f"Invalid work folder tag: {tag!r}")
+    return f".{tag}{SUFFIX}"
 
 
-def job_dir(source: Path, label: str, location: WorkLocation | None = None) -> Path:
+def work_dir(source: Path, root: Path | None = None, tag: str = "") -> Path:
+    if root is None:
+        return source.with_name(source.name + _tagged(tag))
+    return root / SHARED / _source_folder(source, tag)
+
+
+def job_dir(source: Path, label: str, location: WorkLocation | None = None, tag: str = "") -> Path:
     """A labeled job folder inside the legacy source folder or in its chosen profile and template."""
     if location is None:
-        return work_dir(source) / (label or MAIN)
+        return work_dir(source, tag=tag) / (label or MAIN)
     # A stored/imported label can predate the current filename checks.
     if label and not _valid_folder(label):
         label = f"job-{sha256(label.encode()).hexdigest()[:16]}"
-    return location.group / _source_folder(source) / (label or MAIN)
+    return location.group / _source_folder(source, tag) / (label or MAIN)
 
 
 def plain_work_path(root: Path, folder: Path) -> bool:

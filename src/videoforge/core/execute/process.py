@@ -66,9 +66,20 @@ class CancelToken:
         self._chosen: Priority | None = None  # set_priority()'s
         self._paused_at: float | None = None
         self._paused_s = 0.0  # the pauses before this one
+        self._listeners: list[Callable[[], None]] = []
+
+    def listen(self, changed: Callable[[], None]) -> None:
+        """changed() is called after each cancel, pause, resume and priority change made on this token: a run on
+        another machine is told of it (its tools aren't this token's)."""
+        self._listeners.append(changed)
+
+    def _announce(self) -> None:
+        for changed in list(self._listeners):
+            changed()
 
     def cancel(self) -> None:
         self._event.set()
+        self._announce()
 
     @property
     def cancelled(self) -> bool:
@@ -102,6 +113,7 @@ class CancelToken:
                 root._paused_at = time.monotonic()
                 for tool in root._tools:
                     tool.suspend()
+        root._announce()
 
     def resume(self) -> None:
         root = self._root
@@ -111,6 +123,7 @@ class CancelToken:
                 root._paused_at = None
                 for tool in root._tools:
                     tool.resume()
+        root._announce()
 
     def set_priority(self, priority: Priority | None) -> None:
         """One priority for the run's tools, now and for the rest of the run (None: back to each one's own)."""
@@ -119,6 +132,7 @@ class CancelToken:
             root._chosen = priority
             for tool, encoder in root._tools.items():
                 tool.set_priority(priority or root._priorities[encoder])
+        root._announce()
 
     def _start(self, proc: subprocess.Popen, encoder: bool) -> control.ToolGroup:
         """A tool started with jobobject.SUSPENDED, taken on and let run (or left paused)."""
