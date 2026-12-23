@@ -218,11 +218,10 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0 if all(r.status is JobStatus.DONE for r in results) else 1
 
 
-def _bring_up_running(url: str, open_browser: bool) -> bool:
-    """When VideoForge already answers at `url`, open its page (if asked) instead of starting again."""
+def _already_running(url: str) -> bool:
+    """Whether VideoForge already answers at `url`: its address is printed, and there's no need to start again."""
     import json
     import urllib.request
-    import webbrowser
 
     try:
         with urllib.request.urlopen(url + "/api/health", timeout=1) as r:  # noqa: S310 (our own http URL)
@@ -231,8 +230,6 @@ def _bring_up_running(url: str, open_browser: bool) -> bool:
     except (OSError, ValueError):
         return False
     console.print(f"VideoForge is already running on [bold]{url}[/]")
-    if open_browser:
-        webbrowser.open(url)
     return True
 
 
@@ -267,7 +264,7 @@ def _machine_hostnames() -> list[str]:
 
 
 def _serve_tray(settings: ServerSettings, url: str, *, lan_preference: Path | None, where: list[str]) -> int:
-    """The tray: one per data folder (a second launch opens the first one's page), on the next free port when
+    """The tray: one per data folder (a second launch prints the first one's address), on the next free port when
     the default is taken by something else."""
     import time
 
@@ -287,7 +284,7 @@ def _serve_tray(settings: ServerSettings, url: str, *, lan_preference: Path | No
     if not lock.acquire():
         # The other one may still be starting: give it a few seconds to answer before giving up.
         for _ in range(20):
-            if _bring_up_running(url, open_browser=True):
+            if _already_running(url):
                 return 0
             time.sleep(0.5)
         console.print("VideoForge is already running (starting up); open it from its tray icon")
@@ -362,7 +359,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         if lan_preference.is_file():
             settings.host = "0.0.0.0"  # noqa: S104 (explicitly enabled in the tray)
     url = _server_url(_WILDCARD_HOSTS.get(settings.host, settings.host), settings.port)
-    if _bring_up_running(url, open_browser=args.tray):  # VideoForge.exe has no terminal to show the address
+    if _already_running(url):
         return 0
     if args.tray:
         return _serve_tray(

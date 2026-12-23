@@ -136,7 +136,7 @@ def switching(registry, tmp_path, monkeypatch):
 
 
 def test_the_tray_becomes_a_node_and_goes_back(switching, tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "_bring_up_running", lambda *_, **__: False)
+    monkeypatch.setattr(cli, "_already_running", lambda *_, **__: False)
     monkeypatch.setattr("videoforge.server.app.create_app", lambda _: None)
     monkeypatch.setattr(tray, "run_tray", lambda *_, as_node, **__: 0 if as_node() else 1)
     serve = ["serve", "--tray", *switching.where]

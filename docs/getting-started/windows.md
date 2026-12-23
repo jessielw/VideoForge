@@ -22,7 +22,7 @@ The release builder runs indexing, preview, video/audio encoding and MKV/MP4 mux
 
 ## Tray and console
 
-VideoForge.exe starts VideoForge in the tray. Choose **Open VideoForge** from the tray icon to open the page in your default browser, or **Quit** to stop it. Closing the browser tab leaves it running, including its active encodes. Starting VideoForge again opens the running instance's page.
+VideoForge.exe starts VideoForge in the tray. Choose **Open VideoForge** from the tray icon to open the page in your default browser, or **Quit** to stop it. Closing the browser tab leaves it running, including its active encodes. Starting VideoForge.exe again changes nothing: use the icon that's already in the tray.
 
 A browser does not reveal a dropped file's path. In Explorer select the files, press **Ctrl+Shift+C** (Copy as path), then **Ctrl+V** in a path field.
 

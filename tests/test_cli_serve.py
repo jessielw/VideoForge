@@ -1,6 +1,7 @@
 """The server CLI: its settings from flags and VIDEOFORGE_* variables, and a clean exit after Uvicorn shuts down."""
 
 from contextlib import asynccontextmanager
+import io
 import signal
 from types import SimpleNamespace
 
@@ -39,7 +40,7 @@ def test_serve_runs_lifespan_cleanup_before_exiting(tmp_path, monkeypatch, inter
         assert lifecycle == ["started", "stopped"]
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, "_bring_up_running", lambda *args, **kwargs: False)
+    monkeypatch.setattr(cli, "_already_running", lambda *args, **kwargs: False)
     monkeypatch.setattr("videoforge.applog.setup", lambda *args: None)
     monkeypatch.setattr("videoforge.server.app.create_app", lambda settings: app)
     monkeypatch.setattr(uvicorn.Server, "main_loop", stop)
@@ -63,7 +64,7 @@ def _serve_settings(monkeypatch, argv):
         seen.append(settings)
         return FastAPI()
 
-    monkeypatch.setattr(cli, "_bring_up_running", lambda *args, **kwargs: False)
+    monkeypatch.setattr(cli, "_already_running", lambda *args, **kwargs: False)
     monkeypatch.setattr("videoforge.applog.setup", lambda *args: None)
     monkeypatch.setattr("videoforge.server.app.create_app", app)
     monkeypatch.setattr(uvicorn.Server, "run", lambda self: None)
@@ -80,6 +81,18 @@ def test_serve_prints_its_address_and_opens_no_browser(tmp_path, monkeypatch, ca
     _serve_settings(monkeypatch, ["--port", "9001", "--data-dir", str(tmp_path), *flags])
 
     assert "http://127.0.0.1:9001" in capsys.readouterr().out
+    assert not opened
+
+
+@pytest.mark.parametrize("flags", [[], ["--tray"]], ids=["plain", "tray"])
+def test_a_second_serve_prints_the_running_address_and_opens_no_browser(tmp_path, monkeypatch, capsys, flags):
+    opened = []
+    monkeypatch.setattr("webbrowser.open", opened.append)
+    monkeypatch.setattr("urllib.request.urlopen", lambda *args, **kwargs: io.BytesIO(b'{"ok": true}'))
+
+    assert cli.main(["serve", "--port", "9001", "--data-dir", str(tmp_path), *flags]) == 0
+
+    assert "already running on http://127.0.0.1:9001" in capsys.readouterr().out
     assert not opened
 
 
@@ -116,7 +129,7 @@ def test_serve_flags_win_over_variables_and_add_to_their_lists(tmp_path, monkeyp
 
 def test_serve_refuses_an_unreadable_plugin_management_variable(tmp_path, monkeypatch):
     monkeypatch.setenv("VIDEOFORGE_PLUGIN_MANAGEMENT", "maybe")
-    monkeypatch.setattr(cli, "_bring_up_running", lambda *args, **kwargs: False)
+    monkeypatch.setattr(cli, "_already_running", lambda *args, **kwargs: False)
 
     assert cli.main(["serve", "--data-dir", str(tmp_path)]) == 2
 
@@ -125,7 +138,7 @@ def test_serve_refuses_an_unreadable_plugin_management_variable(tmp_path, monkey
 def test_windows_tray_network_access(tmp_path, monkeypatch, mode):
     monkeypatch.setattr(cli, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(cli.socket, "gethostname", lambda: "795S7.home.arpa")
-    monkeypatch.setattr(cli, "_bring_up_running", lambda *args, **kwargs: False)
+    monkeypatch.setattr(cli, "_already_running", lambda *args, **kwargs: False)
     monkeypatch.setattr("videoforge.applog.setup", lambda *args: None)
     monkeypatch.setattr("videoforge.instance.find_free_port", lambda host, port: port + 1)
     monkeypatch.delenv("VIDEOFORGE_HOST", raising=False)
