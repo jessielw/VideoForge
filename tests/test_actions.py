@@ -150,7 +150,7 @@ def test_commands_off_and_failures_dont_stop_the_rest(tmp_path):
         retry_wait=0,
     )
     runner.on_event(finished(tmp_path))
-    runner.on_event(finished(tmp_path, JobStatus.FAILED))
+    runner.on_event(finished(tmp_path, JobStatus.FAILED, write=False))  # the copy may still be reading the file
     runner.wait()
     assert logged[0].startswith("Action 'Cmd' failed: Commands are off")
     assert logged[1].startswith("Action 'Copy': copied to")

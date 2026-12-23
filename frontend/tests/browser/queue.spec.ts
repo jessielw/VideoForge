@@ -1118,7 +1118,7 @@ test("the toolbar's first row stays put when a job starts or indexing runs, so C
   await below('Pause')
   await expect(page.getByRole('button', { name: 'Cancel active jobs and stop', exact: true })).toHaveCount(0)
   // It's named for the lane's work running now, as the job's row names it; its tooltip adds the jobs waiting.
-  const tip = page.locator('[data-slot="tooltip-content"]')
+  const tip = page.locator('[data-slot="tooltip-content"]:not([data-state="closed"])') // not the last one, fading out
   await page.getByRole('button', { name: 'Stop indexing', exact: true }).hover()
   await expect(tip).toHaveText("Cancels the indexing that's running.")
   await page.mouse.move(0, 0)
