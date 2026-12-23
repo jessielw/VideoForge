@@ -116,6 +116,20 @@ def test_switching_profiles_applies_their_settings_and_keeps_the_queue(tmp_path)
         assert export(client) == original
 
 
+def test_each_profile_keeps_its_own_appearance(tmp_path):
+    with make_client(tmp_path) as client:
+        first = client.get("/api/profiles").json()["active"]
+        look = client.put("/api/config", json={"appearance": {"palette": "ocean"}}).json()["appearance"]
+        clean = client.post("/api/profiles", json={"name": "Clean"}).json()["profiles"][1]["id"]
+        copy = client.post("/api/profiles", json={"name": "Copy", "copy": True}).json()["profiles"][2]["id"]
+        assert client.post(f"/api/profiles/{clean}/activate").json()["config"]["appearance"] is None
+        client.put("/api/config", json={"appearance": {"palette": "rose"}})
+        assert client.post(f"/api/profiles/{copy}/activate").json()["config"]["appearance"] == look
+        assert client.post(f"/api/profiles/{first}/activate").json()["config"]["appearance"] == look
+    with make_client(tmp_path) as client:  # restarted
+        assert client.get("/api/config").json()["appearance"] == look
+
+
 def test_switching_waits_for_the_queue(tmp_path):
     with make_client(tmp_path) as client:
         other = client.post("/api/profiles", json={"name": "Other"}).json()["profiles"][1]["id"]

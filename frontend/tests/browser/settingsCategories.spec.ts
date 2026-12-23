@@ -436,7 +436,7 @@ const ABOUT: [string, string][] = [
   ['Tools', 'The programs VideoForge uses for each step, and where each one is installed.'],
   ['Plugins', 'A plugin can add rule sets, templates and presets, and can run its own code when jobs start or finish.'],
   ['Automation', 'Send notifications and run actions when a job ends or the queue finishes.'],
-  ['Appearance', 'How VideoForge looks in this browser.'],
+  ['Appearance', 'How VideoForge looks. Each profile has its own look.'],
   [
     'Profiles',
     'Switch between whole sets of settings, templates and presets, or reset the active one to its defaults.',

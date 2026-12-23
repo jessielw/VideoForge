@@ -76,6 +76,19 @@ class ServerSettings:
 
 
 @dataclass(slots=True)
+class Appearance:
+    """How the page looks. The page knows the choices (frontend/src/lib/appearance.ts) and shows its default for
+    one it doesn't."""
+
+    mode: str = "system"  # light, dark or system
+    palette: str = "gold"
+    radius: str = "default"
+    density: str = "default"
+    accent: str | None = None  # "#rrggbb"; None = the palette's own
+    oled: bool = False
+
+
+@dataclass(slots=True)
 class SavedSettings:
     """What the Settings page changed, kept in the store and layered over videoforge.toml at startup.
     Anything left out (an empty value) falls back to the toml / the defaults."""
@@ -101,6 +114,7 @@ class SavedSettings:
     # the track editor's subtitle sort puts these languages first, in this order ("en" takes en-US too)
     subs_first: list[str] = field(default_factory=lambda: list(SUBS_FIRST))
     subs_kinds: bool = False  # ... and goes forced, full, SDH, commentary within a language
+    appearance: Appearance | None = None  # None = never chosen in this profile
 
     @classmethod
     def load(cls, store) -> SavedSettings:
@@ -126,6 +140,7 @@ class SavedSettings:
             custom_audio=custom_audio.load(store.get_setting("custom_audio")),
             subs_first=load_first(store.get_setting("subs_first", list(SUBS_FIRST))),
             subs_kinds=bool(store.get_setting("subs_kinds", False)),
+            appearance=from_json(Appearance | None, store.get_setting("appearance")),
         )
 
     @property

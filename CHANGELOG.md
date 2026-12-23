@@ -8,7 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The look chosen in **Settings → Appearance** (mode, palette, accent color, density, corners) is saved in the active profile instead of the browser. Each profile can have its own, every browser shows it, and configuration backups carry it. The look a browser already had becomes the active profile's the first time it opens VideoForge, unless that profile has one. A backup made now can't be imported by an older version.
 - **Next to source** on New jobs, and Batch extract's output choices (where the files go, the folder, the chapter format, **Replace files already there**), are saved in the active profile instead of the browser. The choices a browser already had become the active profile's the first time you open that page, unless the profile has its own.
+
+### Fixed
+
+- The chosen palette no longer goes back to Gold when the page is reloaded.
 
 ## [0.3.5] - 2026-12-22
 

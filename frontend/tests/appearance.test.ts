@@ -4,6 +4,7 @@ import {
   DEFAULT_PALETTE,
   DEFAULT_RADIUS,
   PALETTES,
+  normalizeMode,
   normalizePalette,
   normalizeRadius,
   radiusRem,
@@ -15,6 +16,8 @@ test('a stored palette or radius that is unknown falls back to the default', () 
   assert.equal(normalizePalette(null), DEFAULT_PALETTE)
   assert.equal(normalizeRadius('round'), 'round')
   assert.equal(normalizeRadius(42), DEFAULT_RADIUS)
+  assert.equal(normalizeMode('dark'), 'dark')
+  assert.equal(normalizeMode('nope'), 'system')
 })
 
 test('the default radius is the stylesheet default, and the default palette is listed first', () => {

@@ -1,16 +1,17 @@
 <script lang="ts">
   // Settings > Appearance: light / dark / system, a colour palette, and how round the corners are.
-  // All of it is remembered in this browser only (it is a viewing preference, not job configuration).
+  // All of it is saved in the active profile.
   import CheckIcon from '@lucide/svelte/icons/check'
   import MonitorIcon from '@lucide/svelte/icons/monitor'
   import MoonIcon from '@lucide/svelte/icons/moon'
   import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw'
   import SunIcon from '@lucide/svelte/icons/sun'
-  import { mode, setMode, userPrefersMode } from 'mode-watcher'
+  import { mode } from 'mode-watcher'
   import { Button } from '$lib/components/ui/button'
   import { Checkbox } from '$lib/components/ui/checkbox'
   import { DENSITIES, PALETTES, RADII } from '../lib/appearance'
   import { appearance } from '../lib/appearance.svelte'
+  import { app } from '../lib/state.svelte'
   import { cn } from '$lib/utils'
 
   const MODES = [
@@ -20,7 +21,6 @@
   ] as const
 
   const dark = $derived(mode.current === 'dark')
-  const modeIsDefault = $derived(userPrefersMode.current === 'system')
 
   const choice = (on: boolean) =>
     cn(
@@ -32,16 +32,15 @@
 <section class="col-span-full min-w-0 space-y-4" aria-label="Appearance">
   <div class="flex flex-wrap items-center gap-3">
     <h2 class="font-medium">Appearance</h2>
-    <span class="text-sm text-muted-foreground">Remembered in this browser.</span>
+    <span class="text-sm text-muted-foreground"
+      >Saved in the {app.activeProfile ? `${app.activeProfile} profile` : 'active profile'}.</span
+    >
     <Button
       variant="ghost"
       size="sm"
       class="ml-auto"
-      disabled={appearance.isDefault && modeIsDefault}
-      onclick={() => {
-        appearance.reset()
-        setMode('system')
-      }}
+      disabled={appearance.isDefault}
+      onclick={() => appearance.reset()}
     >
       <RotateCcwIcon />Reset
     </Button>
@@ -52,13 +51,13 @@
     <!-- each row of choices keeps its columns while they're 8rem or wider, and wraps onto more rows when they aren't -->
     <div class="grid max-w-md grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-2" role="radiogroup" aria-label="Mode">
       {#each MODES as m (m.id)}
-        {@const on = userPrefersMode.current === m.id}
+        {@const on = appearance.mode === m.id}
         <button
           type="button"
           role="radio"
           aria-checked={on}
           class={cn(choice(on), 'flex items-center justify-center gap-2')}
-          onclick={() => setMode(m.id)}
+          onclick={() => (appearance.mode = m.id)}
         >
           <m.icon class="size-4" />{m.label}
         </button>
