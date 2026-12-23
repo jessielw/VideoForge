@@ -6,6 +6,7 @@ import { pruneMarks, readMarks } from './marks'
 import type { ScriptCheck, ScriptParts } from './types'
 
 export type VideoView = {
+  open: boolean // Show preview was pressed: a queued, running or done job's preview opens only then
   panel: 'settings' | 'script' // the side panel: crop, filter, resize, filters; or the script editor
   cropView: boolean // with Settings: the preview shows the crop lines (the output with its margins back on)
   frame: number
@@ -34,6 +35,7 @@ export function videoView(jobId: string): VideoView {
   let v = views.get(jobId)
   if (!v) {
     const fresh = $state<VideoView>({
+      open: false,
       panel: 'settings',
       cropView: true,
       frame: 0,

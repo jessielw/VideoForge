@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type WebSocketRoute } from '@playwright/test'
 import type { JobDetail, JobSummary } from '../../src/lib/types.ts'
 
 // The Video tab's preview: the compare (always offered, with what each needs), the filters' before and after,
@@ -12,7 +12,11 @@ test.beforeEach(() => {
   saveHeld = null
 })
 
-async function fixture(page: Page, extraFilters: JobDetail['spec']['video']['filters'] = []) {
+async function fixture(
+  page: Page,
+  extraFilters: JobDetail['spec']['video']['filters'] = [],
+  status: JobSummary['status'] = 'ready',
+) {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const frames: string[] = [] // each frame request's stage:n
@@ -24,7 +28,7 @@ async function fixture(page: Page, extraFilters: JobDetail['spec']['video']['fil
     group_name: '',
     source: 'D:\\Media\\Show.S01E01.mkv',
     rule_set: 'manual',
-    status: 'ready',
+    status,
     progress: null,
     issue: '',
     issue_counts: { block: 0, warn: 0 },
@@ -113,7 +117,10 @@ async function fixture(page: Page, extraFilters: JobDetail['spec']['video']['fil
       label: '',
     },
   }
-  await page.routeWebSocket('**/api/events', () => {})
+  let socket: WebSocketRoute | undefined
+  await page.routeWebSocket('**/api/events', (ws) => {
+    socket = ws
+  })
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
     const path = url.pathname
@@ -151,7 +158,11 @@ async function fixture(page: Page, extraFilters: JobDetail['spec']['video']['fil
   await page.goto('/#/queue')
   await page.locator('[data-job="job-0"]').click()
   await expect(page.getByRole('tab', { name: 'Video', exact: true })).toHaveAttribute('aria-selected', 'true')
-  return { errors, frames }
+  const setStatus = (to: JobSummary['status']) => {
+    job.status = detail.status = to
+    socket!.send(JSON.stringify({ type: 'job', id: job.id }))
+  }
+  return { errors, frames, setStatus }
 }
 
 test('compare is always offered, saying what each choice needs', async ({ page }) => {
@@ -599,5 +610,39 @@ test('the Crop and Resize steps go to their sections', async ({ page }) => {
     .getByRole('button', { name: /^Resize/ })
     .click()
   await expect(page.locator('[data-filter-section="resize"] button').first()).toBeFocused()
+  expect(errors).toEqual([])
+})
+
+for (const status of ['queued', 'running', 'done'] as const)
+  test(`a ${status} job's preview opens only on Show preview, and stays open for it`, async ({ page }) => {
+    const { errors, frames } = await fixture(page, [], status)
+    const show = page.getByRole('button', { name: 'Show preview', exact: true })
+    await expect(show).toBeVisible()
+    await page.getByRole('tab', { name: 'Encoder', exact: true }).click()
+    await page.getByRole('tab', { name: 'Video', exact: true }).click()
+    await expect(show).toBeVisible()
+    expect(frames).toEqual([])
+
+    await show.click()
+    await expect(page.getByRole('img', { name: 'Frame 0', exact: true })).toBeVisible()
+    await page.getByRole('tab', { name: 'Encoder', exact: true }).click()
+    await page.getByRole('tab', { name: 'Video', exact: true }).click()
+    await expect(page.getByRole('img', { name: 'Frame 0', exact: true })).toBeVisible()
+    expect(errors).toEqual([])
+  })
+
+test('queueing a job keeps the preview on screen, and it waits for a click the next time', async ({ page }) => {
+  const { errors, setStatus } = await fixture(page)
+  const frame = page.getByRole('img', { name: 'Frame 0', exact: true })
+  await expect(frame).toBeVisible()
+  setStatus('queued')
+  await expect(page.locator('[data-job="job-0"]')).toContainText('Queued')
+  await expect(frame).toBeVisible()
+
+  await page.getByRole('tab', { name: 'Encoder', exact: true }).click()
+  await page.getByRole('tab', { name: 'Video', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Show preview', exact: true })).toBeVisible()
+  setStatus('ready') // unqueued: it's being set up again
+  await expect(frame).toBeVisible()
   expect(errors).toEqual([])
 })

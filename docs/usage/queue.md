@@ -86,7 +86,7 @@ To run jobs on several computers, add [nodes](../configuration/nodes.md). Each h
 
 ## Batch indexing
 
-Use **Index** on the Queue toolbar to index selected jobs, or all jobs if none are selected. Indexing creates the source index and working script without starting an encode. A job's preview opens only after its source is indexed; opening an editor never starts a full-source read by itself.
+Use **Index** on the Queue toolbar to index selected jobs, or all jobs if none are selected. Indexing creates the source index and working script without starting an encode. A job's preview opens only after its source is indexed; opening an editor never starts a full-source read by itself. For a queued, running or finished job, it opens only when you press **Show preview**, so you can click through the queue without loading each source.
 
 To index files before they have jobs (a season, or a folder of movies), use [Tools → Batch index](tools.md#batch-index).
 
