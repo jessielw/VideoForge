@@ -53,28 +53,33 @@ def _after_dates(box: bytes) -> int:
     return struct.unpack_from(">I", box, 20 if box[0] == 1 else 12)[0]
 
 
-def late_edit(path: Path, number: int) -> tuple[int, ...]:
-    """What track `number` plays when an empty edit starts it late: (duration, its timescale, start in the media, its
-    timescale). A duration of 0 is the rest of the media. () for a track that starts at 0, one whose edits play
-    several parts, or a file that can't be read."""
+def _late_edit(trak: bytes, movie_scale: int) -> tuple[int, ...]:
+    elst, mdhd = _child(trak, b"edts", b"elst"), _child(trak, b"mdia", b"mdhd")
+    if elst is None or mdhd is None:
+        return ()
+    entry = ">Qqi" if elst[0] == 1 else ">Iii"
+    (count,) = struct.unpack_from(">I", elst, 4)
+    edits = [struct.unpack_from(entry, elst, 8 + i * struct.calcsize(entry)) for i in range(count)]
+    played = [(duration, start) for duration, start, _ in edits if start >= 0]
+    if len(played) != 1 or len(edits) < 2 or edits[-1][1] < 0:
+        return ()
+    duration, start = played[0]
+    return duration, movie_scale, start, _after_dates(mdhd)
+
+
+def late_edits(path: Path) -> dict[int, tuple[int, ...]]:
+    """By track ID, what a track plays when an empty edit starts it late: (duration, its timescale, start in the
+    media, its timescale). A duration of 0 is the rest of the media. Left out: a track that starts at 0, one whose
+    edits play several parts, and every track of a file that can't be read."""
     try:
         moov = _moov(path)
         if moov is None or (mvhd := _child(moov, b"mvhd")) is None:
-            return ()
+            return {}
+        found = {}
         for kind, trak in _boxes(moov):
-            if kind != b"trak" or (tkhd := _child(trak, b"tkhd")) is None or _after_dates(tkhd) != number:
-                continue
-            elst, mdhd = _child(trak, b"edts", b"elst"), _child(trak, b"mdia", b"mdhd")
-            if elst is None or mdhd is None:
-                return ()
-            entry = ">Qqi" if elst[0] == 1 else ">Iii"
-            (count,) = struct.unpack_from(">I", elst, 4)
-            edits = [struct.unpack_from(entry, elst, 8 + i * struct.calcsize(entry)) for i in range(count)]
-            played = [(duration, start) for duration, start, _ in edits if start >= 0]
-            if len(played) != 1 or len(edits) < 2 or edits[-1][1] < 0:
-                return ()
-            duration, start = played[0]
-            return duration, _after_dates(mvhd), start, _after_dates(mdhd)
+            if kind == b"trak" and (tkhd := _child(trak, b"tkhd")) is not None:
+                if edit := _late_edit(trak, _after_dates(mvhd)):
+                    found[_after_dates(tkhd)] = edit
+        return found
     except (OSError, ValueError, IndexError, struct.error):
-        pass
-    return ()
+        return {}

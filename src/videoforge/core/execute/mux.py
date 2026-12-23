@@ -325,7 +325,9 @@ def _mp4_options(t: PlannedAudio | PlannedSub, group: int, delay_ms: int) -> str
     # MP4Box can inherit the imported track's disabled flag.
     opts.append("disable=no" if t.default else "disable")
     if delay_ms:
-        opts.append(f"delay={delay_ms}")
+        opts.append(f"delay={delay_ms}")  # replaces the track's edit list
+    elif edit := _mp4_from_zero(t.source):
+        opts.append(edit[1:])
     if isinstance(t, PlannedSub) and t.forced and t.source.format is SubFormat.SRT:
         opts.append(f"txtflags={_MP4_FORCED_TEXT}")
     return ":" + ":".join(opts)
@@ -336,11 +338,11 @@ def _mp4_track(path: Path, t: AudioTrack | SubTrack | VideoInfo) -> str:
     return f"{path}#trackID={t.id + 1 if path.suffix.lower() in MATROSKA or t.number is None else t.number}"
 
 
-def _mp4_from_zero(video: VideoInfo) -> str:
-    """MP4Box keeps the edit list of a video it takes from an MP4: a late one gets the same edit, from 0."""
-    if len(video.late_edit) != 4:
+def _mp4_from_zero(t: AudioTrack | SubTrack | VideoInfo) -> str:
+    """MP4Box keeps the edit list of a track it takes from an MP4: a late one gets the same edit, from 0."""
+    if len(t.late_edit) != 4:
         return ""
-    duration, movie_scale, start, media_scale = video.late_edit
+    duration, movie_scale, start, media_scale = t.late_edit
     length = f"-{duration}/{movie_scale}" if duration else ""
     return f":edits=re0{length},{start}/{media_scale}"
 
@@ -393,7 +395,7 @@ def mp4box_command(
 
     for pos, a in enumerate(plan.audio):
         if a.action is AudioAction.COPY:
-            # MP4Box starts every track it takes at 0: a copied track gets its delay to the video back here.
+            # A copied track gets its delay to the video here: the encode starts at 0, whatever the source's did.
             source_path = a.source.external_path or plan.source.path
             argv += [
                 "-add",
@@ -411,7 +413,9 @@ def mp4box_command(
             delay = -start_ms if s.source.extracted_from is not None else 0
             argv += ["-add", str(s.source.external_path) + _mp4_options(s, 2, delay)]
         else:
-            argv += ["-add", _mp4_track(plan.source.path, s.source) + _mp4_options(s, 2, -start_ms)]
+            # never a cut from an MP4's: build.mp4_subtitle_steps retimes the text that needs one
+            delay = max(s.source.delay_ms, 0) if plan.source.container == MP4 else -start_ms
+            argv += ["-add", _mp4_track(plan.source.path, s.source) + _mp4_options(s, 2, delay)]
 
     if plan.chapters_path is not None:
         argv += ["-chap", str(plan.chapters_path)]

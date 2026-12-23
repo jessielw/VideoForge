@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - An existing encode in an MP4 whose video starts late kept that late start in an MP4 output, so the picture ran behind the sound.
+- Audio and subtitles copied from an MP4 whose video starts late could run behind the picture in an MP4 output.
 - The chosen palette no longer goes back to Gold when the page is reloaded.
 - Removing a job while its preview was still loading kept its source file open, and so locked, for about 5 minutes.
 - `--tray` on Linux without a desktop says so instead of ending in a traceback.

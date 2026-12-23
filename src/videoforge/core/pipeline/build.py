@@ -41,7 +41,7 @@ from videoforge.core.execute.audio import (
     needs_downmix,
     needs_measure,
 )
-from videoforge.core.execute.mux import MUXERS, MuxError, frame_rate, split_args
+from videoforge.core.execute.mux import MP4, MUXERS, MuxError, frame_rate, split_args
 from videoforge.core.execute.process import LogFn, ToolError
 from videoforge.core.job import JobSpec
 from videoforge.core.models import (
@@ -193,8 +193,13 @@ def mkvextract_input(
     return [step], out, 0
 
 
+_TEXT_OFFSET_MS = 100  # timed text further ahead of the video than this is retimed
+
+
 def mp4_subtitle_steps(plan: Plan, work: Path, app: AppConfig) -> tuple[list[Step], Plan]:
     """Extract source SRTs before MP4Box imports them: its MKV importer loses the last cue's duration.
+    Timed text of an MP4 whose video starts late goes the same way: an edit list that cuts into a text track is read
+    differently by each player, so its cues have to move. They lose their styling, so a small offset stays.
 
     Align the extract to the decoded video here; the mux must not shift it a second time.
     Only the mux's local plan changes, preserving the source identities used by the UI and validation.
@@ -206,7 +211,8 @@ def mp4_subtitle_steps(plan: Plan, work: Path, app: AppConfig) -> tuple[list[Ste
         raise ToolError("The plan has no source file")
     for pos, sub in enumerate(subs, 1):
         track = sub.source
-        if track.is_external or track.format is not SubFormat.SRT:
+        early = track.format is SubFormat.TX3G and plan.source.container == MP4 and track.delay_ms <= -_TEXT_OFFSET_MS
+        if track.is_external or not (track.format is SubFormat.SRT or early):
             continue
         out = work / f"subtitle.{pos}.srt"
         copied, mkv, tid = mkvextract_input(
@@ -229,7 +235,10 @@ def mp4_subtitle_steps(plan: Plan, work: Path, app: AppConfig) -> tuple[list[Ste
                 weight=0.5,
             )
         )
-        subs[pos - 1] = replace(sub, source=replace(track, id=-1, external_path=out, extracted_from=None, delay_ms=0))
+        extracted = replace(
+            track, id=-1, format=SubFormat.SRT, external_path=out, extracted_from=None, delay_ms=0, late_edit=()
+        )
+        subs[pos - 1] = replace(sub, source=extracted)
     return steps, replace(plan, subs=subs)
 
 

@@ -91,7 +91,7 @@ def shift_ms(track: SubTrack, source: Path, video: VideoInfo | None) -> int:
     """Shift a source subtitle to the decoded video's origin; MP4 remux starts its selected track at zero."""
     if track.external_path is not None:
         return -(video.start_ms if video else 0) if track.extracted_from is not None else 0
-    if source.suffix.lower() == ".mp4":
+    if source.suffix.lower() in (".mp4", ".m4v"):
         return track.delay_ms
     return -(video.start_ms if video else 0)
 
