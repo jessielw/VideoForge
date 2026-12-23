@@ -1335,6 +1335,14 @@ export interface ExtractFileRun {
   error: string
 }
 
+// Batch extract's output options, kept in the active profile.
+export interface ExtractOptions {
+  where: 'source' | 'folder'
+  folder: string
+  chapters: 'xml' | 'ogm'
+  overwrite: boolean
+}
+
 export interface ExtractState {
   running: boolean
   folder: string | null

@@ -46,8 +46,11 @@
 
   let browsing = $state<'files' | 'folder' | null>(null)
 
-  onMount(() => void x.load())
-  // the output options are remembered in this browser
+  onMount(() => {
+    void x.load()
+    void x.loadOptions()
+  })
+  // the output options are kept in the active profile
   $effect(() => {
     void [x.where, x.folder, x.chapters, x.overwrite]
     x.saveOptions()
