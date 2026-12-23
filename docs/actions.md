@@ -2,13 +2,15 @@
 
 ## Notifications
 
-On **Settings → Notifications**, add a named destination using an Apprise URL and select the events it should receive: job done, job failed, job canceled, or queue finished. Use the destination's test control to check delivery before starting a long queue. Services include Discord, ntfy, Telegram, and email; see [Apprise's service documentation](https://github.com/caronc/apprise/wiki) for each URL format.
+On **Settings → Notifications**, add a named destination using an Apprise URL and select the events it should receive: job done, job failed, job canceled, queue finished, or node offline during a job. Use the destination's test control to check delivery before starting a long queue. Services include Discord, ntfy, Telegram, and email; see [Apprise's service documentation](https://github.com/caronc/apprise/wiki) for each URL format.
 
 Notifications run on their own worker, so a slow service does not hold up encoding. Failed sends are retried and logged by destination name. Destination URLs can contain credentials; keep them out of screenshots and shared logs. An invalid output is a job-failed notification.
 
+**Node offline during a job** is sent when a [node](configuration/nodes.md#when-the-connection-is-lost) with a running job has been away for 2 minutes. It names the jobs, and comes once each time the node goes away. New destinations have it on; tick it on the ones you already had. Actions don't run on it.
+
 ## Actions
 
-Settings → Actions: what VideoForge does after a job ends or the queue finishes. Each action has a kind, a target and the events it runs on (the same events as notifications: job done, job failed, job canceled, queue finished).
+Settings → Actions: what VideoForge does after a job ends or the queue finishes. Each action has a kind, a target and the events it runs on (job done, job failed, job canceled, queue finished).
 
 | Kind | Target | What it does |
 | --- | --- | --- |

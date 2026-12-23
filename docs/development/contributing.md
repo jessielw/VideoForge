@@ -16,7 +16,7 @@ git switch -c my-change origin/dev
 Start the backend in one terminal:
 
 ```sh
-uv run videoforge serve --no-browser
+uv run videoforge serve
 ```
 
 Start Vite in another:

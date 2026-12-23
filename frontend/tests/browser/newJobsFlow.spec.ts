@@ -166,6 +166,7 @@ async function fixture(page: Page, posted: Record<string, unknown>[], qpf = true
       '/api/match/timing': {},
       '/api/rule-sets': [ruleSet],
       '/api/presets': presets,
+      '/api/nodes': { nodes: [], default: '' },
       '/api/health': { ok: true, version: 'test' },
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/filter-presets': [],
@@ -1454,5 +1455,54 @@ test('while Add runs the bar says so with a spinner, the inputs are locked, and 
   await expect(bar.getByRole('status')).toContainText('Added 2 jobs')
   await expect(page.getByRole('list', { name: 'Sources' }).getByRole('listitem')).toHaveText(['Show.S01E03.mkv'])
   expect(posted).toHaveLength(1)
+  expect(errors).toEqual([])
+})
+
+test("Next to source is kept by the profile; one this browser kept becomes the profile's, once", async ({ page }) => {
+  const { errors } = await fixture(page, [])
+  const settings = { output_dir: 'D:/Output', last_dir: '', output_beside_source: null as boolean | null }
+  const puts: unknown[] = []
+  await page.route('**/api/settings', (route) => {
+    if (route.request().method() === 'PUT') {
+      puts.push(route.request().postDataJSON())
+      Object.assign(settings, route.request().postDataJSON())
+    }
+    return route.fulfill({ json: settings })
+  })
+  const box = page.getByRole('checkbox', { name: 'Next to source' })
+  await page.evaluate(() => localStorage.setItem('videoforge.outputBesideSource', '1'))
+  await page.goto('/#/new')
+  await expect(box).toBeChecked()
+  await expect.poll(() => puts).toEqual([{ output_beside_source: true }])
+
+  await box.click()
+  await expect.poll(() => puts.length).toBe(2)
+  await page.reload()
+  await expect(box).toBeEnabled()
+  await expect(box).not.toBeChecked()
+
+  settings.output_beside_source = null // another profile, with nothing chosen: the old choice doesn't come back
+  await page.reload()
+  await expect(box).toBeEnabled()
+  await expect(box).not.toBeChecked()
+  expect(puts).toEqual([{ output_beside_source: true }, { output_beside_source: false }])
+  expect(errors).toEqual([])
+})
+
+test('jobs are added for the machine chosen in Run on, which starts at the Settings default', async ({ page }) => {
+  const posted: Record<string, unknown>[] = []
+  const { errors, sources } = await fixture(page, posted)
+  const machine = (id: string, name: string) => ({ id, name, enabled: true, online: true, tools: {} })
+  await page.route('**/api/nodes', (route) =>
+    route.fulfill({ json: { nodes: [machine('local', 'This machine'), machine('n1', 'encoder-1')], default: 'n1' } }),
+  )
+  await page.reload()
+  await paste(page, sources.map((p) => `"${p}"`).join('\n'))
+  const runOn = page.getByLabel('Run on', { exact: true })
+  await expect(runOn).toHaveValue('n1')
+  await runOn.selectOption('Any machine')
+  await page.getByRole('button', { name: /Add 2 jobs/ }).click()
+  await expect.poll(() => posted.length).toBe(1)
+  expect(posted[0].node).toBe('')
   expect(errors).toEqual([])
 })

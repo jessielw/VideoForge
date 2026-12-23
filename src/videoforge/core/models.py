@@ -102,6 +102,7 @@ class AudioTrack:
     copy: int = 0  # 1, 2, ...: another output track made from this same track (Overrides.copies)
     number: int | None = None  # the container's track number: the MKV track number, the MP4 track ID, the TS PID
     core: bool = False  # a Blu-ray TrueHD's AC-3 core: mkvmerge splits it out of the TrueHD's PID
+    late_edit: tuple[int, ...] = ()  # as VideoInfo.late_edit
 
     @property
     def is_external(self) -> bool:
@@ -134,6 +135,7 @@ class SubTrack:
     # forced/SDH flags it took (inferred, the file itself has none)
     title_from: int | None = None
     delay_ms: int = 0  # its start's offset to the video's, outside Matroska (ffprobe's): an MP4's, for the mux
+    late_edit: tuple[int, ...] = ()  # as VideoInfo.late_edit
     # Classification hints from the external filename ({stem}.en.forced.srt etc.)
     tags: frozenset[str] = frozenset()
 
@@ -210,6 +212,8 @@ class VideoInfo:
     # A second HEVC video track (MediaInfo's): a UHD Blu-ray M2TS's Dolby Vision enhancement layer, which MediaInfo
     # doesn't read as Dolby Vision; jobs.probe_inputs reads its RPU (hdr.dual_layer).
     second_hevc: bool = False
+    # An MP4's video that starts late: what its edit list plays (mp4.late_edits), for a reused one to start at 0.
+    late_edit: tuple[int, ...] = ()
     # MediaInfo's Format (AVC, HEVC, AV1, ...); a planned encode's is its encoder's (Encoder.video_format), so a rule
     # set's plan sees the codec the job will write. "" = not read (a job probed before it was).
     format: str = ""

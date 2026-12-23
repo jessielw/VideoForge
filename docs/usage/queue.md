@@ -1,6 +1,6 @@
 # Queue and batch indexing
 
-The queue stores jobs and their settings in SQLite. One worker processes jobs in order; each job can run audio encodes alongside its video encode. A separate indexing lane prepares sources for preview and later encoding.
+The queue stores jobs and their settings in SQLite. Jobs run in order, on this computer and on any [nodes](../configuration/nodes.md) you add; each job can run audio encodes alongside its video encode. A separate indexing lane prepares sources for preview and later encoding.
 
 ## Add and edit a batch
 
@@ -82,9 +82,11 @@ Each job holds its slot through validation and cleanup. The next queued row show
 
 Variants with separate job folders can run together. Matching encodes share a finished file. Cancelling a producer lets a waiting variant try the step again. Give custom scripts and raw tool arguments distinct paths for extra files they write.
 
+To run jobs on several computers, add [nodes](../configuration/nodes.md). Each has limits of its own.
+
 ## Batch indexing
 
-Use **Index** on the Queue toolbar to index selected jobs, or all jobs if none are selected. Indexing creates the source index and working script without starting an encode. A job's preview opens only after its source is indexed; opening an editor never starts a full-source read by itself.
+Use **Index** on the Queue toolbar to index selected jobs, or all jobs if none are selected. Indexing creates the source index and working script without starting an encode. A job's preview opens only after its source is indexed; opening an editor never starts a full-source read by itself. For a queued, running or finished job, it opens only when you press **Show preview**, so you can click through the queue without loading each source.
 
 To index files before they have jobs (a season, or a folder of movies), use [Tools → Batch index](tools.md#batch-index).
 

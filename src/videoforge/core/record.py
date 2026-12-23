@@ -205,19 +205,29 @@ def encoder_summary(state: JobState, previous: dict[str, Any] | None) -> list[st
     return None
 
 
-def _video(spec: JobSpec, plan: Plan, commands: dict[str, str], summary: list[str] | None = None) -> dict[str, Any]:
+def _video(
+    spec: JobSpec,
+    plan: Plan,
+    commands: dict[str, str],
+    summary: list[str] | None = None,
+    ran: JobSpec | None = None,
+    script_text: str | None = None,
+) -> dict[str, Any]:
     if not spec.encodes_video:
         return {"encoded": False, "encode": str(spec.inputs.encode), "language": _video_language(plan)}
-    script = spec.job_dir / "video.vpy"
-    try:
-        text = script.read_text(encoding="utf-8")
-    except OSError:
-        text = None
+    ran = ran or spec
+    script = ran.job_dir / "video.vpy"
+    text = script_text
+    if text is None and ran is spec:
+        try:
+            text = script.read_text(encoding="utf-8")
+        except OSError:
+            text = None
     planned = planned_encode(spec, plan.source).video
     v, enc = spec.video, spec.encoder
     return {
         "encoded": True,
-        "encode": str(spec.video_output),
+        "encode": str(ran.video_output),
         "width": planned.width if planned else None,
         "height": planned.height if planned else None,
         "language": _video_language(plan),
@@ -348,7 +358,7 @@ def _subs(plan: Plan, container: str) -> list[dict[str, Any]]:
                 "index": pos,
                 "track": first + pos,
                 "source": ref,
-                "format": muxer.written_format(src.format).value,  # as the output holds it (MP4: SRT -> tx3g)
+                "format": muxer.written_format(src.format).value,  # as the output holds it (SRT <-> tx3g)
                 "language": s.language,
                 "title": s.title,
                 **_flags(s),
@@ -409,8 +419,12 @@ def build_record(
     output: Path,
     versions: dict[str, str] | None = None,
     previous: dict[str, Any] | None = None,
+    ran: JobSpec | None = None,
+    script_text: str | None = None,
+    node: str = "",
 ) -> dict[str, Any]:
-    """previous: the record this one replaces (what it says of an encode this run reused)."""
+    """previous: the record this one replaces (what it says of an encode this run reused). A run on a node: ran is
+    the job as it ran there (its own work folder), script_text its script, node the machine's name."""
     container = spec.container(rule_set)
     commands = _commands(state)
     home = spec.job_dir
@@ -424,6 +438,7 @@ def build_record(
             "finished": finished,
             "seconds": round(seconds, 1),
             "error": result.error or None,
+            "node": node or None,  # the machine it ran on; None: this one
         },
         "job": {
             "id": spec.id,
@@ -439,10 +454,10 @@ def build_record(
         "job_dir": str(home),
         "log": str(home / "videoforge.log"),
         "events": str(events_path(home, output)),
-        "video": _video(spec, plan, commands, encoder_summary(state, previous)),
+        "video": _video(spec, plan, commands, encoder_summary(state, previous), ran, script_text),
         "audio": _audio(plan, result, commands),
         "subtitles": _subs(plan, container),
-        "chapters": _chapters(spec, plan),
+        "chapters": _chapters(ran or spec, plan),
         "original_language": plan.original_language,
         "steps": [_step(r) for r in state.run],
         "issues": [_issue("plan", i) for i in plan.issues] + [_issue("output", i) for i in result.issues],
@@ -466,12 +481,22 @@ class RunRecorder:
         *,
         queue_events: JsonLines | None = None,
         versions: VersionsFn | None = None,
+        found: tuple[str, float] | None = None,
     ) -> None:
+        """found: the id and start (epoch seconds) of a run that went on, on a node, while VideoForge restarted."""
         self.spec, self.plan, self.rule_set, self.output = spec, plan, rule_set, output
         self.run_id = uuid.uuid4().hex[:12]
         self.versions = versions
+        # A run on a node (server/nodes.py) says what it was: the job as it ran there, its script, the machine
+        self.ran: JobSpec | None = None
+        self.script_text: str | None = None
+        self.node = ""
         self.started = now()
         self._t0 = time.monotonic()
+        if found is not None:
+            self.run_id = found[0]
+            self.started = datetime.fromtimestamp(found[1]).astimezone().isoformat(timespec="milliseconds")
+            self._t0 -= max(0.0, time.time() - found[1])
         self._job = JsonLines(events_path(spec.job_dir, output)) if output is not None else None
         self._queue = queue_events
         self.record_file: Path | None = None
@@ -530,6 +555,9 @@ class RunRecorder:
                     output=result.output,
                     versions=versions,
                     previous=read_record(path),
+                    ran=self.ran,
+                    script_text=self.script_text,
+                    node=self.node,
                 )
                 write_json(path, doc)
                 self.record_file = path

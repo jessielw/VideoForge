@@ -122,6 +122,8 @@ class JobSpec:
     work_location: WorkLocation | None = None
     # Step id -> the user's command for it, in place of the one VideoForge makes (core/pipeline/edits.py)
     command_edits: dict[str, CommandEdit] = field(default_factory=dict)
+    # Set only on the copy a node runs: its work folders carry the node's tag (workdir.work_dir)
+    work_tag: str = ""
 
     @staticmethod
     def upgrade_json(data: dict[str, Any]) -> dict[str, Any]:
@@ -139,12 +141,12 @@ class JobSpec:
     @property
     def work_dir(self) -> Path:
         """The source's work folder, shared by every job on it (what comes from the source alone)."""
-        return work_dir(self.inputs.source, self.work_location.root if self.work_location else None)
+        return work_dir(self.inputs.source, self.work_location.root if self.work_location else None, self.work_tag)
 
     @property
     def job_dir(self) -> Path:
         """The job's own folder for its script, encodes, log and records."""
-        return job_dir(self.inputs.source, self.label, self.work_location)
+        return job_dir(self.inputs.source, self.label, self.work_location, self.work_tag)
 
     @property
     def cleanup_dir(self) -> Path:
@@ -309,6 +311,30 @@ class RunMade:
 
 
 @dataclass(slots=True)
+class SentFile:
+    """An input as it was when its job was sent to a node: what the node must find, or download."""
+
+    path: Path
+    size: int
+    mtime_ns: int
+
+
+@dataclass(slots=True)
+class RemoteRun:
+    """A run on a node (another machine), kept with the job so VideoForge finds it again after a restart."""
+
+    node: str  # the node's id
+    run: str  # the run's id
+    started: float  # epoch seconds
+    target: Path | None = None  # the output this run reserved
+    original: tuple[int, int, int] | None = None  # what was at the target then (pipeline/run.py's identity)
+    inputs: list[SentFile] = field(default_factory=list)
+    plan: dict[str, Any] = field(default_factory=dict)  # as sent, for the record when VideoForge restarted meanwhile
+    seq: int = 0  # the last of the node's events taken in
+    uploaded: Path | None = None  # where a transfer's output was put
+
+
+@dataclass(slots=True)
 class JobState:
     steps: dict[str, StepRecord] = field(default_factory=dict)
     run: list[StepRun] = field(default_factory=list)  # the last run's steps, in order
@@ -320,6 +346,11 @@ class JobState:
     redo: list[str] = field(default_factory=list)  # ... and to make again: not taken from another job (run_steps' redo)
     made: RunMade | None = None  # the last run that wrote the output (done or invalid)
     pause_after_pass1: bool = False  # stop (JobStatus.PAUSED) once the video's pass 1 is done; cleared when it does
+    remote: RemoteRun | None = None  # the run under way on a node
+    ran_on: str = ""  # the node's name the last run was on; "" = this machine
+    # Finished steps by node id, as that node wrote them: its own paths, so nothing here reads them. They go back to
+    # it with the next run, which resumes there.
+    node_steps: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def planned_encode(spec: JobSpec, source: SourceInfo) -> SourceInfo:

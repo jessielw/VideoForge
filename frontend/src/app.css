@@ -158,7 +158,7 @@ input[type='number']::-webkit-inner-spin-button {
    Gold, the default, is the :root / .dark block above; each of these overrides its surfaces and
    accent. The status colours (success / warning / info / destructive) stay the same in all. */
 
-:root[data-theme='indigo'] {
+:root[data-palette='indigo'] {
   --background: #eef1f8;
   --foreground: #0f172a;
   --card: #ffffff;
@@ -178,7 +178,7 @@ input[type='number']::-webkit-inner-spin-button {
   --ring: #4f46e5;
 }
 
-:root.dark[data-theme='indigo'] {
+:root.dark[data-palette='indigo'] {
   --background: #0f1220;
   --foreground: #e2e8f0;
   --card: #171b2e;
@@ -198,7 +198,7 @@ input[type='number']::-webkit-inner-spin-button {
   --ring: #818cf8;
 }
 
-:root[data-theme='ocean'] {
+:root[data-palette='ocean'] {
   --background: #edf5fa;
   --foreground: #0c1a26;
   --card: #ffffff;
@@ -218,7 +218,7 @@ input[type='number']::-webkit-inner-spin-button {
   --ring: #0369a1;
 }
 
-:root.dark[data-theme='ocean'] {
+:root.dark[data-palette='ocean'] {
   --background: #0a1520;
   --foreground: #e0eef7;
   --card: #112030;
@@ -238,7 +238,7 @@ input[type='number']::-webkit-inner-spin-button {
   --ring: #38bdf8;
 }
 
-:root[data-theme='forest'] {
+:root[data-palette='forest'] {
   --background: #eff5ef;
   --foreground: #14231a;
   --card: #ffffff;
@@ -258,7 +258,7 @@ input[type='number']::-webkit-inner-spin-button {
   --ring: #15803d;
 }
 
-:root.dark[data-theme='forest'] {
+:root.dark[data-palette='forest'] {
   --background: #0d1510;
   --foreground: #dfeee3;
   --card: #142019;
@@ -278,7 +278,7 @@ input[type='number']::-webkit-inner-spin-button {
   --ring: #4ade80;
 }
 
-:root[data-theme='ember'] {
+:root[data-palette='ember'] {
   --background: #fbf3ec;
   --foreground: #26160e;
   --card: #ffffff;
@@ -298,7 +298,7 @@ input[type='number']::-webkit-inner-spin-button {
   --ring: #c2410c;
 }
 
-:root.dark[data-theme='ember'] {
+:root.dark[data-palette='ember'] {
   --background: #1a110d;
   --foreground: #f3e6dc;
   --card: #241812;
@@ -318,7 +318,7 @@ input[type='number']::-webkit-inner-spin-button {
   --ring: #fb923c;
 }
 
-:root[data-theme='rose'] {
+:root[data-palette='rose'] {
   --background: #fbf0f3;
   --foreground: #2a1219;
   --card: #ffffff;
@@ -338,7 +338,7 @@ input[type='number']::-webkit-inner-spin-button {
   --ring: #be123c;
 }
 
-:root.dark[data-theme='rose'] {
+:root.dark[data-palette='rose'] {
   --background: #1a0f13;
   --foreground: #f6e3e8;
   --card: #241519;
@@ -358,7 +358,7 @@ input[type='number']::-webkit-inner-spin-button {
   --ring: #fb7185;
 }
 
-:root[data-theme='slate'] {
+:root[data-palette='slate'] {
   --background: #eef1f5;
   --foreground: #0f172a;
   --card: #ffffff;
@@ -378,7 +378,7 @@ input[type='number']::-webkit-inner-spin-button {
   --ring: #334155;
 }
 
-:root.dark[data-theme='slate'] {
+:root.dark[data-palette='slate'] {
   --background: #0f1217;
   --foreground: #e2e8f0;
   --card: #171b22;

@@ -2,11 +2,13 @@
 
 Use **Settings** for tool paths, the default rule set, folder browser roots, indexing behavior, the test encode's [quality score](../usage/encoders.md#quality-score), parallel audio, priorities, cleanup, notifications, actions, and plugin switches. Changes save immediately to the application database.
 
-Settings has eleven tabs in three groups: **Jobs**, **Queue & indexing**, **Presets** and **Files & folders** for your work; **Tools**, **Plugins**, **Automation** and **Access** for setup and add-ons; **Appearance**, **Profiles** and **Import & export** for the app itself. Each tab starts with a sentence saying what it's for. The version and **Shut down** are below the list.
+Settings has twelve tabs in three groups: **Jobs**, **Queue & indexing**, **Presets** and **Files & folders** for your work; **Tools**, **[Nodes](nodes.md)**, **Plugins**, **Automation** and **Access** for setup and add-ons; **Appearance**, **Profiles** and **Import & export** for the app itself. Each tab starts with a sentence saying what it's for. The version and **Shut down** are below the list.
 
 ## Profiles
 
 A profile holds its own settings, templates, encoder and video processing presets, and default template selections. **Settings → Profiles** lists them. You can create, rename, switch to, or delete a profile. A new profile starts as a fresh install does, from `videoforge.toml`, or as a copy of the active profile. One profile is active at a time. The first one, made from an existing installation's configuration, is named **Default**.
+
+The look chosen under **Settings → Appearance** (mode, palette, accent color, density, corners) is saved in the active profile too, so every browser shows it and switching profiles switches the look. The sidebar's theme button changes the same mode. On the login page, that button changes the mode only until you log in.
 
 The queue is shared: every profile sees the same jobs, and a job keeps the settings it was made with. Switching waits for the queue to stop and for indexing and test encodes to finish, then applies the other profile's settings at once. Installed plugins are shared; each profile keeps its own plugin settings and switches, which take effect when VideoForge starts again. The last profile, and the active one, can't be deleted.
 

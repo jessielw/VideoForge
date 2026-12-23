@@ -133,6 +133,8 @@ class Action:
             chosen = DEFAULT_EVENTS if events is None else frozenset(Event(e) for e in events)
         except ValueError as ex:
             raise ValueError(f"Unknown action event: {ex}") from None
+        if Event.NODE_OFFLINE in chosen:
+            raise ValueError("An action runs after a job or the queue, not when a node goes offline")
         if kind in _FILE_KINDS and Event.QUEUE_FINISHED in chosen:
             raise ValueError(f"{ACTION_LABELS[kind]} runs after a job, not when the queue finishes")
         if kind in _POWER_KINDS:

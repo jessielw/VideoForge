@@ -8,7 +8,7 @@ The **Tools** page holds utilities that work on files directly, without a job or
 
 1. Click **Add files…**, or paste paths into the list (in Explorer select the files, press Ctrl+Shift+C, then Ctrl+V). A folder adds the MKV, MKA, MKS and WebM files in it, not its subfolders.
 2. Tick what to extract. You can tick items one at a time, use a file's own box to tick everything in it, or use the filter row: set a type, language, format and words of the name, then **Tick** every match in every file. For example, Subtitles + Japanese + SubStationAlpha ticks every Japanese ASS track in the season. **Untick** removes the matches again.
-3. Choose where the files go: **Next to each source**, or **One folder**. Choose chapters as **XML** or **OGM text**.
+3. Choose where the files go: **Next to each source**, or **One folder**. Choose chapters as **XML** or **OGM text**. Each profile remembers these choices.
 4. Click **Extract**. Each file shows its progress and then what it wrote. **Cancel** stops the batch.
 
 The list stays while VideoForge is open, so you can switch to another page and back.

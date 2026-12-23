@@ -120,11 +120,13 @@ async function queueFixture(
     if (path === '/api/jobs') json = jobs
     else if (path === '/api/auth/status') json = authStatus
     else if (path === '/api/health') json = { ok: true, version: 'test' }
+    else if (path === '/api/nodes') json = { nodes: [], default: '' }
     else if (path === '/api/profiles') json = { profiles: [{ id: 'default', name: 'Default' }], active: 'default' }
     else if (path === '/api/plugins/updates') json = []
     else if (path === '/api/presets')
       json = { video: [], encoder: [], audio: [], template: [], template_defaults: {}, encoder_starters: [] }
     else if (path === '/api/queue/reuse') json = { jobs: [] }
+    else if (path === '/api/config') json = { appearance: null }
     else if (path === '/api/config/video-options/x265') json = { dashes: '--', options: [] }
     else if (path === '/api/jobs/reorder') json = { ids: request.postDataJSON().ids }
     else if (/^\/api\/jobs\/job-\d+\/log-snapshot$/.test(path)) json = { seq: 0, steps: [], lines: [] }
@@ -591,6 +593,7 @@ for (const wide of [false, true])
         )
         await page.route('**/video/info**', (route) => route.fulfill({ status: 404, json: {} })) // the indexed job's preview
         await page.goto('/#/queue/job-0')
+        await page.reload() // the page may have loaded the jobs before they were changed above
         await expect(page.getByRole('region', { name: 'Queue rail', exact: true })).toHaveCount(0)
         const list = page.getByRole('region', { name: 'Queue list', exact: true })
         await expect(list.locator('[data-job="job-0"]').getByText('2 warnings', { exact: true })).toBeVisible()
@@ -1115,7 +1118,7 @@ test("the toolbar's first row stays put when a job starts or indexing runs, so C
   await below('Pause')
   await expect(page.getByRole('button', { name: 'Cancel active jobs and stop', exact: true })).toHaveCount(0)
   // It's named for the lane's work running now, as the job's row names it; its tooltip adds the jobs waiting.
-  const tip = page.locator('[data-slot="tooltip-content"]')
+  const tip = page.locator('[data-slot="tooltip-content"]:not([data-state="closed"])') // not the last one, fading out
   await page.getByRole('button', { name: 'Stop indexing', exact: true }).hover()
   await expect(tip).toHaveText("Cancels the indexing that's running.")
   await page.mouse.move(0, 0)

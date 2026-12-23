@@ -76,6 +76,19 @@ class ServerSettings:
 
 
 @dataclass(slots=True)
+class Appearance:
+    """How the page looks. The page knows the choices (frontend/src/lib/appearance.ts) and shows its default for
+    one it doesn't."""
+
+    mode: str = "system"  # light, dark or system
+    palette: str = "gold"
+    radius: str = "default"
+    density: str = "default"
+    accent: str | None = None  # "#rrggbb"; None = the palette's own
+    oled: bool = False
+
+
+@dataclass(slots=True)
 class SavedSettings:
     """What the Settings page changed, kept in the store and layered over videoforge.toml at startup.
     Anything left out (an empty value) falls back to the toml / the defaults."""
@@ -101,6 +114,7 @@ class SavedSettings:
     # the track editor's subtitle sort puts these languages first, in this order ("en" takes en-US too)
     subs_first: list[str] = field(default_factory=lambda: list(SUBS_FIRST))
     subs_kinds: bool = False  # ... and goes forced, full, SDH, commentary within a language
+    appearance: Appearance | None = None  # None = never chosen in this profile
 
     @classmethod
     def load(cls, store) -> SavedSettings:
@@ -126,6 +140,7 @@ class SavedSettings:
             custom_audio=custom_audio.load(store.get_setting("custom_audio")),
             subs_first=load_first(store.get_setting("subs_first", list(SUBS_FIRST))),
             subs_kinds=bool(store.get_setting("subs_kinds", False)),
+            appearance=from_json(Appearance | None, store.get_setting("appearance")),
         )
 
     @property
@@ -147,6 +162,30 @@ class SavedSettings:
         if self.tool_priority is not None:
             cfg = replace(cfg, tool_priority=self.tool_priority)
         return cfg
+
+
+def installed_config(settings: ServerSettings) -> AppConfig:
+    """What this machine's own VideoForge runs with (its tools and plugins), for a node: videoforge.toml, with its
+    Settings page's changes when it has been used. Loads its rule sets and VapourSynth plugins too."""
+    from videoforge.core.config import load_app_config
+    from videoforge.core.video import vs as vsx
+    from videoforge.rule_sets import use_folder
+    from videoforge.server.store import Store
+
+    app, saved = load_app_config(), SavedSettings()
+    if settings.db_path.is_file():
+        store = Store(settings.db_path)
+        try:
+            if base := store.get_setting("configuration_base"):
+                app = from_json(AppConfig, base)
+            saved = SavedSettings.load(store)
+            app = saved.app_config(app, app.rule_set or "", x265_avx512=store.get_global(X265_AVX512) is True)
+        finally:
+            store.close()
+    use_folder(settings.plugins_dir, saved.disabled_plugins)
+    vsx.configure(app.tools.vs_plugins)
+    vsx.ensure_vspipe(app.tools.vspipe)
+    return app
 
 
 def load_naming(value: object) -> dict[str, NamePolicy]:

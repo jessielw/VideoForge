@@ -234,6 +234,7 @@ async function fixture(
       '/api/preset-packs/managed': { presets: managed, problems: [] },
       '/api/jobs': [],
       '/api/rule-sets': [],
+      '/api/nodes': { nodes: [], default: '' },
       '/api/health': { ok: true, version: 'test' },
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/presets': presets(),

@@ -16,7 +16,7 @@ The browser you're using stays logged in. A login lasts 30 days. Changing the us
 
 ## What it covers
 
-Every page of VideoForge, its API (`/api/...`) and its live updates need the login. Only `/api/health` stays open, which VideoForge uses to find a copy that's already running. The page's own files load either way, so it can show the login form.
+Every page of VideoForge, its API (`/api/...`) and its live updates need the login. Only `/api/health` stays open, which VideoForge uses to find a copy that's already running. [Nodes](nodes.md#security) use a key of their own in place of the login. The page's own files load either way, so it can show the login form.
 
 A script or another app on a local address can still use the whole API while **Except from local addresses** is chosen. Anywhere else, it needs the API key.
 

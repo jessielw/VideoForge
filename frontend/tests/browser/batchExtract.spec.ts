@@ -1,5 +1,5 @@
 import { test, expect, type WebSocketRoute } from '@playwright/test'
-import type { ExtractItem, ExtractSource, ExtractState } from '../../src/lib/types.ts'
+import type { ExtractItem, ExtractOptions, ExtractSource, ExtractState } from '../../src/lib/types.ts'
 import { authStatus } from './authStatus.ts'
 
 function track(
@@ -179,4 +179,55 @@ test('Tools › Batch extract: paste a folder, tick by filter, extract, and see 
   await expect(page.getByText('Batch extract finished')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Extract', exact: true })).toBeVisible()
   expect(errors).toEqual([])
+})
+
+test("Batch extract's output choices are kept by the profile; ones this browser kept move to it, once", async ({
+  page,
+}) => {
+  const old: ExtractOptions = { where: 'folder', folder: 'D:\\Subs', chapters: 'ogm', overwrite: false }
+  const settings = { extract_options: null as ExtractOptions | null }
+  const puts: ExtractOptions[] = []
+  await page.routeWebSocket('**/api/events', () => {})
+  await page.route('**/api/**', (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/settings') {
+      if (route.request().method() === 'PUT') {
+        Object.assign(settings, route.request().postDataJSON())
+        puts.push(settings.extract_options!)
+      }
+      return route.fulfill({ json: settings })
+    }
+    const responses: Record<string, unknown> = {
+      '/api/auth/status': authStatus,
+      '/api/tools/extract': { running: false, folder: null, files: [] },
+      '/api/health': { ok: true, version: 'test' },
+      '/api/preset-packs/managed': { presets: [], problems: [] },
+      '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
+    }
+    return route.fulfill({ json: responses[path] ?? [] })
+  })
+  const where = page.getByLabel('Write to')
+  const folder = page.getByRole('textbox', { name: 'Output folder' })
+  await page.goto('/#/queue')
+  await page.evaluate((v) => localStorage.setItem('videoforge.extract', JSON.stringify(v)), old)
+  await page.goto('/#/tools')
+  await expect(folder).toHaveValue('D:\\Subs')
+  await expect.poll(() => puts).toEqual([old])
+
+  await folder.press('End')
+  await folder.pressSequentially('\\Season 1') // typed fast: whatever is saved last is the whole path
+  await page.getByRole('checkbox', { name: 'Replace files already there' }).click()
+  const chosen = { ...old, folder: 'D:\\Subs\\Season 1', overwrite: true }
+  await expect.poll(() => settings.extract_options).toEqual(chosen)
+  await page.reload()
+  await expect(folder).toHaveValue(chosen.folder)
+
+  // Another profile, with nothing chosen, read as the tool opens again: the defaults, and nothing is saved
+  const sent = puts.length
+  settings.extract_options = null
+  await page.getByRole('button', { name: 'Log', exact: true }).click()
+  await page.getByRole('button', { name: 'Tools', exact: true }).click()
+  await expect(where).toHaveValue('source')
+  await expect(page.getByRole('checkbox', { name: 'Replace files already there' })).not.toBeChecked()
+  expect(puts).toHaveLength(sent)
 })

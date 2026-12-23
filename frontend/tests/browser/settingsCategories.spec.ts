@@ -123,6 +123,8 @@ async function fixture(page: Page, extra: Partial<ConfigState> = {}) {
       '/api/preset-packs/managed': { presets: [], problems: [] },
       '/api/jobs': [],
       '/api/rule-sets': [ruleSet],
+      '/api/nodes': { nodes: [], default: '' },
+      '/api/nodes/usage': {},
       '/api/health': { ok: true, version: 'test' },
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/presets': {
@@ -155,6 +157,7 @@ const ORDER = [
   'Presets',
   'Files & folders',
   'Tools',
+  'Nodes',
   'Plugins',
   'Automation',
   'Access',
@@ -177,6 +180,7 @@ const HOME: [string, string][] = [
   ['Files & folders', 'Folder browser'],
   ['Files & folders', 'Data folder'],
   ['Tools', 'Tools'],
+  ['Nodes', 'Machines'],
   ['Plugins', 'Plugins'],
   ['Automation', 'Notifications'],
   ['Automation', 'Actions'],
@@ -259,7 +263,7 @@ test('the global work folder saves and can be cleared', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
-test('Settings lists eleven categories in order, with the version and Shut down below', async ({ page }) => {
+test('Settings lists twelve categories in order, with the version and Shut down below', async ({ page }) => {
   const errors = await fixture(page)
   await page.goto('/#/settings')
   const nav = sections(page)
@@ -434,9 +438,10 @@ const ABOUT: [string, string][] = [
     "Saved output folders, work folder location and cleanup, what the folder browser can open, and VideoForge's data folder.",
   ],
   ['Tools', 'The programs VideoForge uses for each step, and where each one is installed.'],
+  ['Nodes', 'Run jobs on other computers from this queue, and choose which machine takes a job first.'],
   ['Plugins', 'A plugin can add rule sets, templates and presets, and can run its own code when jobs start or finish.'],
   ['Automation', 'Send notifications and run actions when a job ends or the queue finishes.'],
-  ['Appearance', 'How VideoForge looks in this browser.'],
+  ['Appearance', 'How VideoForge looks. Each profile has its own look.'],
   [
     'Profiles',
     'Switch between whole sets of settings, templates and presets, or reset the active one to its defaults.',

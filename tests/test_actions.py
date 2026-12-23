@@ -57,6 +57,7 @@ def test_from_json_checks_what_it_can():
         ({"kind": "command", "target": "x {"}, "literal brace"),
         ({"kind": "webhook", "target": "ftp://x"}, "http://"),
         ({"kind": "command", "target": "x", "events": ["nope"]}, "Unknown action event"),
+        ({"kind": "command", "target": "x", "events": ["node_offline"]}, "not when a node goes offline"),
     ]:
         with pytest.raises(ValueError, match=why.replace("{", r"\{").replace("}", r"\}")):
             action(**bad)
@@ -150,7 +151,7 @@ def test_commands_off_and_failures_dont_stop_the_rest(tmp_path):
         retry_wait=0,
     )
     runner.on_event(finished(tmp_path))
-    runner.on_event(finished(tmp_path, JobStatus.FAILED))
+    runner.on_event(finished(tmp_path, JobStatus.FAILED, write=False))  # the copy may still be reading the file
     runner.wait()
     assert logged[0].startswith("Action 'Cmd' failed: Commands are off")
     assert logged[1].startswith("Action 'Copy': copied to")

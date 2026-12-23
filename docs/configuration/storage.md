@@ -19,6 +19,7 @@ The data folder contains:
 | `videoforge.db` | Queue, and each [profile](settings.md#profiles)'s templates, presets, saved settings, notification destinations, and actions |
 | `logs/` | Application logs and the queue-wide `events.jsonl` stream |
 | `records/` | Preserved job records and text logs from cleaned work folders |
+| `node/` | On a computer that runs a [node](nodes.md): its log, its hub's address and key (`settings.json`, plain text: keep it private), results not yet sent to the hub, and, without shared storage, the files it downloaded |
 | `plugins/` | Installed folder-based plugins |
 | `plugin-data/` | Files owned by individual plugins |
 | `plugin-staging/` | Pending plugin file changes, applied on the next start |
@@ -48,6 +49,8 @@ When two jobs on one source would make the same encode (dubbed and subbed usuall
 
 With this layout, the source directory must be writable. Allow space for intermediate video and audio in addition to the final output.
 
+A [node](nodes.md#work-folders) uses a folder of its own with its tag in the name, `Show.S01E01.mkv.<tag>_tmp/`, so several machines can work on one source.
+
 ## Global work folder
 
 Set **Settings → Files & folders → Global work folder** to put the work for new jobs on one drive. VideoForge saves that location with each job. Existing jobs continue to use their saved folders. Clearing the setting puts new jobs beside their sources again.
@@ -65,7 +68,7 @@ The source key includes the full source path, so files with the same name from d
 
 ## Cleanup
 
-**Settings → Files & folders → Work folders** can delete a done job's working files automatically. When jobs work beside their source, cleanup waits until no other job in the queue uses that folder. VideoForge copies records and text logs to the data folder's `records/` first. The queue-wide event stream keeps the same events until it rotates.
+**Settings → Files & folders → Work folders** can delete a done job's working files automatically. When jobs work beside their source, cleanup waits until no other job in the queue uses that folder. VideoForge copies records and text logs to the data folder's `records/` first. The queue-wide event stream keeps the same events until it rotates. Work folders that [nodes](nodes.md#work-folders) made for the source are deleted too.
 
 With a global work folder, cleanup removes the selected job's folder and keeps the shared source files under `_shared/` for future jobs. To clear those files as well, stop VideoForge and delete the corresponding source folder under `_shared/`. VideoForge will rebuild its index and other source files when it needs them.
 
@@ -81,7 +84,7 @@ Use **Import presets…** in the same panel to preview and select entries from a
 
 ### Full configuration backup
 
-For a configuration-only backup, open **Settings → Configuration backup → Export configuration**. It covers the active profile; switch profiles to export another. One JSON file includes all of that profile's saved templates, video processing presets, video and audio encoder presets (with names and folders), default template selections, app settings, tool paths, folder choices, notifications, actions, custom audio encoders, pairing rules, and plugin configuration and switches.
+For a configuration-only backup, open **Settings → Configuration backup → Export configuration**. It covers the active profile; switch profiles to export another. One JSON file includes all of that profile's saved templates, video processing presets, video and audio encoder presets (with names and folders), default template selections, app settings, appearance, tool paths, folder choices, notifications, actions, custom audio encoders, pairing rules, and plugin configuration and switches.
 
 Use **Import configuration…** in the same panel to preview the libraries and included scripts and actions, then choose where the backup goes: **A new profile** (named after the profile it was exported from, or the file for older backups) or an existing profile, whose configuration it replaces; other profiles stay as they are. Export a profile's configuration first if you want to keep it. Importing into a profile other than the active one applies nothing until you switch to it; **Switch to it after importing** does that at once (the queue must be stopped). The restore is atomic and preserves template default references. Empty libraries in a backup clear that library. Existing jobs keep their own settings. Unavailable rule sets and browser roots are reported; install missing rule sets and check paths when moving between machines. Plugin configuration changes require a restart. New exports use configuration format version 6, including the profile's name, saved plugin form values, the default subtitle rules and the test encode's quality score setting. Version 5 and older backups carry no profile name. Version 4 and older backups name the default rule set `profile`; it restores as the rule set. Version 3 and older backups restore that setting off; version 2 backups restore no default subtitle rules; version 1 backups also restore an empty set of plugin UI overrides. Plugin staging and the startup permission to manage plugins are not transferred. The template editor and New jobs preset selections reset to the imported defaults; selected source files in the New jobs form are kept.
 

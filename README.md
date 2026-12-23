@@ -19,6 +19,7 @@ index → VapourSynth (crop, resize, filters) → x264 / x265 / VP8 / VP9 / SVT-
 - **Audio and subtitles:** keep, drop, reorder, retitle and flag tracks. Copy or encode each audio track (FLAC, Opus, AAC, AC-3, E-AC-3, MP3, Vorbis, DDP and Atmos), and make several outputs from one track.
 - **Output:** MKV or MP4, chapters, AutoQPF, and a validation pass before the file is published.
 - **Queue:** batch import, background batch indexing, pause and resume, and per-step reuse: finished steps are skipped on a rerun. Jobs survive restarts.
+- **Nodes:** run the queue on several computers from one page, with or without shared storage ([guide](https://jessielw.github.io/VideoForge/configuration/nodes/)).
 - **Templates:** save a whole setup and apply it to every episode. Audio and subtitles can be picked by position or by rules (language, codec, channels, forced / SDH / commentary).
 - **HDR:** HDR10, HDR10+ and Dolby Vision (profile 8.1, a MEL or FEL as 8.1, profile 5 as 5) for x265 and SVT-AV1-HDR encodes (in AV1 as profile 10.1 and 10.0).
 - **Automation:** notifications, command and webhook actions, and Python plugins and rule sets.
@@ -89,7 +90,7 @@ A rule set decides what goes into the output: which tracks, copy or encode, titl
 ## Development
 
 ```bash
-uv run videoforge serve --no-browser     # the backend
+uv run videoforge serve                  # the backend
 cd frontend && npm run dev               # http://localhost:5173, proxies /api
 uv run pytest -q                         # Python tests
 cd frontend && npm run check             # frontend checks

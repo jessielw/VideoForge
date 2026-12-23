@@ -14,6 +14,8 @@
   // that only change when the content does; otherwise each save would remount the preview.
   // Opening a job never indexes its source: until it's indexed the preview is an index panel (Index
   // now puts the job first in the queue's index lane, one job at a time; it's locked meanwhile).
+  // A queued, running or done job opens its source only on Show preview, so clicking through the queue loads nothing
+  // (vv.open remembers it, per job). One already on screen stays when the job is queued.
   // Compare (with Settings; a choice it can't make yet says what it needs): the script without its filters against
   // the output, or the encoder's input against its output, the script's frame and the encoded one, flipped with C
   // (each flip's other side is loaded beside it), or both at once either side of a line (Split). A done run's
@@ -56,6 +58,7 @@
   import DownloadIcon from '@lucide/svelte/icons/download'
   import CropIcon from '@lucide/svelte/icons/crop'
   import DatabaseZapIcon from '@lucide/svelte/icons/database-zap'
+  import EyeIcon from '@lucide/svelte/icons/eye'
   import SquareIcon from '@lucide/svelte/icons/square'
   import MaximizeIcon from '@lucide/svelte/icons/maximize'
   import MinimizeIcon from '@lucide/svelte/icons/minimize'
@@ -149,10 +152,20 @@
   // A value, not job: every save brings a new job object, and an effect reading through it reruns each time.
   const sourceFilter = $derived(job.spec.video.source_filter)
   const scriptKey = $derived(job.id + JSON.stringify(job.spec.video) + job.spec.encoder.depth)
-  // The source's index is there (for the job's source filter): only then is the clip opened.
-  const ready = $derived(job.indexed)
   const live = $derived(app.jobs.find((j) => j.id === job.id)) // live status and progress
   const indexStatus = $derived(live?.status ?? job.status)
+  const waits = $derived(['queued', 'running', 'done'].includes(indexStatus)) // set up: its preview waits for a click
+  let open = $state(untrack(() => !waits || vv.open))
+  $effect(() => {
+    if (!waits) open = true // unqueued, or to be run again
+  })
+  // The source's index is there (for the job's source filter) and the preview is wanted: only then is the clip opened.
+  const ready = $derived(job.indexed && open)
+
+  function showPreview() {
+    if (waits) vv.open = true
+    open = true
+  }
 
   async function indexNow() {
     try {
@@ -282,6 +295,7 @@
   })
 
   async function run() {
+    showPreview()
     const before = refreshSeq
     if (dirty && editable) {
       clearTimeout(timer)
@@ -439,6 +453,7 @@
     if (e.key === 'Escape' && !e.defaultPrevented && layout.videoExpanded) layout.videoExpanded = false
     else if (e.key === 'F5' && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault()
+      showPreview()
       if (!scripting) refreshPreview()
       else if (!running && !saving && ready) run()
     } else if ((e.key === 'c' || e.key === 'C') && compare !== 'off' && !e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -690,7 +705,14 @@
       >
         {infoError}
       </p>{/if}
-    {#if !ready}
+    {#if job.indexed && !open}
+      <div class="flex flex-1 flex-col items-center justify-center gap-4 rounded-lg border p-6 text-center">
+        <p class="max-w-md text-sm text-muted-foreground">
+          The preview of a queued, running or finished job opens only when you ask for it.
+        </p>
+        <Button variant="outline" onclick={showPreview}><EyeIcon />Show preview</Button>
+      </div>
+    {:else if !ready}
       <div
         class="flex flex-1 flex-col items-center justify-center gap-4 rounded-lg border p-6 text-center"
         aria-label="Index"
@@ -899,9 +921,11 @@
       <section class="flex min-h-0 flex-1 flex-col gap-2">
         <div class="flex items-center gap-2">
           <Tip
-            text={ready ? 'Save the body and run the script (Ctrl+Enter)' : 'Index the source first (the preview side)'}
+            text={job.indexed
+              ? 'Save the body and run the script (Ctrl+Enter)'
+              : 'Index the source first (the preview side)'}
           >
-            <Button onclick={run} disabled={running || saving || !ready}>
+            <Button onclick={run} disabled={running || saving || !job.indexed}>
               <PlayIcon />{running ? 'Running…' : dirty && editable ? 'Save & run' : 'Run'}
             </Button>
           </Tip>
@@ -1158,8 +1182,8 @@
               {/each}
             </div>
             <div class="flex gap-2">
-              <Tip class="grid flex-1" text={ready ? undefined : 'Index the source first'}>
-                <Button variant="outline" onclick={autoCrop} disabled={detecting || !ready}>
+              <Tip class="grid flex-1" text={job.indexed ? undefined : 'Index the source first'}>
+                <Button variant="outline" onclick={autoCrop} disabled={detecting || !job.indexed}>
                   <WandSparklesIcon />{detecting ? 'Detecting…' : 'Auto-crop'}
                 </Button>
               </Tip>

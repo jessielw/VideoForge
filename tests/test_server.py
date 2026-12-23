@@ -941,7 +941,7 @@ def test_notifications(tmp_path):
         ]
         saved = client.put("/api/config", json={"notifications": destinations}).json()["notifications"]
         assert [d["name"] for d in saved] == ["Phone", "discord", "Off", "Down"]
-        assert saved[1]["events"] == ["job_done", "job_failed", "queue_finished"]
+        assert saved[1]["events"] == ["job_done", "job_failed", "queue_finished", "node_offline"]
         bad = client.put("/api/config", json={"notifications": [{"url": "nope"}]})
         assert bad.status_code == 422 and "recognize" in bad.json()["detail"]
         assert (
@@ -2937,6 +2937,30 @@ def test_output_folders(tmp_path):
 
         assert client.put("/api/settings", json={"output_folders": "x"}).status_code == 422
         assert client.put("/api/settings", json={"output_default": 3}).status_code == 422
+
+
+def test_where_new_files_go_is_kept_per_profile(tmp_path):
+    extract = {"where": "folder", "folder": "/out", "chapters": "ogm", "overwrite": True}
+    with make_client(tmp_path) as client:
+        first = client.get("/api/profiles").json()["active"]
+        s = client.get("/api/settings").json()
+        assert s["output_beside_source"] is None and s["extract_options"] is None  # until chosen
+        client.put("/api/settings", json={"output_beside_source": True})
+        s = client.put("/api/settings", json={"extract_options": extract}).json()
+        assert s["output_beside_source"] is True and s["extract_options"] == extract
+        for bad in (
+            {"output_beside_source": "yes"},
+            {"extract_options": None},
+            {"extract_options": extract | {"where": "elsewhere"}},
+            {"extract_options": extract | {"extra": 1}},
+        ):
+            assert client.put("/api/settings", json=bad).status_code == 422
+        other = client.post("/api/profiles", json={"name": "Other"}).json()["profiles"][1]["id"]
+        client.post(f"/api/profiles/{other}/activate")
+        s = client.get("/api/settings").json()
+        assert s["output_beside_source"] is None and s["extract_options"] is None
+        client.post(f"/api/profiles/{first}/activate")
+        assert client.get("/api/settings").json()["extract_options"] == extract
 
 
 def test_recent_dirs_keep_the_newest_folders_picked_from(tmp_path):

@@ -820,7 +820,7 @@ def telecined_bff(tmp_path_factory) -> Path:
          "-f", "lavfi", "-i", "color=c=gray:size=320x180:rate=24000/1001:duration=2",
          "-f", "lavfi", "-i", "color=c=white:size=40x80:rate=24000/1001:duration=2",
          "-filter_complex", r"[0][1]overlay=x='mod(t*200\,260)':y=50,telecine=first_field=bottom:pattern=23,setfield=bff",
-         "-c:v", "libx264", "-flags", "+ildct+ilme", "-top", "0", "-x264-params", "bff=1", "-pix_fmt", "yuv420p",
+         "-c:v", "libx264", "-flags", "+ildct+ilme", "-x264-params", "bff=1", "-pix_fmt", "yuv420p",
          "-y", str(out)],
         check=True,
     )  # fmt: skip

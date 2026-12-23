@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-23
+
+### Added
+
+- **[Nodes](https://jessielw.github.io/VideoForge/configuration/nodes/)** (Settings → Nodes): run the queue on several computers from one page. Start `videoforge node` on another computer, and jobs go to the first free machine, or the one you choose with **Run on** (New jobs, and the Queue's menus). **Jobs it takes** in **Set up…** limits a machine to some encoders and output resolutions, such as only x265 at 2160p. A node can use the same paths, other paths to the same share, or no shared storage at all: then it downloads the source and uploads the result. It goes on encoding if the connection drops or VideoForge restarts. On Windows, **Run as a node…** in the tray sets a computer up as a node, and can start it when you log in. **Settings → Nodes** shows each machine's CPU and memory use, with the CPU temperature where its system reports it. A job goes only to a node that has the same version of its rule set. The notification **Node offline during a job** tells you when a node with a running job has been away for 2 minutes.
+
+### Changed
+
+- Starting VideoForge no longer opens your browser. `videoforge serve` prints the page's address in the terminal, and in the tray (VideoForge.exe, `--tray`) **Open VideoForge** opens it. Starting it a second time doesn't open the page either. `--no-browser` is no longer needed; commands that have it still work.
+- A queued, running or finished job no longer loads its preview when you select it. Press **Show preview** on the **Video** tab to open it. A preview that's already open stays when you queue the job.
+- The look chosen in **Settings → Appearance** (mode, palette, accent color, density, corners) is saved in the active profile instead of the browser. Each profile can have its own, every browser shows it, and configuration backups carry it. The look a browser already had becomes the active profile's the first time it opens VideoForge, unless that profile has one. A backup made now can't be imported by an older version.
+- **Next to source** on New jobs, and Batch extract's output choices (where the files go, the folder, the chapter format, **Replace files already there**), are saved in the active profile instead of the browser. The choices a browser already had become the active profile's the first time you open that page, unless the profile has its own.
+
+### Fixed
+
+- An existing encode in an MP4 whose video starts late kept that late start in an MP4 output, so the picture ran behind the sound.
+- Audio and subtitles copied from an MP4 whose video starts late could run behind the picture in an MP4 output.
+- A job that copied an MP4's subtitles into an MKV failed its output check (**Subtitle 1 is not in the planned format**), though the file was fine.
+- The chosen palette no longer goes back to Gold when the page is reloaded.
+- Removing a job while its preview was still loading kept its source file open, and so locked, for about 5 minutes.
+- `--tray` on Linux without a desktop says so instead of ending in a traceback.
+
 ## [0.3.5] - 2026-12-22
 
 ### Added

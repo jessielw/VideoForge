@@ -258,6 +258,9 @@ def add_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, An
             group_name = clean_group_name(group_name)
         except ValueError as ex:
             raise HTTPException(422, str(ex)) from None
+    node = body.get("node")  # the machine they run on, "" for any (left out: the one Settings has)
+    if node is not None and (not isinstance(node, str) or (node and q.nodes.find(node) is None)):
+        raise HTTPException(422, "node: no such machine")
     template = _template(body) or _default_template(request, body)
     location = q.new_work_location(template.work_subfolder if template else "")
     beside = _optional_bool(body, "output_beside_source") or False  # each job saves in its source's folder
@@ -280,6 +283,7 @@ def add_jobs(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, An
         auto_crop=_optional_bool(body, "auto_crop"),
         group_name=group_name,
         work_location=location,
+        node=node,
     )
     if added:  # sets the user matched by hand teach later batches
         match_patterns.remember(request.app.state.store, learn_patterns(_assign(body), [j.source for j in result.jobs]))
@@ -530,6 +534,15 @@ def sort_job_subs(request: Request, body: dict[str, Any] = Body(...)) -> dict[st
         except (Busy, HTTPException, KeyError):
             skipped.append(job_id)
     return {"updated": updated, "skipped": skipped}
+
+
+@router.post("/jobs/node")
+def set_node(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+    """{ids, node}: the machine these jobs run on, "" for any. A running job stays where it is: {updated, skipped}."""
+    try:
+        return queue_of(request).set_node(body.get("ids") or [], str(body.get("node") or ""))
+    except KeyError:
+        raise HTTPException(404, "No such machine") from None
 
 
 @router.post("/jobs/remove")

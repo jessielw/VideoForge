@@ -127,6 +127,7 @@ async function fixture(page: Page) {
       '/api/jobs': [],
       '/api/rule-sets': [ruleSet],
       '/api/presets': presets,
+      '/api/nodes': { nodes: [], default: '' },
       '/api/health': { ok: true, version: 'test' },
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/filter-presets': [],

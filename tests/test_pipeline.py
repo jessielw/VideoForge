@@ -1025,10 +1025,60 @@ needs_tools = pytest.mark.skipif(
 )
 
 
+@pytest.mark.skipif(
+    FFMPEG is None or not all(map(shutil.which, ("ffprobe", "mkvmerge", "mkvextract"))),
+    reason="needs ffmpeg, ffprobe and MKVToolNix",
+)
+@pytest.mark.parametrize(("container", "fmt"), [("mkv", F.SRT), ("mp4", F.TX3G)])
+def test_subtitles_copied_from_an_mp4_whose_video_starts_late(rule_set, tmp_path, container, fmt):
+    """The cue is 0.5 s into the picture, in the source and in the output."""
+    from videoforge.core.job import plan_spec, probe_spec
+    from videoforge.core.probe import probe
+
+    found = {t: shutil.which(n) for t, n in (("ffprobe", "ffprobe"), ("mkvmerge", "mkvmerge"), ("mp4box", "MP4Box"))}
+    if container == "mp4" and found["mp4box"] is None:
+        pytest.skip("needs MP4Box")
+    tools = replace(
+        APP.tools, ffmpeg=FFMPEG, mkvextract=shutil.which("mkvextract"), **{k: v for k, v in found.items() if v}
+    )
+    app = replace(APP, tools=tools, min_free_gb=0)
+    src, donor, srt = tmp_path / "Movie.mp4", tmp_path / "Donor.mkv", tmp_path / "cue.srt"
+    srt.write_text("1\n00:00:00,500 --> 00:00:00,900\nHello\n", encoding="utf-8")
+    subprocess.run(
+        [FFMPEG, "-v", "error", "-itsoffset", "0.5", "-f", "lavfi", "-i", "color=blue:d=1:s=96x64:r=24",
+         "-f", "lavfi", "-i", "sine=d=1.5", "-itsoffset", "0.5", "-i", str(srt),
+         "-map", "0", "-map", "1", "-map", "2", "-c:v", "libx264", "-c:a", "aac", "-c:s", "mov_text", str(src)],
+        check=True,
+    )  # fmt: skip
+    subprocess.run(
+        [FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=red:d=1:s=96x64:r=24", "-c:v", "libx264", str(donor)],
+        check=True,
+    )
+    job = JobSpec(
+        inputs=JobInputs(src, encode=donor),
+        rule_set="manual",
+        mux=MuxSettings(container=container),
+        output_dir=tmp_path / "out",
+    )
+    probed = probe_spec(job, app)
+    assert [s.format for s in probed.source.subs] == [F.TX3G]
+    result = run_job(job, plan_spec(job, probed, rule_set, app.tools), rule_set, app)
+    assert result.status is JobStatus.DONE, (result.error, result.issues)
+    assert [s.format for s in probe(result.output, app.tools.mkvmerge).subs] == [fmt]
+    packets = subprocess.run(
+        [app.tools.ffprobe, "-v", "error", "-select_streams", "s", "-show_entries", "packet=pts_time,size",
+         "-of", "csv=p=0", str(result.output)],
+        check=True, capture_output=True, text=True,
+    ).stdout.split()  # fmt: skip
+    # an MP4 has empty packets too (2 bytes), before the cue and at its end
+    cues = [float(start) for start, size in (p.split(",")[:2] for p in packets) if int(size) > 2]
+    assert len(cues) == 1 and abs(cues[0] - 0.5) <= 0.03
+
+
 @pytest.mark.skipif(FFMPEG is None or shutil.which("mkvmerge") is None, reason="needs ffmpeg and mkvmerge")
 @pytest.mark.parametrize(
     ("donor_ext", "container", "track"),
-    [("mkv", "mkv", None), ("mkv", "mkv", 2), ("mkv", "mp4", 2), ("mp4", "mp4", 2)],
+    [("mkv", "mkv", None), ("mkv", "mkv", 2), ("mkv", "mp4", 2), ("mp4", "mp4", 2), ("mp4", "mkv", 2)],
 )
 def test_reuse_video_from_audio_first_container(rule_set, tmp_path, donor_ext, container, track):
     from videoforge.core.job import plan_spec, probe_spec

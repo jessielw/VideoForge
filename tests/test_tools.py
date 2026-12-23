@@ -165,6 +165,7 @@ def test_encodes_need_their_tools(tmp_path):
         mkvmerge=str(tmp_path / "mkvmerge.exe"),
         deezy=str(tmp_path / "deezy.exe"),
         dee=str(tmp_path / "no-dee.exe"),
+        opusenc=str(tmp_path / "no-opusenc.exe"),
         truehdd=str(tmp_path / "truehdd.exe"),
         qaac=str(tmp_path / "qaac.exe"),
         ffmpeg=str(tmp_path / "ffmpeg.exe"),

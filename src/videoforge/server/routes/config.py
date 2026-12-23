@@ -30,6 +30,7 @@ from videoforge.core.naming import NamePolicy
 from videoforge.core.notify import DEFAULT_EVENTS, EVENT_LABELS, Destination
 from videoforge.core.plan_io import from_json, to_json
 from videoforge.core.subtitle_order import MAX_SUBS_FIRST, load_first
+from videoforge.core.template_io import check_settings
 from videoforge.core.tools import (
     TOOL_NAMES,
     TOOLS,
@@ -49,6 +50,7 @@ from videoforge.server.settings import (
     MAX_PARALLEL_AUDIO,
     WORK_ROOT,
     X265_AVX512,
+    Appearance,
     SavedSettings,
 )
 
@@ -100,6 +102,7 @@ def _state(request: Request) -> dict[str, Any]:
         "naming": {pid: to_json(p) for pid, p in saved.naming.items()},
         "subs_first": saved.subs_first,
         "subs_kinds": saved.subs_kinds,
+        "appearance": to_json(saved.appearance),
         "parallel_audio": s.config.parallel_audio,
         "parallel_audio_default": s.base_config.parallel_audio,
         "delete_work_dir": s.config.delete_work_dir,
@@ -154,7 +157,8 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
     [{name, kind, target, enabled, events, overwrite}]), disabled_plugins (plugin ids),
     custom_audio (the whole list of custom audio encoders: core.custom_audio.CustomAudioEncoder as JSON),
     subs_first (language tags the subtitle sort puts first, in order; the whole list),
-    subs_kinds (bool: the subtitle sort puts a language's tracks forced, full, SDH, commentary)."""
+    subs_kinds (bool: the subtitle sort puts a language's tracks forced, full, SDH, commentary),
+    appearance ({mode, palette, radius, density, accent, oled}: the whole look; null for the default)."""
     s = request.app.state
     saved: SavedSettings = s.saved
     concurrency = None
@@ -236,6 +240,13 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
             raise HTTPException(422, f"subs_first: a list of up to {MAX_SUBS_FIRST} language tags")
         subs_first = load_first(value)
     kinds = bool(body["subs_kinds"]) if "subs_kinds" in body else saved.subs_kinds
+    appearance = saved.appearance
+    if "appearance" in body:
+        try:
+            check_settings(Appearance | None, body["appearance"], "appearance")
+        except ValueError as ex:
+            raise HTTPException(422, str(ex)) from None
+        appearance = from_json(Appearance | None, body["appearance"])
     disabled = saved.disabled_plugins
     if "disabled_plugins" in body:
         disabled = sorted({str(i) for i in body["disabled_plugins"] or []})
@@ -259,6 +270,7 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
         custom_audio=custom,
         subs_first=subs_first,
         subs_kinds=kinds,
+        appearance=appearance,
         **priorities,
     )
     new.save(s.store)
@@ -329,6 +341,7 @@ def apply_settings(request: Request, new: SavedSettings) -> None:
     s.actions.allow_commands = s.base_config.allow_commands
     custom_before = dict(ENCODES.custom)
     custom_audio.register(new.custom_audio, allow_commands=s.base_config.allow_commands)
+    s.queue.custom_audio = list(new.custom_audio)
     if frozenset(new.disabled_plugins) != s.plugins_off_at_start:
         s.restart_for.add("plugins")
     else:

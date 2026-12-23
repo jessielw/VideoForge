@@ -22,7 +22,7 @@ The release builder runs indexing, preview, video/audio encoding and MKV/MP4 mux
 
 ## Tray and console
 
-VideoForge.exe starts VideoForge in the tray and opens the page in your default browser. Closing the tab leaves it running, including its active encodes. Choose **Open VideoForge** from the tray icon to open the page again, or **Quit** to stop it. Starting VideoForge again opens the running instance's page.
+VideoForge.exe starts VideoForge in the tray. Choose **Open VideoForge** from the tray icon to open the page in your default browser, or **Quit** to stop it. Closing the browser tab leaves it running, including its active encodes. Starting VideoForge.exe again changes nothing: use the icon that's already in the tray.
 
 A browser does not reveal a dropped file's path. In Explorer select the files, press **Ctrl+Shift+C** (Copy as path), then **Ctrl+V** in a path field.
 
@@ -50,11 +50,15 @@ The [login](../configuration/login.md) is off by default: anyone who can reach t
 
 The tray remembers your choice as an empty file named `tray-lan-enabled` in the VideoForge data folder (`%APPDATA%\VideoForge` unless you moved it with `--data-dir`). Creating or deleting that file while VideoForge is closed does the same as the menu. If you already set `VIDEOFORGE_HOST` or launch with `--host`, that setting controls the listening address. The network-enabled tray accepts the PC's hostname automatically. For other names such as a custom DNS alias, use `VIDEOFORGE_ALLOW_HOST` or `--allow-host`.
 
+## Run as a node
+
+To have this PC run jobs for a VideoForge on another computer, right-click the tray icon and choose **Run as a node…**. See [Nodes](../configuration/nodes.md#in-the-windows-tray).
+
 ## Update
 
 Stop VideoForge before updating. Extract a new release into a new folder and transfer your tool user-supplied files (DEE, its license, Apple runtime, custom plugins) and `videoforge.local.toml` if you use one. Keep the new release's bundled tools and notices. The queue, templates, and saved settings normally live separately in `%APPDATA%\VideoForge`.
 
-Back up that data folder before changing versions; see [Storage and backups](../configuration/storage.md).
+If you use nodes, [update them together](../configuration/nodes.md#update) with the hub. Back up that data folder before changing versions; see [Storage and backups](../configuration/storage.md).
 
 ## Build your own ZIP
 

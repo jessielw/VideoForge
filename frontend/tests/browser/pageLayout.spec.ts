@@ -120,6 +120,7 @@ async function layoutFixture(
     audio_macros: [],
     subs_first: [],
     subs_kinds: false,
+    appearance: { mode: 'dark', palette: 'gold', radius: 'default', density: 'default', accent: null, oled: false },
     custom_audio_tools: [],
     plugins: { folder: 'plugins', loaded: [], disabled: [], failures: [] },
   }
@@ -132,6 +133,8 @@ async function layoutFixture(
       '/api/preset-packs/managed': { presets: [], problems: [] },
       '/api/jobs': [],
       '/api/rule-sets': [ruleSet, ...more],
+      '/api/nodes': { nodes: [], default: '' },
+      '/api/nodes/usage': {},
       '/api/health': { ok: true, version: 'test' },
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/presets': {

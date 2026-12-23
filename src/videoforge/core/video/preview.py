@@ -189,6 +189,7 @@ class _Worker:
         self._next = 0
         self._stderr: deque[str] = deque(maxlen=20)
         self.dead = False
+        self.released = 0  # counts forget(): a clip that loaded meanwhile may not have been kept
         self.ended = threading.Event()
         self.last_used = time.monotonic()
         threading.Thread(target=self._read_replies, name="preview-replies", daemon=True).start()
@@ -216,11 +217,15 @@ class _Worker:
 
     def forget(self, prefixes: tuple[str, ...]) -> None:
         with self._lock:
+            self.released += 1
             for slot in [s for s in self._loaded if s.startswith(prefixes)]:
                 del self._loaded[slot]
 
-    def loaded(self, slot: str, script: str) -> None:
+    def loaded(self, slot: str, script: str, released: int) -> None:
+        """The worker has this clip now. released: the count from before it was asked."""
         with self._lock:
+            if released != self.released:
+                return
             self._loaded[slot] = script
             self._loaded.move_to_end(slot)
             while len(self._loaded) > _CACHED:
@@ -337,6 +342,7 @@ class Preview:
     def _call(self, op: str, script: str, slot: str | None, **args: Any) -> tuple[dict[str, Any], bytes]:
         key = slot or script
         worker = self._get()
+        released = worker.released
         timeout = self.frame_timeout if worker.has(key, script) else self.load_timeout
         req = {"op": op, "script": script, "slot": slot, **args}
         try:
@@ -344,6 +350,7 @@ class Preview:
                 reply, payload = worker.call(req, timeout)
             except _NotSent:  # it stopped (idle, or died) just before: a new worker takes the request
                 worker = self._get()
+                released = worker.released
                 timeout = self.load_timeout
                 reply, payload = worker.call(req, timeout)
         except FutureTimeout:
@@ -354,7 +361,7 @@ class Preview:
             raise PreviewError(
                 f"The preview took over {timeout:.0f} s (a loop in the script?) and was restarted"
             ) from None
-        worker.loaded(key, script)
+        worker.loaded(key, script, released)
         error = reply.get("error")
         if error == "script":
             raise ScriptError(reply["message"], reply.get("line"))

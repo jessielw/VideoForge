@@ -100,7 +100,7 @@ The bundled `scripts/verify_toolchain.py` checks the Windows inventory; it is no
 uv run videoforge serve
 ```
 
-This opens [http://127.0.0.1:8765](http://127.0.0.1:8765). Open **Settings**, check the tool paths, and follow [Your first job](first-job.md).
+The terminal shows the page's address, normally [http://127.0.0.1:8765](http://127.0.0.1:8765). Open it in your browser, go to **Settings**, check the tool paths, and follow [Your first job](first-job.md).
 
 ## Run from the tray
 
@@ -109,7 +109,7 @@ uv sync --extra desktop
 uv run videoforge serve --tray
 ```
 
-This puts an icon in the tray and opens the page in your default browser. Choose **Open VideoForge** there to open it again, or **Quit** to stop; **Ctrl+C** in the terminal also stops it. Closing the browser tab leaves VideoForge running, including its active encodes. Starting it again opens the running instance's page.
+This puts an icon in the tray. Choose **Open VideoForge** there to open the page in your default browser, or **Quit** to stop; **Ctrl+C** in the terminal also stops it. Closing the browser tab leaves VideoForge running, including its active encodes. Starting it again only prints the running instance's address.
 
 A browser does not reveal the full paths of dropped files. In the browser, paste a path instead: in Explorer use **Ctrl+Shift+C**, then **Ctrl+V** in the path field.
 

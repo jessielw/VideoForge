@@ -116,7 +116,7 @@ Add subtitle files with the job: SRT, ASS/SSA, SUP (PGS) or VobSub (add the `.id
 
 ## MKV versus MP4
 
-MKV supports a wider range of tracks. MP4 output uses MP4Box and has container-specific restrictions. Compatible SRT subtitles become `tx3g` tracks in MP4. Bitmap subtitles and other formats may require exclusion or burning into the video; resolve the planning issues instead of only changing the extension.
+MKV supports a wider range of tracks. MP4 output uses MP4Box and has container-specific restrictions. Compatible SRT subtitles become `tx3g` tracks in MP4. `tx3g` subtitles from an MP4 become SRT in an MKV. In an MP4 they are copied as they are, except when its video starts late (0.1 s or more): they are then retimed to match and lose styling such as italics. Bitmap subtitles and other formats may require exclusion or burning into the video; resolve the planning issues instead of only changing the extension.
 
 Burned subtitles become part of the picture and are removed from the muxed subtitle list. See [Video and filters](video.md#burn-subtitles-into-the-picture).
 

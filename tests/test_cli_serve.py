@@ -1,6 +1,7 @@
 """The server CLI: its settings from flags and VIDEOFORGE_* variables, and a clean exit after Uvicorn shuts down."""
 
 from contextlib import asynccontextmanager
+import io
 import signal
 from types import SimpleNamespace
 
@@ -39,14 +40,14 @@ def test_serve_runs_lifespan_cleanup_before_exiting(tmp_path, monkeypatch, inter
         assert lifecycle == ["started", "stopped"]
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, "_bring_up_running", lambda *args, **kwargs: False)
+    monkeypatch.setattr(cli, "_already_running", lambda *args, **kwargs: False)
     monkeypatch.setattr("videoforge.applog.setup", lambda *args: None)
     monkeypatch.setattr("videoforge.server.app.create_app", lambda settings: app)
     monkeypatch.setattr(uvicorn.Server, "main_loop", stop)
     monkeypatch.setattr(signal, "raise_signal", replay)
 
     try:
-        result = cli.main(["serve", "--no-browser", "--port", "0", "--data-dir", str(tmp_path)])
+        result = cli.main(["serve", "--port", "0", "--data-dir", str(tmp_path)])
     except KeyboardInterrupt:
         pytest.fail("Ctrl+C escaped the server CLI after shutdown")
 
@@ -63,12 +64,36 @@ def _serve_settings(monkeypatch, argv):
         seen.append(settings)
         return FastAPI()
 
-    monkeypatch.setattr(cli, "_bring_up_running", lambda *args, **kwargs: False)
+    monkeypatch.setattr(cli, "_already_running", lambda *args, **kwargs: False)
     monkeypatch.setattr("videoforge.applog.setup", lambda *args: None)
     monkeypatch.setattr("videoforge.server.app.create_app", app)
     monkeypatch.setattr(uvicorn.Server, "run", lambda self: None)
-    assert cli.main(["serve", "--no-browser", *argv]) == 0
+    assert cli.main(["serve", *argv]) == 0
     return seen[0]
+
+
+@pytest.mark.parametrize("flags", [[], ["--no-browser"]], ids=["plain", "older-command"])
+def test_serve_prints_its_address_and_opens_no_browser(tmp_path, monkeypatch, capsys, flags):
+    opened = []
+    monkeypatch.setattr("webbrowser.open", opened.append)
+    monkeypatch.setattr("threading.Timer", lambda *args: opened.append(args) or SimpleNamespace(start=lambda: None))
+
+    _serve_settings(monkeypatch, ["--port", "9001", "--data-dir", str(tmp_path), *flags])
+
+    assert "http://127.0.0.1:9001" in capsys.readouterr().out
+    assert not opened
+
+
+@pytest.mark.parametrize("flags", [[], ["--tray"]], ids=["plain", "tray"])
+def test_a_second_serve_prints_the_running_address_and_opens_no_browser(tmp_path, monkeypatch, capsys, flags):
+    opened = []
+    monkeypatch.setattr("webbrowser.open", opened.append)
+    monkeypatch.setattr("urllib.request.urlopen", lambda *args, **kwargs: io.BytesIO(b'{"ok": true}'))
+
+    assert cli.main(["serve", "--port", "9001", "--data-dir", str(tmp_path), *flags]) == 0
+
+    assert "already running on http://127.0.0.1:9001" in capsys.readouterr().out
+    assert not opened
 
 
 def test_serve_takes_its_settings_from_videoforge_variables(tmp_path, monkeypatch):
@@ -104,16 +129,16 @@ def test_serve_flags_win_over_variables_and_add_to_their_lists(tmp_path, monkeyp
 
 def test_serve_refuses_an_unreadable_plugin_management_variable(tmp_path, monkeypatch):
     monkeypatch.setenv("VIDEOFORGE_PLUGIN_MANAGEMENT", "maybe")
-    monkeypatch.setattr(cli, "_bring_up_running", lambda *args, **kwargs: False)
+    monkeypatch.setattr(cli, "_already_running", lambda *args, **kwargs: False)
 
-    assert cli.main(["serve", "--no-browser", "--data-dir", str(tmp_path)]) == 2
+    assert cli.main(["serve", "--data-dir", str(tmp_path)]) == 2
 
 
 @pytest.mark.parametrize("mode", ["default", "enabled", "host-override", "legacy-env"])
 def test_windows_tray_network_access(tmp_path, monkeypatch, mode):
     monkeypatch.setattr(cli, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(cli.socket, "gethostname", lambda: "795S7.home.arpa")
-    monkeypatch.setattr(cli, "_bring_up_running", lambda *args, **kwargs: False)
+    monkeypatch.setattr(cli, "_already_running", lambda *args, **kwargs: False)
     monkeypatch.setattr("videoforge.applog.setup", lambda *args: None)
     monkeypatch.setattr("videoforge.instance.find_free_port", lambda host, port: port + 1)
     monkeypatch.delenv("VIDEOFORGE_HOST", raising=False)
@@ -126,10 +151,9 @@ def test_windows_tray_network_access(tmp_path, monkeypatch, mode):
     network = mode in {"enabled", "legacy-env"}
     seen = []
 
-    def run_tray(app, host, port, url, *, open_browser, lan_preference, network_url):
+    def run_tray(app, host, port, url, *, lan_preference, network_url, as_node):
         seen.append(host)
         assert port == 8766 and url == "http://127.0.0.1:8766"
-        assert not open_browser
         assert lan_preference == (None if mode in {"host-override", "legacy-env"} else preference)
         assert network_url == ("http://795s7:8766" if network else None)
         assert app.state.settings.can_manage_plugins == (not network)
@@ -150,7 +174,7 @@ def test_windows_tray_network_access(tmp_path, monkeypatch, mode):
         return 0
 
     monkeypatch.setattr("videoforge.tray.run_tray", run_tray)
-    argv = ["serve", "--tray", "--no-browser", "--data-dir", str(tmp_path), "--port", "8765"]
+    argv = ["serve", "--tray", "--data-dir", str(tmp_path), "--port", "8765"]
     if mode == "host-override":
         argv.extend(["--host", "127.0.0.1"])
     assert cli.main(argv) == 0

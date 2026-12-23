@@ -31,6 +31,7 @@ from videoforge.core.classify import (
     resolve_sub_language,
 )
 from videoforge.core.models import AudioTrack, SourceInfo, SubTrack, VideoInfo
+from videoforge.core.mp4 import late_edits
 from videoforge.core.video import hdr
 from videoforge.core.video.color import from_mediainfo
 from videoforge.core.video.remux import MATROSKA
@@ -216,6 +217,7 @@ def probe(path: Path, mkvmerge: str, ffprobe: str = "", *, video_track_id: int |
     ff_video_start = _start(ff_video)
     ff_starts = [t for t in (_start(s) for s in streams) if t is not None]
     container = str(ident.get("container", {}).get("type") or "")
+    late = late_edits(path) if container == MP4 else {}
 
     def ff_delay(stream: dict[str, Any] | None) -> int | None:
         start = _start(stream)
@@ -273,6 +275,7 @@ def probe(path: Path, mkvmerge: str, ffprobe: str = "", *, video_track_id: int |
                 scan_type=str(getattr(mi, "scan_type", None) or ""),
                 scan_order=str(getattr(mi, "scan_order", None) or ""),
                 second_hevc=_second_hevc(mi_all, mi),
+                late_edit=late.get(number, ()),
                 format=str(getattr(mi, "format", None) or ""),
                 number=number,
             )
@@ -320,6 +323,7 @@ def probe(path: Path, mkvmerge: str, ffprobe: str = "", *, video_track_id: int |
                     duration_ms=_int(getattr(mi, "duration", None)),
                     number=props.get("number"),
                     core=core,
+                    late_edit=late.get(number, ()),
                 )
             )
         elif kind == "subtitles":
@@ -341,6 +345,7 @@ def probe(path: Path, mkvmerge: str, ffprobe: str = "", *, video_track_id: int |
                     size_bytes=_int(getattr(mi, "stream_size", None)),
                     number=props.get("number"),
                     delay_ms=ff_delay(ff) or 0,
+                    late_edit=late.get(number, ()),
                 )
             )
 

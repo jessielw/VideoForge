@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Settings, in eleven tabs: Jobs, Queue & indexing, Presets, Files & folders | Tools, Plugins, Automation, Access |
+  // Settings, in twelve tabs: Jobs, Queue & indexing, Presets, Files & folders | Tools, Nodes, Plugins, Automation, Access |
   // Appearance, Profiles, Import & export. Each change saves at once and is used by new jobs and runs;
   // Reset (under Profiles) goes back to the server's configuration defaults.
   import { onMount, tick } from 'svelte'
@@ -11,6 +11,7 @@
   import ResetConfiguration from '../components/ResetConfiguration.svelte'
   import ProfileManager from '../components/ProfileManager.svelte'
   import SavedOutputFolders from '../components/SavedOutputFolders.svelte'
+  import NodeManager from '../components/NodeManager.svelte'
   import PluginManager from '../components/PluginManager.svelte'
   import ManagedPresets from '../components/ManagedPresets.svelte'
   import AudioPresetMenu from '../components/AudioPresetMenu.svelte'
@@ -35,6 +36,7 @@
   import { Input } from '$lib/components/ui/input'
   import { NativeSelect } from '$lib/components/ui/native-select'
   import { api } from '../lib/api'
+  import { appearance } from '../lib/appearance.svelte'
   import { configDraft } from '../lib/configDraft'
   import { SETTINGS_TAB_KEY, peekSettingsSection, takeSettingsSection } from '../lib/settingsLink'
   import { saves } from '../lib/saves'
@@ -118,6 +120,15 @@
     if (policy.file_name === 'template' && policy.title === 'template') delete naming[ruleSet]
     else naming[ruleSet] = policy
     if (await change({ naming })) app.ruleSets = await api.ruleSets().catch(() => app.ruleSets)
+  }
+
+  // The whole configuration changed: another profile, a reset or an import
+  function replaceConfig(value: ConfigState) {
+    config = value
+    appearance.show(value.appearance)
+    pluginRefresh++
+    checks = {}
+    checkAll()
   }
 
   async function change(changes: Parameters<typeof api.saveConfig>[0]): Promise<boolean> {
@@ -409,6 +420,11 @@
         about: 'The programs VideoForge uses for each step, and where each one is installed.',
       },
       {
+        id: 'nodes',
+        label: 'Nodes',
+        about: 'Run jobs on other computers from this queue, and choose which machine takes a job first.',
+      },
+      {
         id: 'plugins',
         label: 'Plugins',
         about: 'A plugin can add rule sets, templates and presets, and can run its own code when jobs start or finish.',
@@ -425,7 +441,7 @@
       },
     ],
     [
-      { id: 'appearance', label: 'Appearance', about: 'How VideoForge looks in this browser.' },
+      { id: 'appearance', label: 'Appearance', about: 'How VideoForge looks. Each profile has its own look.' },
       {
         id: 'profiles',
         label: 'Profiles',
@@ -690,6 +706,8 @@
           {:else}
             <p class="text-muted-foreground">{error ? '' : 'Loading…'}</p>
           {/if}
+        {:else if tab === 'nodes'}
+          <NodeManager />
         {:else if tab === 'queue'}
           {#if config}
             <section class="space-y-3">
@@ -1174,7 +1192,7 @@
                     href="https://github.com/caronc/apprise/wiki"
                     target="_blank"
                     rel="noreferrer">any service Apprise supports</a
-                  > when jobs end.
+                  > when jobs end, or when a node goes offline during one.
                 </span>
               </div>
               <div class="space-y-1 rounded-xl border bg-card px-4 py-3">
@@ -1360,7 +1378,7 @@
                     {@render eventChoices(
                       a.events,
                       (events) => set({ events }),
-                      isFileKind(a.kind) ? ['queue_finished'] : [],
+                      isFileKind(a.kind) ? ['queue_finished', 'node_offline'] : ['node_offline'],
                     )}
                   {/if}
                   {#if isFileKind(a.kind)}
@@ -1411,37 +1429,13 @@
         {:else if tab === 'appearance'}
           <AppearanceSettings />
         {:else if tab === 'profiles'}
-          <ProfileManager
-            disabled={pending > 0 || !!saveError}
-            onswitched={(value) => {
-              config = value
-              pluginRefresh++
-              checks = {}
-              checkAll()
-            }}
-          />
+          <ProfileManager disabled={pending > 0 || !!saveError} onswitched={replaceConfig} />
           {#if config}
-            <ResetConfiguration
-              disabled={pending > 0 || !!saveError || app.queue.running}
-              onreset={(value) => {
-                config = value
-                pluginRefresh++
-                checks = {}
-                checkAll()
-              }}
-            />
+            <ResetConfiguration disabled={pending > 0 || !!saveError || app.queue.running} onreset={replaceConfig} />
           {/if}
         {:else if tab === 'transfer'}
           {#if config}
-            <ConfigurationTransfer
-              disabled={pending > 0 || !!saveError}
-              onimported={(value) => {
-                config = value
-                pluginRefresh++
-                checks = {}
-                checkAll()
-              }}
-            />
+            <ConfigurationTransfer disabled={pending > 0 || !!saveError} onimported={replaceConfig} />
             <PresetPackTransfer disabled={pending > 0 || !!saveError} />
 
             <section class="col-span-full space-y-3">
@@ -1477,6 +1471,7 @@
       <Dialog.Description>
         {#if app.queue.running}
           The running job is canceled. When it runs again, it skips the steps it finished.
+          {#if app.nodes.length > 1}Jobs on nodes go on, and show again once VideoForge is back.{/if}
         {:else}
           No job is running.
         {/if}

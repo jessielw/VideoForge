@@ -36,8 +36,8 @@ FILM, VIDEO, NTSC = "24000/1001", "60000/1001", "30000/1001"
 _BOX = r"overlay=x='mod(t*200\,260)':y=50"
 # Video moves faster: at 200 px/s a field moves the box 3 px, and VFM's 16x16 blocks see too few combed pixels
 _FAST = r"overlay=x='mod(t*600\,260)':y=50"
-_TFF = ["-flags", "+ildct+ilme", "-top", "1", "-x264-params", "tff=1"]
-_BFF = ["-flags", "+ildct+ilme", "-top", "0", "-x264-params", "bff=1"]
+_TFF = ["-flags", "+ildct+ilme", "-x264-params", "tff=1"]
+_BFF = ["-flags", "+ildct+ilme", "-x264-params", "bff=1"]
 
 
 def _box(rate: str, seconds: float) -> list[str]:

@@ -134,6 +134,16 @@ export function duration(seconds: number): string {
 
 /** A run's speed and times for one line: "23.4 fps · 1:23 · ~4:56 left" (what the run has so far). */
 export function progressTimes(p: Progress): string {
+  if (p.transfer) {
+    const { done, total, speed } = p.transfer
+    return [
+      `${bytes(done)} of ${bytes(total)}`,
+      speed ? `${bytes(speed)}/s` : '',
+      p.eta !== null ? `~${duration(p.eta)} left` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }
   return [
     p.fps !== null && p.fps !== undefined ? `${p.fps < 10 ? p.fps.toFixed(2) : p.fps.toFixed(1)} fps` : '',
     p.elapsed !== undefined ? duration(p.elapsed) : '',

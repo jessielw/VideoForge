@@ -34,6 +34,7 @@ nav = [
         { "Plugin repositories" = "plugin-repositories.md" },
         { "Notifications and actions" = "actions.md" },
         { "Login" = "configuration/login.md" },
+        { "Nodes" = "configuration/nodes.md" },
         { "Storage and backups" = "configuration/storage.md" },
     ] },
     { "Reference" = [

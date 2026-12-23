@@ -20,6 +20,7 @@ import type {
   EncoderName,
   EncoderSettings,
   EncoderBundle,
+  ExtractOptions,
   ExtractSource,
   ExtractState,
   IndexSource,
@@ -30,6 +31,10 @@ import type {
   FilterPreset,
   FilterStep,
   NamePolicy,
+  NodeAccess,
+  MachineUsage,
+  NodesState,
+  Machine,
   NameTokens,
   JobDetail,
   JobSpec,
@@ -63,6 +68,7 @@ import type {
   TemplateBundle,
   VideoSettings,
 } from './types'
+import type { AppearanceSettings } from './appearance'
 import { login, type AuthMode, type AuthStatus } from './auth.svelte'
 
 export type OutputFolder = { path: string; pinned: boolean }
@@ -73,6 +79,8 @@ export type Settings = {
   output_default: string
   recent_dirs: string[] // the folders a Browse picked from lately, newest first
   recent_dir?: string // PUT only: one folder used now, moved to the front of recent_dirs
+  output_beside_source: boolean | null // New jobs: save next to each source; null = never chosen in this profile
+  extract_options: ExtractOptions | null // Batch extract's; null = never chosen in this profile
 }
 
 export class ApiError extends Error {
@@ -287,6 +295,7 @@ export const api = {
     custom_audio?: CustomAudioEncoder[]
     subs_first?: string[]
     subs_kinds?: boolean
+    appearance?: AppearanceSettings
   }) => request<ConfigState>('PUT', '/api/config', changes),
   previewCustomAudio: (encoder: CustomAudioEncoder) =>
     post<{ problems: string[]; commands: string[] }>('/api/config/custom-audio/preview', encoder),
@@ -335,6 +344,8 @@ export const api = {
       auto_crop?: boolean
       /** the new jobs go in a queue group of this name, when there are two or more */
       group_name?: string
+      /** the machine they run on, "" for any; left out, Settings' value applies */
+      node?: string
     },
   ) =>
     post<{
@@ -343,6 +354,28 @@ export const api = {
       unmatched: string[]
       kept: { source: string; id: string | null; name: string; status: string | null; reason: string }[]
     }>('/api/jobs', body),
+
+  // The machines jobs run on. A new node's key, and a new key, are in that answer only.
+  nodes: () => get<NodesState>('/api/nodes'),
+  nodesUsage: () => get<Record<string, MachineUsage | null>>('/api/nodes/usage'), // the connected ones, by id
+  addNode: (name: string, access: NodeAccess) =>
+    post<NodesState & { id: string; key: string }>('/api/nodes', { name, access }),
+  updateNode: (
+    id: string,
+    changes: Partial<Pick<Machine, 'name' | 'enabled' | 'takes' | 'access' | 'rules' | 'concurrency' | 'cache_gb'>>,
+  ) => patch<NodesState>(`/api/nodes/${encodeURIComponent(id)}`, changes),
+  removeNode: (id: string) => request<NodesState>('DELETE', `/api/nodes/${encodeURIComponent(id)}`),
+  newNodeKey: (id: string) =>
+    post<NodesState & { id: string; key: string }>(`/api/nodes/${encodeURIComponent(id)}/key`),
+  orderNodes: (ids: string[]) => request<NodesState>('PUT', '/api/nodes/order', { ids }),
+  setDefaultNode: (node: string) => request<NodesState>('PUT', '/api/nodes/default', { node }),
+  testNodePath: (id: string, path: string) =>
+    post<{ ok: boolean; node_path: string | null; error: string }>(`/api/nodes/${encodeURIComponent(id)}/test`, {
+      path,
+    }),
+  setJobNode: (ids: string[], node: string) =>
+    post<{ updated: string[]; skipped: Record<string, string> }>('/api/jobs/node', { ids, node }),
+  takeBack: (id: string) => post<QueueState>(`/api/queue/take-back/${encodeURIComponent(id)}`),
 
   jobs: () => get<JobSummary[]>('/api/jobs'),
   job: (id: string) => get<JobDetail>(`/api/jobs/${id}`),

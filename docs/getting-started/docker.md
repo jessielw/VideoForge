@@ -98,7 +98,11 @@ In the container's template, add a **Variable** for each setting:
 
 Unraid already passes `TZ`.
 
-Leave **Post Arguments** empty. Text there replaces the image's command.
+Leave **Post Arguments** empty, except on a [node](../configuration/nodes.md#a-node-in-docker). Text there replaces the image's command.
+
+## Run jobs on several computers
+
+The same image can run as a node, which does jobs for a VideoForge on another computer. See [Nodes: Docker](../configuration/nodes.md#docker).
 
 ## Update and inspect logs
 

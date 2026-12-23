@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 from pathlib import Path
+import struct
 
 from auto_qpf import Chapter, read_chapter_file, to_ogm
 from conftest import audio, plan_for, simulate_output, source, sub
@@ -23,6 +24,7 @@ from videoforge.core.models import (
     TrackOverride,
     VideoInfo,
 )
+from videoforge.core.mp4 import late_edits
 from videoforge.core.pipeline.build import build_steps, mp4_audio_steps, mp4_subtitle_steps, output_path
 from videoforge.core.video.color import ContainerColor
 from videoforge.rule_sets.manual import ManualRuleSet, output_matches_plan
@@ -101,6 +103,93 @@ def test_mp4box_command():
     ]
     assert argv[argv.index("-chap") + 1] == str(Path("work/chapters_chapters.txt"))
     assert argv[-4:] == ["-tmp", "D:\\tmp dir", "-new", "out.mp4.partial"]
+
+
+def _box(kind: bytes, *payload: bytes) -> bytes:
+    body = b"".join(payload)
+    return struct.pack(">I4s", 8 + len(body), kind) + body
+
+
+def _late_mp4(path: Path, edits: list[tuple[int, int]], version: int = 0) -> Path:
+    """An MP4's headers: track 3 with these (duration, media start) edits, after a track without any."""
+    dates = bytes([version, 0, 0, 0]) + bytes(16 if version else 8)
+    elst = bytes([version, 0, 0, 0]) + struct.pack(">I", len(edits))
+    elst += b"".join(struct.pack(">Qqi" if version else ">Iii", *e, 1 << 16) for e in edits)
+    media = _box(b"mdia", _box(b"mdhd", dates, struct.pack(">I", 12288)))
+    path.write_bytes(
+        _box(b"ftyp", b"isom")
+        + _box(b"mdat", bytes(100))
+        + _box(
+            b"moov",
+            _box(b"mvhd", dates, struct.pack(">I", 1000)),
+            _box(b"trak", _box(b"tkhd", dates, struct.pack(">I", 1)), media),
+            _box(b"trak", _box(b"tkhd", dates, struct.pack(">I", 3)), _box(b"edts", _box(b"elst", elst)), media),
+        )
+    )
+    return path
+
+
+@pytest.mark.parametrize("version", [0, 1])
+def test_late_edits(tmp_path, version):
+    def read(*edits):
+        return late_edits(_late_mp4(tmp_path / "a.mp4", list(edits), version))
+
+    assert read((417, -1), (1000, 1024)) == {3: (1000, 1000, 1024, 12288)}
+    assert read((417, -1), (0, 0)) == {3: (0, 1000, 0, 12288)}  # no B-frames, fragmented
+    assert read((1000, 1024)) == {}  # starts at 0
+    assert read((417, -1), (500, 0), (500, 9000)) == {}  # plays two parts
+    cut = tmp_path / "cut.mp4"
+    cut.write_bytes((tmp_path / "a.mp4").read_bytes()[:-20])
+    assert late_edits(cut) == {} and late_edits(tmp_path / "missing.mp4") == {}
+
+
+def test_mp4box_starts_a_late_reused_video_at_zero():
+    plan = mp4_plan()
+    plan.encode_path = Path("donor.mp4")
+
+    def video(edit):
+        plan.encode_video = VideoInfo(1920, 1080, id=2, number=3, late_edit=edit)
+        return adds(mp4box_command(plan, {}, Path("out.mp4.partial"), "MP4Box", RAW))[0]
+
+    assert video(()) == "donor.mp4#trackID=3:hdr=none:lang=en-US:name="
+    assert video((1000, 1000, 1024, 12288)) == (
+        "donor.mp4#trackID=3:edits=re0-1000/1000,1024/12288:hdr=none:lang=en-US:name="
+    )
+    assert video((0, 1000, 0, 12288)).startswith("donor.mp4#trackID=3:edits=re0,0/12288:")
+
+
+def test_mp4box_lines_up_tracks_copied_from_an_mp4_whose_video_starts_late():
+    """Tracks as late as the video start at 0 with the encode; another gets its delay to the video."""
+    plan = mp4_plan(subs=[sub(F.TX3G, "en", "English", index=0)])
+    plan.source.container, plan.source.video.start_ms = "MP4/QuickTime", 0
+    edit = (3000, 1000, 0, 48000)
+    a, s = plan.audio[0].source, plan.subs[0].source
+    a.delay_ms, a.late_edit, s.delay_ms, s.late_edit = 0, edit, 0, edit
+
+    def copied():
+        _, first, *_, last = adds(mp4box_command(plan, {1: Path("a.m4a")}, Path("out.mp4"), "MP4Box", RAW))
+        return first, last
+
+    assert all(":edits=re0-3000/1000,0/48000" in t and "delay=" not in t for t in copied())
+    a.delay_ms, s.delay_ms = -20, 500
+    first, last = copied()
+    assert ":delay=-20" in first and ":delay=500" in last and "edits=" not in first + last
+    s.delay_ms, s.late_edit = -40, ()
+    assert "delay=" not in copied()[1]
+
+
+def test_timed_text_that_starts_before_a_late_video_is_retimed(tmp_path):
+    plan = mp4_plan(subs=[sub(F.TX3G, "en", "English", index=0)])
+    plan.source.path, plan.source.container = tmp_path / "Movie.mp4", "MP4/QuickTime"
+    app = load_app_config()
+    assert mp4_subtitle_steps(plan, tmp_path, app) == ([], plan)  # copied as it is
+    plan.subs[0].source.delay_ms = -83
+    assert mp4_subtitle_steps(plan, tmp_path, app) == ([], plan)  # too little to lose its styling for
+    plan.subs[0].source.delay_ms = -500
+    steps, local = mp4_subtitle_steps(plan, tmp_path, app)
+    assert [s.id for s in steps] == ["subs.1.remux", "subs.1.extract"]
+    assert ":-500" in " ".join(steps[0].argvs[0])
+    assert local.subs[0].source.external_path == tmp_path / "subtitle.1.srt" and plan.subs[0].source.format is F.TX3G
 
 
 @pytest.mark.parametrize("start_ms", [0, 500])

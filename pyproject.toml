@@ -1,6 +1,6 @@
 [project]
 name = "videoforge"
-version = "0.3.5"
+version = "0.4.0"
 description = "Encode and mux job queue in the browser: VapourSynth, x264/x265, audio, subtitles, MKV / MP4"
 authors = [
     { name = "jessielw", email = "jessielw4049@gmail.com" }
@@ -17,10 +17,12 @@ dependencies = [
     "niquests>=3.21.5",
     "numpy>=2.5.5",
     "pillow>=13.0.0",
+    "psutil>=7.2.2",
     "pymediainfo>=8.0.0",
     "rich>=15.0.0",
     "uvicorn[standard]>=0.58.0",
     "vapoursynth>=82",
+    "websockets>=17.2",
 ]
 
 [project.scripts]
@@ -39,6 +41,7 @@ manual = "videoforge.rule_sets.manual:ManualRuleSet"
 
 [project.optional-dependencies]
 desktop = [
+    "customtkinter>=6.0.0",
     "pystray>=0.19.5",
 ]
 # Python filter scripts for VapourSynth scripts (the Docker image and the portable build have them). The
