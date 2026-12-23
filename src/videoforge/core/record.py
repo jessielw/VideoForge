@@ -358,7 +358,7 @@ def _subs(plan: Plan, container: str) -> list[dict[str, Any]]:
                 "index": pos,
                 "track": first + pos,
                 "source": ref,
-                "format": muxer.written_format(src.format).value,  # as the output holds it (MP4: SRT -> tx3g)
+                "format": muxer.written_format(src.format).value,  # as the output holds it (SRT <-> tx3g)
                 "language": s.language,
                 "title": s.title,
                 **_flags(s),

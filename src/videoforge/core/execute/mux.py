@@ -532,7 +532,7 @@ class MkvMerge:
         return []
 
     def written_format(self, fmt: SubFormat) -> SubFormat:
-        return fmt
+        return SubFormat.SRT if fmt is SubFormat.TX3G else fmt  # mkvmerge converts an MP4's timed text
 
 
 class Mp4Box:

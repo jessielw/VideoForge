@@ -193,7 +193,7 @@ One entry per output track, in output order. `index` is the position among that 
 }
 ```
 
-Subtitle entries have `format` (`"srt"`, `"pgs"`, `"ass"`, `"tx3g"`, ...: as the output holds it, so an SRT muxed into MP4 is `"tx3g"`; `source.format` is what it was) instead of the audio fields after `source`, and the same language, title and flags. For a track of the source, `source.id` and `source.index` are what `mkvmerge -J` and ffmpeg (`a:N` / `s:N`) call it; add 1 for a 1-based count.
+Subtitle entries have `format` (`"srt"`, `"pgs"`, `"ass"`, `"tx3g"`, ...: as the output holds it, so an SRT muxed into MP4 is `"tx3g"`, and an MP4's `"tx3g"` muxed into MKV is `"srt"`; `source.format` is what it was) instead of the audio fields after `source`, and the same language, title and flags. For a track of the source, `source.id` and `source.index` are what `mkvmerge -J` and ffmpeg (`a:N` / `s:N`) call it; add 1 for a 1-based count.
 
 ### `chapters`
 
