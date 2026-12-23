@@ -21,6 +21,7 @@ VideoForge combines VapourSynth processing, video and audio encoding, subtitle s
 | Run or develop from a checkout | [From source](getting-started/source.md) |
 | Encode your first file | [Your first job](getting-started/first-job.md) |
 | Reuse settings across episodes | [Templates](usage/templates.md) |
+| Run jobs on several computers | [Nodes](configuration/nodes.md) |
 | Fix a failed job | [Troubleshooting](reference/troubleshooting.md) |
 
 ## The workflow
@@ -33,7 +34,7 @@ Source → Index → VapourSynth → Video encode ─┐
 
 - **Video:** crop, resize, CPU filters, editable VapourSynth scripts, x264, x265, VP8, VP9, and SVT-AV1.
 - **Tracks:** copy or encode audio, make several outputs from one track, select subtitles, and set titles and flags.
-- **Queue:** batch indexing, pause and resume, per-step reuse, and persistent job settings.
+- **Queue:** batch indexing, pause and resume, per-step reuse, persistent job settings, and [nodes](configuration/nodes.md) to share the work between computers.
 - **Automation:** templates, notifications, command and webhook actions, and Python plugins.
 
 ## Current boundaries

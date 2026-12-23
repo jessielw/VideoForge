@@ -1,6 +1,6 @@
 # Queue and batch indexing
 
-The queue stores jobs and their settings in SQLite. One worker processes jobs in order; each job can run audio encodes alongside its video encode. A separate indexing lane prepares sources for preview and later encoding.
+The queue stores jobs and their settings in SQLite. Jobs run in order, on this computer and on any [nodes](../configuration/nodes.md) you add; each job can run audio encodes alongside its video encode. A separate indexing lane prepares sources for preview and later encoding.
 
 ## Add and edit a batch
 

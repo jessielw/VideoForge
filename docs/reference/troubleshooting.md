@@ -58,6 +58,36 @@ Reuse requires completed files and matching saved step information. Changes to s
 
 Saved **Settings** values override file defaults for the server. Reset the affected UI setting and restart after editing `videoforge.local.toml`. Confirm the file is beside the active `videoforge.toml`; in Docker that is `/app/videoforge.local.toml`.
 
+## A node doesn't connect
+
+**Settings → Nodes** on the hub and the node itself (its tray icon, terminal, or container log) each say what they know. See [Nodes](../configuration/nodes.md) for the setup.
+
+| It says | Do this |
+| --- | --- |
+| _No connection to http://…_ | Open that address in a browser on the node's computer. If it doesn't load, turn on [network access](../getting-started/windows.md#access-from-another-device) on the hub or [publish its port](../configuration/nodes.md#the-hub-in-docker), and allow it in the hub's firewall. `localhost` in `--hub` means the node's own computer |
+| _The hub refused this node's key_ | Copy the whole command again. If the key is lost, use **New key…** on the hub. A node with a wrong key tries again only every 5 minutes, so restart it after the fix |
+| _It runs VideoForge …, and this is …_ or _another build_ | Install the same release on both, then restart both |
+| _Another machine is connected with this node's key_ | Each computer needs a node of its own: add another one on the hub |
+| _The hub answered HTTP …_ | A proxy is in the way. See [Behind a reverse proxy](../configuration/nodes.md#behind-a-reverse-proxy) |
+| _This node is already running_ | It's already started on that computer with this data folder. Look for its tray icon, or another terminal |
+
+## A job doesn't run on a node
+
+While the queue runs, a queued job's row says why it waits.
+
+| It says | Do this |
+| --- | --- |
+| _doesn't have the rule set_, _has the rule set …, and this machine has …_ | Install the same one on both: [Rule sets](../configuration/nodes.md#rule-sets) |
+| _doesn't have x265_ (or another tool) | Set the tool's path in the node's own VideoForge, then restart the node |
+| _It runs another system than this machine_ | Choose **Mapped paths** or **No shared storage** in **Set up…** |
+| _is outside the folders it shares_ | Add the source's and the output's folders in **Set up…** |
+| _names a path it may not have_ | A script or extra argument has a path in it. Use **Same paths**, or run the job on the hub |
+| _Its edited commands are for This machine_ | Jobs with [edited commands](../usage/commands.md) run only on the hub |
+
+If the job starts and fails at once with _This node can't open_, _isn't the file the hub sees_, or _see different files_, a mapped folder points to the wrong place. **Test** it in **Set up…**. For a node on Windows, a drive letter such as `Z:` has to be connected for the user the node runs as; a network path (`\\server\media`) avoids that.
+
+If uploads fail with _HTTP 413_, a proxy refuses pieces of that size. See [Behind a reverse proxy](../configuration/nodes.md#behind-a-reverse-proxy).
+
 ## Report a reproducible issue
 
 Use [GitHub Issues](https://github.com/jessielw/VideoForge/issues) and include the VideoForge version, installation type, source container and codecs, failing step, and the relevant log excerpt. Remove private paths, notification URLs, webhook tokens, and license details before sharing.

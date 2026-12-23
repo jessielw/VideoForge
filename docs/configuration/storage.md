@@ -68,7 +68,7 @@ The source key includes the full source path, so files with the same name from d
 
 ## Cleanup
 
-**Settings → Files & folders → Work folders** can delete a done job's working files automatically. When jobs work beside their source, cleanup waits until no other job in the queue uses that folder. VideoForge copies records and text logs to the data folder's `records/` first. The queue-wide event stream keeps the same events until it rotates.
+**Settings → Files & folders → Work folders** can delete a done job's working files automatically. When jobs work beside their source, cleanup waits until no other job in the queue uses that folder. VideoForge copies records and text logs to the data folder's `records/` first. The queue-wide event stream keeps the same events until it rotates. Work folders that [nodes](nodes.md#work-folders) made for the source are deleted too.
 
 With a global work folder, cleanup removes the selected job's folder and keeps the shared source files under `_shared/` for future jobs. To clear those files as well, stop VideoForge and delete the corresponding source folder under `_shared/`. VideoForge will rebuild its index and other source files when it needs them.
 

@@ -58,7 +58,7 @@ To have this PC run jobs for a VideoForge on another computer, right-click the t
 
 Stop VideoForge before updating. Extract a new release into a new folder and transfer your tool user-supplied files (DEE, its license, Apple runtime, custom plugins) and `videoforge.local.toml` if you use one. Keep the new release's bundled tools and notices. The queue, templates, and saved settings normally live separately in `%APPDATA%\VideoForge`.
 
-Back up that data folder before changing versions; see [Storage and backups](../configuration/storage.md).
+If you use nodes, [update them together](../configuration/nodes.md#update) with the hub. Back up that data folder before changing versions; see [Storage and backups](../configuration/storage.md).
 
 ## Build your own ZIP
 
