@@ -48,6 +48,12 @@ def list_nodes(request: Request) -> dict[str, Any]:
     return _state(request)
 
 
+@router.get("/usage")
+def usage(request: Request) -> dict[str, Any]:
+    """How busy each connected machine is (usage.py): id -> its CPU, memory and temperature, None when not told yet."""
+    return nodes_of(request).usage()
+
+
 @router.post("")
 def add_node(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     """{name, access}: a new node. `key` is in this answer only."""

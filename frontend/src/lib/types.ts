@@ -175,8 +175,16 @@ export interface Machine {
   version: string | null
   windows: boolean | null // null: it never connected
   work_root: string | null
-  rule_sets: string[]
+  rule_sets: { id: string; version: string; problem: string }[] // problem: it isn't the one this machine has
   tools: Record<string, string> // the ones it found, with their version once it's read
+}
+
+// How busy a machine is.
+export interface MachineUsage {
+  cpu: number | null // percent, of all its cores; null: not measured yet
+  ram_used: number // bytes
+  ram_total: number
+  temperature: number | null // the CPU's, in °C; null: its system doesn't tell it
 }
 
 export interface NodesState {

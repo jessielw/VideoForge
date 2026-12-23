@@ -821,6 +821,73 @@ def test_who_may_connect(tmp_path):
     store.close()
 
 
+def test_a_rule_set_has_to_be_the_same_one(setup):
+    """Its checks and audio settings run on the node: another version would make the job by other rules."""
+    hub, node = setup
+    m = node()
+    [job] = hub.add_jobs("S01E01", node=m.id)
+    [rule_set] = [i for i in hub.nodes.link(m.id).rule_sets if i == hub.job(job)["rule_set"]]
+    here = hub.nodes.rule_sets[rule_set]
+    m.stop()
+
+    def problem(theirs: dict[str, dict[str, str]]) -> str:
+        m.agent = Agent(m.hub.url, m.key, m.name, APP, m.home, services=NodeServices(m.run, rule_sets=lambda: theirs))
+        m.thread = threading.Thread(target=m.agent.serve, daemon=True)
+        m.thread.start()
+        until(lambda: hub.nodes.online(m.id))
+        found = hub.nodes.rule_set_problem(hub.nodes.get(m.id), hub.nodes.link(m.id), rule_set)
+        shown = {r["id"]: r["problem"] for r in hub.nodes.view()[1]["rule_sets"]}
+        assert shown.get(rule_set, found) == found
+        entry = hub.queue.get(job)
+        assert (hub.queue._unable(entry, hub.nodes.get(m.id)) == found) or not found
+        m.stop()
+        return found
+
+    assert "doesn't have the rule set" in problem({})
+    assert "0.0.1, and this machine has" in problem({rule_set: {"version": "0.0.1", "build": here["build"]}})
+    assert "another build" in problem({rule_set: here | {"build": "0123456789ab"}})
+    assert problem({rule_set: dict(here)}) == ""
+
+
+def test_an_installed_rule_set_is_known_by_its_code(tmp_path, monkeypatch):
+    from videoforge import rule_sets
+
+    def install(folder: str, code: str, version: str = "1.2") -> dict[str, str]:
+        root = tmp_path / folder / "mine"
+        (root / f"mine_{folder}").mkdir(parents=True)
+        (root / f"mine_{folder}" / "__init__.py").write_text(code, encoding="utf-8")
+        (root / "videoforge-plugin.toml").write_text(
+            f'id = "mine"\nmodule = "mine_{folder}"\nrule_set = "Mine"\nversion = "{version}"\napi_version = 1\n',
+            encoding="utf-8",
+        )
+        rule_sets.use_folder(tmp_path / folder)
+        return rule_sets.installed()["mine"]
+
+    monkeypatch.setattr("sys.path", list(os.sys.path))  # type: ignore[attr-defined]
+    try:
+        one = install("one", "x = 1\n")
+        assert one["version"] == "1.2" and one["build"]
+        assert install("same", "x = 1\n") == one
+        assert install("edited", "x = 2\n")["build"] != one["build"]
+        assert install("newer", "x = 1\n", "1.3") == one | {"version": "1.3"}
+        assert rule_sets.installed()["manual"]["build"] == ""
+    finally:
+        rule_sets.use_folder(None)
+
+
+def test_the_hub_knows_how_busy_its_machines_are(setup, monkeypatch):
+    monkeypatch.setattr("videoforge.node.agent.USAGE", 0.05)
+    hub, node = setup
+    m = node()
+    until(lambda: hub.http.get("/api/nodes/usage").json()[m.id])
+    usage = hub.http.get("/api/nodes/usage").json()
+    for said in (usage[LOCAL], usage[m.id]):
+        assert said.keys() == {"cpu", "ram_used", "ram_total", "temperature"}
+        assert 0 < said["ram_used"] <= said["ram_total"]
+    m.stop()
+    assert m.id not in hub.http.get("/api/nodes/usage").json()
+
+
 def test_a_build_is_the_same_on_every_system(tmp_path):
     from videoforge import fingerprint
 

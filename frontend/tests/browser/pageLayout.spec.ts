@@ -134,6 +134,7 @@ async function layoutFixture(
       '/api/jobs': [],
       '/api/rule-sets': [ruleSet, ...more],
       '/api/nodes': { nodes: [], default: '' },
+      '/api/nodes/usage': {},
       '/api/health': { ok: true, version: 'test' },
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/presets': {

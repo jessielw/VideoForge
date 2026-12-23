@@ -26,9 +26,11 @@ from videoforge.core.job import RemoteRun
 from videoforge.core.path_map import Access, PathMap, PathRule, absolute
 from videoforge.core.plan_io import from_json, to_json
 from videoforge.node.protocol import PROTOCOL, split_key
+from videoforge.rule_sets import installed
 from videoforge.server.concurrency import Concurrency
 from videoforge.server.events import EventHub
 from videoforge.server.store import Store
+from videoforge.usage import Meter
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +73,12 @@ class Link:
     hello: dict[str, Any]
     since: float = field(default_factory=time.time)
     versions: dict[str, str] = field(default_factory=dict)
+    usage: dict[str, Any] | None = None  # the newest (usage.py); None until it's told
+
+    @property
+    def rule_sets(self) -> dict[str, dict[str, str]]:
+        """The node's: id -> its version and build (rule_sets.installed)."""
+        return self.hello.get("rule_sets") or {}
 
 
 @dataclass(eq=False)
@@ -92,6 +100,8 @@ class Nodes:
     def __init__(self, store: Store, events: EventHub) -> None:
         self.store, self.events = store, events
         build()  # read now: files updated later aren't the code that's running
+        self.rule_sets = installed()
+        self._meter = Meter()
         self._lock = threading.RLock()
         self.changed: Callable[[], None] = lambda: None  # the queue's: who can take a job may have changed
         self._nodes: dict[str, Node] = {}
@@ -346,6 +356,8 @@ class Nodes:
         elif kind == "tools":
             link.versions = {str(k): str(v) for k, v in (message.get("versions") or {}).items()}
             self.events.publish("nodes")
+        elif kind == "usage":
+            link.usage = {k: message.get(k) for k in ("cpu", "ram_used", "ram_total", "temperature")}
         elif kind == "reply" and (waiting := self._replies.get(str(message.get("id")))):
             waiting.put(message)
 
@@ -384,6 +396,24 @@ class Nodes:
             return self._problems.get(node.id) or f"{node.name} is offline"
         return ""
 
+    def rule_set_problem(self, node: Node, link: Link | None, rule_set: str) -> str:
+        """Why a node can't run a rule set's jobs: it isn't there, or isn't the one here (its checks and audio settings
+        would be other ones). "" when it can."""
+        theirs, ours = (link.rule_sets if link else {}).get(rule_set), self.rule_sets.get(rule_set)
+        if theirs is None:
+            return f"{node.name} doesn't have the rule set {rule_set}"
+        if ours is None or theirs == ours:
+            return ""
+        there, here = theirs.get("version") or "no version", ours["version"] or "no version"
+        if there != here:
+            return f"{node.name} has the rule set {rule_set} {there}, and this machine has {here}. Install the same one on both"
+        return f"{node.name} has another build of the rule set {rule_set} {here}. Install the same one on both"
+
+    def usage(self) -> dict[str, dict[str, Any] | None]:
+        """How busy each connected machine is; None for one that hasn't told yet."""
+        with self._lock:
+            return {LOCAL: self._meter.read()} | {i: link.usage for i, link in self._links.items()}
+
     def view(self) -> list[dict[str, Any]]:
         """Every machine for the page."""
         out = []
@@ -408,7 +438,14 @@ class Nodes:
                         "version": version() if n.local else hello.get("version"),
                         "windows": n.windows,
                         "work_root": hello.get("work_root"),
-                        "rule_sets": hello.get("rule_sets") or [],
+                        "rule_sets": [
+                            {
+                                "id": i,
+                                "version": r.get("version", ""),
+                                "problem": self.rule_set_problem(n, link, i),
+                            }
+                            for i, r in (link.rule_sets if link else {}).items()
+                        ],
                         "tools": link.versions | {t: link.versions.get(t, "") for t in hello.get("tools") or []}
                         if link
                         else {},

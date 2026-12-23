@@ -39,6 +39,7 @@ from videoforge.node.cache import Cache
 from videoforge.node.protocol import BATCH, CONNECT_PATH, MAX_MESSAGE, PROTOCOL, dumps, loads
 from videoforge.node.spool import Spool, saved_runs
 from videoforge.node.transfer import HubFiles, TransferError
+from videoforge.usage import Meter
 
 if TYPE_CHECKING:
     from videoforge.core.rule_set import RuleSet
@@ -48,6 +49,7 @@ RECONNECT = (1.0, 30.0)  # seconds between tries, doubling from the first to the
 # ... with a key the hub refuses: rarely, since wrong keys count like wrong passwords, and would lock this address
 # out of the hub's page too
 WRONG_KEY = 300.0
+USAGE = 3.0  # seconds between two messages on how busy this computer is
 LOCAL_PROFILE = "Node"  # the profile folder in a node's own work folder
 GB = 1024**3
 
@@ -62,7 +64,7 @@ class Services:
 
     run: Callable[..., JobResult] = run_job
     rule_set: Callable[[str], RuleSet] | None = None
-    rule_set_ids: Callable[[], list[str]] | None = None
+    rule_sets: Callable[[], dict[str, dict[str, str]]] | None = None  # rule_sets.installed
     versions: Callable[[Tools, list[str]], dict[str, str]] = versions
 
 
@@ -98,6 +100,11 @@ class Agent:
         self.cache = Cache(cache_dir or data_dir / "cache")
         self.runs_dir = data_dir / "runs"
         self.services = services or Services()
+        if self.services.rule_sets is None:
+            from videoforge.rule_sets import installed
+
+            self.services.rule_sets = installed
+        self.rule_sets = self.services.rule_sets()  # now, like build()
         self.reconnect = reconnect
         self.instance = uuid.uuid4().hex  # tells this process from another one using its key
         self.connected = threading.Event()
@@ -175,6 +182,7 @@ class Agent:
             sender = threading.Thread(target=self._send, args=(ws, over), name="node-send", daemon=True)
             sender.start()
             threading.Thread(target=self._tell_tools, name="node-tools", daemon=True).start()
+            threading.Thread(target=self._tell_usage, args=(over,), name="node-usage", daemon=True).start()
             try:
                 for text in ws:
                     self._received(loads(text))
@@ -186,9 +194,6 @@ class Agent:
                 sender.join(5)
 
     def _hello(self) -> dict[str, Any]:
-        ids = self.services.rule_set_ids
-        if ids is None:
-            from videoforge.rule_sets import rule_set_ids as ids
         with self._cond:
             runs = [r.id for r in self._runs.values() if not r.dropped]
         return {
@@ -199,7 +204,7 @@ class Agent:
             "instance": self.instance,
             "name": self.name,
             "windows": os.name == "nt",
-            "rule_sets": ids(),
+            "rule_sets": self.rule_sets,
             "allow_commands": self.app.allow_commands,
             "tools": [n for n in Tools.__dataclass_fields__ if find(n, getattr(self.app.tools, n))],
             "work_root": str(self.work_root) if self.work_root else None,
@@ -214,6 +219,14 @@ class Agent:
             logger.exception("Couldn't read the tools' versions")
             return
         self._post({"type": "tools", "versions": {k: v for k, v in found.items() if v}})
+
+    def _tell_usage(self, over: threading.Event) -> None:
+        try:
+            meter = Meter()
+            while not over.wait(USAGE):
+                self._post({"type": "usage", **meter.read()})
+        except Exception:  # the jobs go on without it
+            logger.exception("Couldn't read this computer's usage")
 
     def _post(self, message: dict[str, Any]) -> None:
         with self._cond:

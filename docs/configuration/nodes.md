@@ -5,7 +5,7 @@ One VideoForge can run its queue on several computers. The one whose page you op
 ## Add a node
 
 1. Make sure the other computer can reach the hub. VideoForge listens only on its own computer until you turn on [network access](../getting-started/windows.md#access-from-another-device), use `--host 0.0.0.0`, or publish the port in Docker.
-2. Install the **same version** of VideoForge on the other computer. The hub refuses any other version, and any other build of the same one, such as a source checkout at another commit. After an update, restart both. A rule set or plugin that a job uses should be the same version on both too; the hub checks only that the node has the rule set.
+2. Install the **same version** of VideoForge on the other computer. The hub refuses any other version, and any other build of the same one, such as a source checkout at another commit. After an update, restart both. A job's [rule set](#rule-sets) has to be the same on both too.
 3. On the hub, open **Settings → Nodes → Add node…**, enter a name, and choose [how it gets your files](#how-a-node-gets-your-files).
 4. Copy the command. The key in it is shown only once; **New key…** makes another.
 5. Use it on the other computer:
@@ -21,7 +21,17 @@ In a Windows portable build, use `.\videoforge.cmd` in place of `videoforge`; fr
 
 The dialog says when the node is connected. It keeps reconnecting by itself until you stop it. See [Command line](../reference/cli.md#node) for every option.
 
-A node uses the tool paths and rule set plugins of the VideoForge on its own computer. Set them there, then start the node again. **Set up…** on the hub lists the tools it found.
+A node uses the tool paths and rule set plugins of the VideoForge on its own computer. Set them there, then start the node again. **Set up…** on the hub lists the rule sets and tools it found.
+
+### Rule sets
+
+A rule set's checks and audio settings run on the node, so a job goes only to a node with the same version of its rule set, and the same code. If they differ, **Settings → Nodes** says which version each side has, and that rule set's jobs run on the other machines meanwhile. Install the same ZIP on both (**Settings → Plugins**), then restart both. A rule set shipped [without source](../plugins.md#ship-it-without-source) is compared by its version number and its settings files, since compiled code differs between systems.
+
+## See how busy the machines are
+
+**Settings → Nodes** shows each connected machine's CPU and memory use, the hub's included, and updates every few seconds while the page is open. In Docker, these are the whole computer's.
+
+The CPU temperature shows where the system reports it: usually Linux on real hardware. Windows gives it only to programs with their own driver, and virtual machines rarely have it, so it's left out there.
 
 ## In the Windows tray
 

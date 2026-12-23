@@ -32,6 +32,7 @@ import type {
   FilterStep,
   NamePolicy,
   NodeAccess,
+  MachineUsage,
   NodesState,
   Machine,
   NameTokens,
@@ -356,6 +357,7 @@ export const api = {
 
   // The machines jobs run on. A new node's key, and a new key, are in that answer only.
   nodes: () => get<NodesState>('/api/nodes'),
+  nodesUsage: () => get<Record<string, MachineUsage | null>>('/api/nodes/usage'), // the connected ones, by id
   addNode: (name: string, access: NodeAccess) =>
     post<NodesState & { id: string; key: string }>('/api/nodes', { name, access }),
   updateNode: (

@@ -124,6 +124,7 @@ async function fixture(page: Page, extra: Partial<ConfigState> = {}) {
       '/api/jobs': [],
       '/api/rule-sets': [ruleSet],
       '/api/nodes': { nodes: [], default: '' },
+      '/api/nodes/usage': {},
       '/api/health': { ok: true, version: 'test' },
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/presets': {

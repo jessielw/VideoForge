@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **[Nodes](https://jessielw.github.io/VideoForge/configuration/nodes/)** (Settings → Nodes): run the queue on several computers from one page. Start `videoforge node` on another computer, and jobs go to the first free machine, or the one you choose with **Run on** (New jobs, and the Queue's menus). A node can use the same paths, other paths to the same share, or no shared storage at all: then it downloads the source and uploads the result. It goes on encoding if the connection drops or VideoForge restarts. On Windows, **Run as a node…** in the tray sets a computer up as a node, and can start it when you log in.
+- **[Nodes](https://jessielw.github.io/VideoForge/configuration/nodes/)** (Settings → Nodes): run the queue on several computers from one page. Start `videoforge node` on another computer, and jobs go to the first free machine, or the one you choose with **Run on** (New jobs, and the Queue's menus). A node can use the same paths, other paths to the same share, or no shared storage at all: then it downloads the source and uploads the result. It goes on encoding if the connection drops or VideoForge restarts. On Windows, **Run as a node…** in the tray sets a computer up as a node, and can start it when you log in. **Settings → Nodes** shows each machine's CPU and memory use, with the CPU temperature where its system reports it. A job goes only to a node that has the same version of its rule set.
 
 ### Changed
 

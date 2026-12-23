@@ -3,6 +3,7 @@
 Node -> hub
   hello     who it is: version, system, tools, rule sets, the runs it holds (active, or not yet confirmed)
   tools     its tools' versions, once read
+  usage     its CPU, memory and temperature (usage.py), every few seconds
   events    {run, events: [{seq, kind, ...}]}: what a run did, in order; the node keeps them until forget
   live      {run, kind, ...}: progress; a lost one doesn't matter
   reply     {id, ok, ...}: the answer to a request

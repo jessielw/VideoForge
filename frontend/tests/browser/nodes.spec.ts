@@ -1,6 +1,6 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import type { JobSummary, Machine, NodesState } from '../../src/lib/types.ts'
+import type { JobSummary, Machine, MachineUsage, NodesState } from '../../src/lib/types.ts'
 import { authStatus } from './authStatus.ts'
 
 const KEY = '0123456789ab.secretsecretsecretsecretsecretsecret'
@@ -21,7 +21,7 @@ const machine = (id: string, extra: Partial<Machine> = {}): Machine => ({
   version: 'test',
   windows: false,
   work_root: null,
-  rule_sets: ['manual'],
+  rule_sets: [{ id: 'manual', version: 'test', problem: '' }],
   tools: { x264: 'x264 0.165' },
   ...extra,
 })
@@ -65,6 +65,7 @@ async function fixture(page: Page, nodes: Machine[], jobs: JobSummary[] = []) {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const state: NodesState = { nodes, default: '' }
+  const usage: Record<string, MachineUsage | null> = {}
   const calls: { method: string; path: string; body: Record<string, unknown> }[] = []
   let socket: WebSocketRoute | undefined
   await page.routeWebSocket('**/api/events', (ws) => {
@@ -111,6 +112,7 @@ async function fixture(page: Page, nodes: Machine[], jobs: JobSummary[] = []) {
       state.nodes.push(machine('new', { name: body.name, access: body.access, online: false, seen: null }))
       return route.fulfill({ json: { ...state, id: 'new', key: KEY } })
     }
+    if (path === '/api/nodes/usage') return route.fulfill({ json: usage })
     if (path === '/api/nodes/order') state.nodes.sort((a, b) => body.ids.indexOf(a.id) - body.ids.indexOf(b.id))
     else if (path === '/api/nodes/default') state.default = body.node
     else if (path.endsWith('/test'))
@@ -131,7 +133,7 @@ async function fixture(page: Page, nodes: Machine[], jobs: JobSummary[] = []) {
     if (/^\/api\/jobs\/\w+$/.test(path) && method === 'GET') return
     return route.fulfill({ json: replies[path] ?? {} })
   })
-  return { errors, calls, state, tell: (event: object) => socket!.send(JSON.stringify(event)) }
+  return { errors, calls, state, usage, tell: (event: object) => socket!.send(JSON.stringify(event)) }
 }
 
 async function settings(page: Page) {
@@ -208,10 +210,48 @@ test('machines are ordered, turned off, set up and removed', async ({ page }) =>
   expect(errors).toEqual([])
 })
 
+const GB = 2 ** 30
+const PROBLEM = 'a has the rule set mine 0.3.0, and this machine has 0.2.0. Install the same one on both'
+
+test('each machine shows how busy it is, and a rule set that is not the one here', async ({ page }) => {
+  const mine = { id: 'mine', version: '0.3.0', problem: PROBLEM }
+  const { errors, usage } = await fixture(page, [
+    local,
+    machine('a', { rule_sets: [mine] }),
+    machine('b', { online: false }),
+  ])
+  usage.local = { cpu: null, ram_used: 8 * GB, ram_total: 32 * GB, temperature: null }
+  usage.a = { cpu: 96.6, ram_used: 12.14 * GB, ram_total: 16 * GB, temperature: 71.4 }
+  await page.clock.install()
+  await settings(page)
+  const [here, a, b] = ['This machine', 'a', 'b'].map((name) => page.getByRole('listitem', { name, exact: true }))
+  await expect(a.getByRole('meter', { name: 'a CPU' })).toHaveAttribute('value', '96.6')
+  await expect(a).toContainText('97%')
+  await expect(a).toContainText('12.1 of 16.0 GB')
+  await expect(a).toContainText('CPU temperature 71 °C')
+  await expect(a).toContainText(PROBLEM)
+  await expect(here).toContainText('…')
+  await expect(here).not.toContainText('temperature')
+  await expect(b.getByRole('meter')).toHaveCount(0)
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+
+  usage.local.cpu = 12
+  await page.clock.runFor(3100)
+  await expect(here).toContainText('12%')
+  await page.getByRole('button', { name: 'Set up a' }).click()
+  await expect(page.getByRole('dialog')).toContainText('mine 0.3.0')
+  expect(errors).toEqual([])
+})
+
 test('on a phone the machines fit the window', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 })
-  const { errors } = await fixture(page, [local, machine('a', { problem: 'It runs VideoForge 0.1', online: false })])
+  const { errors, usage } = await fixture(page, [
+    local,
+    machine('a', { problem: 'It runs VideoForge 0.1', online: false }),
+  ])
+  usage.local = { cpu: 100, ram_used: 100 * GB, ram_total: 128 * GB, temperature: 71 }
   await settings(page)
+  await expect(page.getByText('CPU temperature 71 °C')).toBeVisible()
   const list = page.getByRole('region', { name: 'Machines' })
   const { scroll, client } = await list.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }))
   expect(scroll).toBeLessThanOrEqual(client)

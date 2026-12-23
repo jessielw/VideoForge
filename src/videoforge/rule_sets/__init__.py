@@ -24,10 +24,12 @@ from collections.abc import Collection
 from functools import cache
 import importlib
 from importlib.metadata import entry_points
+from importlib.util import find_spec
 import logging
 from pathlib import Path
 import sys
 
+from videoforge import fingerprint, version
 from videoforge.core.rule_set import RuleSet
 from videoforge.plugins.loader import VENDOR, _is_below
 from videoforge.plugins.manifest import MANIFEST, PluginError, read_manifest
@@ -41,6 +43,7 @@ _BUILTINS = {BUILTIN: "videoforge.rule_sets.manual:ManualRuleSet"}
 _folder: Path | None = None
 _disabled: frozenset[str] = frozenset()
 _failures: dict[str, str] = {}
+_versions: dict[str, str] = {}
 
 
 class UnknownRuleSet(KeyError):
@@ -54,6 +57,7 @@ def use_folder(folder: Path | None, disabled: Collection[str] = ()) -> None:
     _folder, _disabled = folder, frozenset(disabled)
     registry.cache_clear()
     get_rule_set.cache_clear()
+    installed.cache_clear()
 
 
 def folder_failures() -> dict[str, str]:
@@ -93,13 +97,17 @@ def _folder_rule_sets() -> dict[str, str]:
             if path.is_dir() and str(path) not in sys.path:
                 sys.path.append(str(path))  # after VideoForge's own packages: it can't replace them
         found[m.id] = f"{m.module}:{m.rule_set}"
+        _versions[m.id] = m.version
     return found
 
 
 @cache
 def registry() -> dict[str, str]:
     """Rule set id -> "module:Class"; the built-in first, then the installed ones by id."""
-    found = {ep.name: ep.value for ep in entry_points(group=ENTRY_POINT_GROUP)}
+    entries = list(entry_points(group=ENTRY_POINT_GROUP))
+    found = {ep.name: ep.value for ep in entries}
+    _versions.clear()
+    _versions.update({ep.name: ep.dist.version for ep in entries if ep.dist})
     found.update(_folder_rule_sets())
     found.update(_BUILTINS)  # also present when running from a checkout that was never installed
     return {pid: found[pid] for pid in sorted(found, key=lambda p: (p not in _BUILTINS, p))}
@@ -107,6 +115,31 @@ def registry() -> dict[str, str]:
 
 def rule_set_ids() -> list[str]:
     return list(registry())
+
+
+@cache
+def installed() -> dict[str, dict[str, str]]:
+    """Every rule set's version, and a fingerprint of its code ("build"), to tell whether another machine has the same
+    one. Call it at start: files updated later aren't the code that's running."""
+    return {
+        pid: {"version": version(), "build": ""}  # part of VideoForge, which has its own build()
+        if pid in _BUILTINS
+        else {"version": _versions.get(pid, ""), "build": _code(target)}
+        for pid, target in registry().items()
+    }
+
+
+def _code(target: str) -> str:
+    """The fingerprint of the package a rule set is in, without importing it. Compiled files don't count: they differ
+    between systems and Python versions."""
+    module = target.partition(":")[0].partition(".")[0]
+    try:
+        spec = find_spec(module)
+        folders = list(spec.submodule_search_locations or []) if spec else []
+        return fingerprint(Path(folders[0])) if folders else ""
+    except (OSError, ValueError, ImportError) as ex:
+        logger.warning("Can't read the rule set package %s: %s", module, ex)
+        return ""
 
 
 def default_rule_set_id(configured: str | None, ids: list[str] | None = None) -> str:

@@ -18,7 +18,7 @@
   import { copyText } from '../lib/clipboard'
   import { moved, nodeCommand, nodeStatus, onlyLocal } from '../lib/nodes'
   import { app } from '../lib/state.svelte'
-  import type { Machine, NodeAccess, NodeRule, NodesState } from '../lib/types'
+  import type { Machine, MachineUsage, NodeAccess, NodeRule, NodesState } from '../lib/types'
 
   const ACCESS: { id: NodeAccess; label: string; about: string }[] = [
     { id: 'same', label: 'Same paths', about: 'It sees your files at the same paths as this machine.' },
@@ -26,7 +26,9 @@
     { id: 'transfer', label: 'No shared storage', about: 'It downloads each source and uploads the finished file.' },
   ]
 
+  const USAGE_POLL_MS = 3000
   let loadError = $state('')
+  let usage = $state<Record<string, MachineUsage | null>>({})
   let busy = $state(false)
   let announcement = $state('')
   let error = $state('')
@@ -62,6 +64,29 @@
       app.useNodes(await api.nodes())
     } catch (e) {
       loadError = message(e)
+    }
+  })
+
+  // How busy the machines are, while this page is open and on screen.
+  $effect(() => {
+    let asking = false
+    const ask = async () => {
+      if (asking || document.visibilityState !== 'visible') return
+      asking = true
+      try {
+        usage = await api.nodesUsage()
+      } catch {
+        usage = {} // the hub doesn't answer: old numbers would look like now's
+      } finally {
+        asking = false
+      }
+    }
+    void ask()
+    const timer = setInterval(ask, USAGE_POLL_MS)
+    document.addEventListener('visibilitychange', ask)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', ask)
     }
   })
 
@@ -204,6 +229,10 @@
         <div class="min-w-48 flex-1">
           <p><span class="font-medium">{node.name}</span> <span class="ml-1 {status.tone}">{status.text}</span></p>
           {#if detail(node)}<p class="text-xs text-muted-foreground">{detail(node)}</p>{/if}
+          {#if node.online && usage[node.id]}{@render load(node, usage[node.id]!)}{/if}
+          {#each node.rule_sets.filter((r) => r.problem) as r (r.id)}
+            <p class="text-xs text-destructive">{r.problem}. Its jobs don't run there until then.</p>
+          {/each}
         </div>
         <label class="flex items-center gap-2">
           <Checkbox
@@ -256,6 +285,22 @@
     </p>
   {/if}
 </section>
+
+{#snippet load(node: Machine, now: MachineUsage)}
+  {@const ram = (now.ram_used / now.ram_total) * 100}
+  <div class="readout mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground *:whitespace-nowrap">
+    <span class="flex max-w-full items-center gap-1.5"
+      >CPU <meter min="0" max="100" value={now.cpu ?? 0} style="--p:{now.cpu ?? 0}%" aria-label={`${node.name} CPU`}
+      ></meter>
+      <span class="min-w-8">{now.cpu === null ? '…' : `${Math.round(now.cpu)}%`}</span></span
+    >
+    <span class="flex max-w-full items-center gap-1.5"
+      >RAM <meter min="0" max="100" value={ram} style="--p:{ram}%" aria-label={`${node.name} RAM`}></meter>
+      {(now.ram_used / 2 ** 30).toFixed(1)} of {(now.ram_total / 2 ** 30).toFixed(1)} GB</span
+    >
+    {#if now.temperature !== null}<span>CPU temperature {Math.round(now.temperature)} °C</span>{/if}
+  </div>
+{/snippet}
 
 {#snippet accessChoice()}
   <fieldset class="space-y-2">
@@ -435,6 +480,17 @@
           </fieldset>
         {/if}
         {#if node.online}
+          <div>
+            <p>Rule sets</p>
+            <ul class="mt-1 space-y-1 text-xs text-muted-foreground">
+              {#each node.rule_sets as r (r.id)}
+                <li class="break-words">
+                  <span class="text-foreground">{r.id}</span>
+                  {r.version}{#if r.problem}<span class="block text-destructive">{r.problem}</span>{/if}
+                </li>
+              {/each}
+            </ul>
+          </div>
           <details>
             <summary class="cursor-pointer">Tools it found</summary>
             <ul class="mt-2 space-y-1 text-xs text-muted-foreground">
@@ -491,3 +547,24 @@
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
+
+<style>
+  /* A thin bar in the theme's colors, its fill drawn as the background: each engine lays out a meter's own parts
+     differently, so those are hidden. */
+  meter {
+    appearance: none;
+    width: 5rem;
+    min-width: 1.5rem; /* on a phone the numbers need the room */
+    height: 0.375rem;
+    border: 0 solid;
+    border-radius: 9999px;
+    background: linear-gradient(to right, var(--primary) var(--p), var(--muted) 0);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  meter::-webkit-meter-inner-element {
+    display: none;
+  }
+  meter::-moz-meter-bar {
+    background: transparent;
+  }
+</style>

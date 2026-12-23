@@ -1926,8 +1926,8 @@ class JobQueue:
 
     def _node_problem(self, e: Entry, plan: Plan, node: Node, link: Link | None) -> str:
         hello = link.hello if link else {}
-        if e.spec.rule_set not in (hello.get("rule_sets") or []):
-            return f"{node.name} doesn't have the rule set {e.spec.rule_set}"
+        if problem := self.nodes.rule_set_problem(node, link, e.spec.rule_set):
+            return problem
         try:
             rule_set = self.rule_set(e)
             wanted = used_tools(e.spec, plan, e.spec.container(rule_set))
