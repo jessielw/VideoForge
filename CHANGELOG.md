@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - The chosen palette no longer goes back to Gold when the page is reloaded.
+- Removing a job while its preview was still loading kept its source file open, and so locked, for about 5 minutes.
 
 ## [0.3.5] - 2026-12-22
 

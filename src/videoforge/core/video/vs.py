@@ -215,6 +215,7 @@ class ClipCache:
         self.size = size
         self._clips: OrderedDict[str, tuple[str, vs.VideoNode]] = OrderedDict()  # slot -> (script, clip)
         self._lock = threading.Lock()
+        self._loading: list[list[str]] = []  # [slot] of each clip being loaded; emptied when it's dropped meanwhile
 
     def get(self, script: str, slot: str | None = None) -> vs.VideoNode:
         key = slot or script
@@ -226,13 +227,24 @@ class ClipCache:
             if held is not None:  # free the old clip (this reference too) before the new one loads
                 del self._clips[key]
                 held = None
-        clip = load_clip(script)  # outside the lock: indexing a source can take minutes
-        with self._lock:
-            self._clips[key] = (script, clip)
-            self._clips.move_to_end(key)
-            while len(self._clips) > self.size:
-                self._clips.popitem(last=False)
-        return clip
+            loading = [key]
+            self._loading.append(loading)
+        clip = None
+        try:
+            clip = load_clip(script)  # outside the lock: indexing a source can take minutes
+            return clip
+        finally:
+            with self._lock:
+                self._loading = [x for x in self._loading if x is not loading]
+                if clip is not None and loading:
+                    self._keep(key, script, clip)
+
+    def _keep(self, key: str, script: str, clip: vs.VideoNode) -> None:
+        """Under the lock. Not called for a clip dropped while it loaded: its request has it, then its files are free."""
+        self._clips[key] = (script, clip)
+        self._clips.move_to_end(key)
+        while len(self._clips) > self.size:
+            self._clips.popitem(last=False)
 
     def clear(self) -> None:
         with self._lock:
@@ -243,3 +255,6 @@ class ClipCache:
         with self._lock:
             for key in [k for k in self._clips if k.startswith(tuple(prefixes))]:
                 del self._clips[key]
+            for loading in self._loading:
+                if loading and loading[0].startswith(tuple(prefixes)):
+                    loading.clear()

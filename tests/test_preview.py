@@ -1,6 +1,7 @@
 """The preview worker (core/video/preview.py): VapourSynth in a child process. A crashing or hanging
 script costs only the worker; the next request starts a new one."""
 
+import threading
 import time
 
 import pytest
@@ -119,6 +120,30 @@ def test_release_frees_a_jobs_clips(preview):
     assert worker.has("b:output", BLANK.format(n=6))
     assert preview.frame(BLANK.format(n=6), 1, slot="a:output")[2] == 6  # loads again
     Preview().release(["a"])  # no worker: nothing to do
+
+
+def test_a_clip_released_while_it_loads_isnt_kept(preview, tmp_path):
+    """A job removed while its preview opens: the source would stay open until the worker idles out."""
+    started, go = tmp_path / "started", tmp_path / "go"
+    wait = (
+        f"import pathlib, time\npathlib.Path(r'{started}').touch()\n"
+        f"while not pathlib.Path(r'{go}').exists(): time.sleep(0.01)\n"
+    )
+    script = wait + BLANK.format(n=6)
+    answers = []
+    t = threading.Thread(target=lambda: answers.append(preview.info(script, slot="a:output")))
+    t.start()
+    until = time.monotonic() + 30
+    while not started.exists() and time.monotonic() < until:
+        time.sleep(0.01)
+    preview.release(["a"])
+    go.touch()
+    t.join(30)
+    assert answers and answers[0].frames == 6  # the request still gets its answer
+    assert not preview.has(script, "a:output")
+    started.unlink()
+    assert preview.info(script, slot="a:output").frames == 6 and started.exists()  # loaded again: it wasn't kept
+    assert preview.has(script, "a:output")
 
 
 def test_an_idle_worker_stops_and_the_next_request_starts_one():
