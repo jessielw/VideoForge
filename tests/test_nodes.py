@@ -611,9 +611,9 @@ def test_transfer_goes_on_after_cuts(setup, tmp_path, small_pieces, monkeypatch)
             raise niquests.exceptions.ConnectionError("cut before")
         answer = real(self, method, url, **kw)
         if method == "PUT" and kw["params"]["offset"] == "10000" and not restarted.is_set():
-            restarted.set()
             hub.stop()
             hub.start()
+            restarted.set()
         if count[0] % 6 == 3:
             raise niquests.exceptions.ConnectionError("cut after")
         return answer
@@ -795,16 +795,18 @@ def test_who_may_connect(tmp_path):
     assert nodes.by_key(key) is node and nodes.by_key(key[:-1] + "-") is None and nodes.by_key("") is None
     with pytest.raises(ValueError, match="already"):
         nodes.add(" ONE ")
-    from videoforge import version
+    from videoforge import build, version
 
     def link(**hello: Any) -> tuple[Link, list[dict[str, Any]], list[str]]:
         sent: list[dict[str, Any]] = []
         closed: list[str] = []
-        said = {"version": version(), "protocol": 1, "instance": "a", "runs": []} | hello
+        said = {"version": version(), "build": build(), "protocol": 1, "instance": "a", "runs": []} | hello
         return Link(sent.append, closed.append, said), sent, closed
 
     assert "Both must be the same" in nodes.connect(node.id, link(version="0.0.1")[0])
     assert "Both must be the same" in nodes.view()[1]["problem"]
+    for other in ("0123456789ab", None):  # None: from before builds were compared
+        assert "another build" in nodes.connect(node.id, link(build=other)[0])
     first, sent, closed = link(runs=["stranger"])
     assert nodes.connect(node.id, first) == ""
     assert sent[0]["drop"] == ["stranger"] and nodes.view()[1]["problem"] == ""
@@ -817,6 +819,23 @@ def test_who_may_connect(tmp_path):
     with pytest.raises(ValueError):
         nodes.remove(LOCAL)
     store.close()
+
+
+def test_a_build_is_the_same_on_every_system(tmp_path):
+    from videoforge import fingerprint
+
+    def package(name: str, files: dict[str, bytes]) -> str:
+        for path, data in files.items():
+            (tmp_path / name / path).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / name / path).write_bytes(data)
+        return fingerprint(tmp_path / name)
+
+    files = {"a.py": b"x = 1\ny = 2\n", "core/b.py": b"z = 3\n"}
+    linux = package("linux", files)
+    windows = {path: data.replace(b"\n", b"\r\n") for path, data in files.items()}
+    assert package("windows", windows | {"__pycache__/a.cpython-313.pyc": b"compiled"}) == linux
+    assert package("edited", files | {"core/b.py": b"z = 4\n"}) != linux
+    assert package("moved", {"a.py": files["a.py"], "b.py": files["core/b.py"]}) != linux
 
 
 def test_the_default_machine(setup):

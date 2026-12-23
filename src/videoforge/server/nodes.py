@@ -21,7 +21,7 @@ import time
 from typing import Any
 import uuid
 
-from videoforge import version
+from videoforge import build, version
 from videoforge.core.job import RemoteRun
 from videoforge.core.path_map import Access, PathMap, PathRule, absolute
 from videoforge.core.plan_io import from_json, to_json
@@ -91,6 +91,7 @@ class Inbox:
 class Nodes:
     def __init__(self, store: Store, events: EventHub) -> None:
         self.store, self.events = store, events
+        build()  # read now: files updated later aren't the code that's running
         self._lock = threading.RLock()
         self.changed: Callable[[], None] = lambda: None  # the queue's: who can take a job may have changed
         self._nodes: dict[str, Node] = {}
@@ -247,6 +248,8 @@ class Nodes:
             reason = ""
             if hello.get("version") != version() or hello.get("protocol") != PROTOCOL:
                 reason = f"It runs VideoForge {hello.get('version')}, and this is {version()}. Both must be the same"
+            elif hello.get("build") != build():
+                reason = f"It runs another build of VideoForge {version()}. Install the same one on both machines"
             elif old is not None and old.hello.get("instance") != hello.get("instance"):
                 reason = "Another machine is connected with this node's key"
             self._seen[node_id] = time.time()

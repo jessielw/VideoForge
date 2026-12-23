@@ -5,7 +5,7 @@ One VideoForge can run its queue on several computers. The one whose page you op
 ## Add a node
 
 1. Make sure the other computer can reach the hub. VideoForge listens only on its own computer until you turn on [network access](../getting-started/windows.md#access-from-another-device), use `--host 0.0.0.0`, or publish the port in Docker.
-2. Install the **same version** of VideoForge on the other computer. The hub refuses any other version.
+2. Install the **same version** of VideoForge on the other computer. The hub refuses any other version, and any other build of the same one, such as a source checkout at another commit. After an update, restart both. A rule set or plugin that a job uses should be the same version on both too; the hub checks only that the node has the rule set.
 3. On the hub, open **Settings → Nodes → Add node…**, enter a name, and choose [how it gets your files](#how-a-node-gets-your-files).
 4. Copy the command and run it on the other computer. The key in it is shown only once; **New key…** makes another.
 

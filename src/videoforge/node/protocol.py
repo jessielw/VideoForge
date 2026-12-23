@@ -16,7 +16,7 @@ Hub -> node
   drop      {run}: stop it, and forget it
   request   {id, what, ...}: something about the node's files
 
-Both sides must be the same VideoForge version: a job's JSON drops fields it doesn't know, so another version could
+Both sides must be the same VideoForge version and build: a job's JSON drops fields it doesn't know, so another version could
 run a job without one of its settings.
 """
 

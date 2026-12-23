@@ -20,7 +20,7 @@ import uuid
 from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
 from websockets.sync.client import ClientConnection, connect
 
-from videoforge import version
+from videoforge import build, version
 from videoforge.core import custom_audio
 from videoforge.core.config import AppConfig, Tools
 from videoforge.core.disks import low_space
@@ -92,6 +92,7 @@ class Agent:
         services: Services | None = None,
         reconnect: tuple[float, float] = RECONNECT,
     ) -> None:
+        build()  # read now: files updated later aren't the code that's running
         self.hub, self.key, self.name = hub.rstrip("/"), key, name
         self.app, self.work_root = app, work_root
         self.cache = Cache(cache_dir or data_dir / "cache")
@@ -184,6 +185,7 @@ class Agent:
             "type": "hello",
             "protocol": PROTOCOL,
             "version": version(),
+            "build": build(),
             "instance": self.instance,
             "name": self.name,
             "windows": os.name == "nt",
