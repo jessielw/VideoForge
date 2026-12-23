@@ -13,12 +13,13 @@
   import * as Dialog from '$lib/components/ui/dialog'
   import { Input } from '$lib/components/ui/input'
   import RunOnSelect from './RunOnSelect.svelte'
+  import TakesFields from './TakesFields.svelte'
   import Tip from './Tip.svelte'
   import { api } from '../lib/api'
   import { copyText } from '../lib/clipboard'
-  import { moved, nodeCommand, nodeStatus, onlyLocal } from '../lib/nodes'
+  import { moved, nodeCommand, nodeStatus, onlyLocal, takesText } from '../lib/nodes'
   import { app } from '../lib/state.svelte'
-  import type { Machine, MachineUsage, NodeAccess, NodeRule, NodesState } from '../lib/types'
+  import type { Machine, MachineUsage, NodeAccess, NodeRule, NodesState, Takes } from '../lib/types'
 
   const ACCESS: { id: NodeAccess; label: string; about: string }[] = [
     { id: 'same', label: 'Same paths', about: 'It sees your files at the same paths as this machine.' },
@@ -44,6 +45,7 @@
   let rules = $state<NodeRule[]>([])
   let cacheGb = $state(200)
   let limits = $state<Machine['concurrency']>(null)
+  let takes = $state<Takes>({ encoders: null, min_resolution: '', max_resolution: '' })
   let testing = $state('')
   let tests = $state<Record<string, { ok: boolean; text: string }>>({})
 
@@ -127,6 +129,7 @@
       rules = $state.snapshot(next.node.rules)
       cacheGb = next.node.cache_gb
       limits = $state.snapshot(next.node.concurrency)
+      takes = $state.snapshot(next.node.takes)
       if (!rules.length) rules = [{ hub: '', node: '' }]
     }
     dialog = next
@@ -144,8 +147,10 @@
 
   // What's sent: the access only when it changed (a node that's running a job refuses another)
   function changes(node: Machine) {
+    if (node.local) return { takes: $state.snapshot(takes) }
     return {
       name,
+      takes: $state.snapshot(takes),
       ...(access === node.access ? {} : { access }),
       ...(access === 'mapped' ? { rules: $state.snapshot(rules) } : {}),
       ...(access === 'transfer' ? { cache_gb: Number(cacheGb) } : {}),
@@ -229,6 +234,9 @@
         <div class="min-w-48 flex-1">
           <p><span class="font-medium">{node.name}</span> <span class="ml-1 {status.tone}">{status.text}</span></p>
           {#if detail(node)}<p class="text-xs text-muted-foreground">{detail(node)}</p>{/if}
+          {#if app.nodes.length > 1 && takesText(node.takes)}
+            <p class="text-xs text-muted-foreground">{takesText(node.takes)}</p>
+          {/if}
           {#if node.online && usage[node.id]}{@render load(node, usage[node.id]!)}{/if}
           {#each node.rule_sets.filter((r) => r.problem) as r (r.id)}
             <p class="text-xs text-destructive">{r.problem}. Its jobs don't run there until then.</p>
@@ -242,7 +250,7 @@
             onCheckedChange={(on) => run(() => api.updateNode(node.id, { enabled: on === true }))}
           />Takes jobs
         </label>
-        {#if !node.local}
+        {#if app.nodes.length > 1}
           <div class="flex flex-wrap gap-1">
             <Button
               size="sm"
@@ -250,18 +258,20 @@
               aria-label={`Set up ${node.name}`}
               onclick={() => open({ kind: 'edit', node })}>Set up…</Button
             >
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={`New key for ${node.name}`}
-              onclick={() => open({ kind: 'rekey', node })}>New key…</Button
-            >
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={`Remove ${node.name}`}
-              onclick={() => open({ kind: 'remove', node })}>Remove…</Button
-            >
+            {#if !node.local}
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={`New key for ${node.name}`}
+                onclick={() => open({ kind: 'rekey', node })}>New key…</Button
+              >
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={`Remove ${node.name}`}
+                onclick={() => open({ kind: 'remove', node })}>Remove…</Button
+              >
+            {/if}
           </div>
         {/if}
       </li>
@@ -390,11 +400,13 @@
           save(node)
         }}
       >
-        <label class="block space-y-1.5">
-          <span>Name</span>
-          <Input bind:value={name} disabled={busy} maxlength={60} autocomplete="off" />
-        </label>
-        {@render accessChoice()}
+        {#if !node.local}
+          <label class="block space-y-1.5">
+            <span>Name</span>
+            <Input bind:value={name} disabled={busy} maxlength={60} autocomplete="off" />
+          </label>
+          {@render accessChoice()}
+        {/if}
         {#if access === 'mapped'}
           <fieldset class="space-y-2">
             <legend class="mb-1.5">Folders</legend>
@@ -452,6 +464,7 @@
             >
           </label>
         {/if}
+        <TakesFields bind:value={takes} />
         {#if limits}
           <fieldset class="space-y-2">
             <legend class="mb-1.5">Jobs at once</legend>
@@ -479,7 +492,7 @@
             {/if}
           </fieldset>
         {/if}
-        {#if node.online}
+        {#if node.online && !node.local}
           <div>
             <p>Rule sets</p>
             <ul class="mt-1 space-y-1 text-xs text-muted-foreground">

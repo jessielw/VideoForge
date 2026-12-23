@@ -30,6 +30,7 @@ from videoforge.rule_sets import installed
 from videoforge.server.concurrency import Concurrency
 from videoforge.server.events import EventHub
 from videoforge.server.store import Store
+from videoforge.server.takes import Takes
 from videoforge.usage import Meter
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,7 @@ class Node:
     access: Access = Access.SAME
     rules: list[PathRule] = field(default_factory=list)
     concurrency: dict[str, Any] | None = None  # Concurrency's fields; None: one job at a time
+    takes: Takes = field(default_factory=Takes)  # the jobs set to any machine that it runs
     cache_gb: float = 200  # what a node without shared storage may keep
     windows: bool | None = None  # its system, as it last said; None: it never connected
 
@@ -191,10 +193,12 @@ class Nodes:
         return node
 
     def update(self, node_id: str, changes: dict[str, Any]) -> Node:
-        """name, enabled, access, rules, concurrency, cache_gb: the given ones. ValueError for a bad one."""
+        """name, enabled, takes, access, rules, concurrency, cache_gb: the given ones. ValueError for a bad one."""
         with self._lock:
             node = self._nodes[node_id]
-            allowed = {"enabled"} if node.local else {"name", "enabled", "access", "rules", "concurrency", "cache_gb"}
+            allowed = {"enabled", "takes"}
+            if not node.local:
+                allowed |= {"name", "access", "rules", "concurrency", "cache_gb"}
             if unknown := changes.keys() - allowed:
                 raise ValueError(f"{node.name} has no setting {', '.join(sorted(unknown))}")
             new = from_json(Node, to_json(node))
@@ -202,6 +206,8 @@ class Nodes:
                 new.name = self._name(changes["name"], node_id)
             if "enabled" in changes:
                 new.enabled = changes["enabled"] is True
+            if "takes" in changes:
+                new.takes = Takes.parse(changes["takes"])
             if "access" in changes:
                 new.access = Access(changes["access"])
                 if new.access is not node.access and any(box.node == node_id for box in self._inboxes.values()):
@@ -432,6 +438,7 @@ class Nodes:
                         "name": n.name,
                         "local": n.local,
                         "enabled": n.enabled,
+                        "takes": to_json(n.takes),
                         "online": n.local or link is not None,
                         "problem": self._problems.get(n.id, ""),
                         "seen": self._seen.get(n.id),

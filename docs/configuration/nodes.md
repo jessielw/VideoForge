@@ -86,6 +86,15 @@ A job set to a busy machine waits for it, and jobs behind it go on. A queued job
 
 Clear **Takes jobs** to stop sending jobs to a machine; one it's already running goes on. Clear it for **This machine** to use the hub only to control the others. A node runs one job at a time until you change **Jobs at once** in **Set up…**. The hub's own limits stay in **Settings → Queue & indexing**.
 
+### Limit a machine to some jobs
+
+**Set up…** has **Jobs it takes**: the encoders and the output resolutions a machine runs. For example, give your fastest computer x265 at 2160p, and another one x264 up to 1080p, then queue everything for any machine. Once there's a node, **This machine** has it too.
+
+- It applies to jobs set to **Any machine**, including ones already in the queue. A job set to a machine with **Run on** runs there whatever its limits are, and so do new jobs when **New jobs run on** names a machine.
+- The resolution is the finished video's, after the crop and the resize filter: a 2160p source resized to 1080p counts as 1080p. A crop to a wide picture keeps its class, so 3840x1600 is 2160p. A resize in a custom script isn't seen.
+- **Remux / reuse** is every job that doesn't encode video.
+- A machine doesn't take other jobs when it has nothing to do. If no machine takes a job, it waits, and the queue says why.
+
 ### Pause, cancel, and priority
 
 The Queue page controls jobs on nodes like its own: **Cancel job**, **Pause**, **Resume**, **Priority**, and **Pause after pass 1** all reach them, and the job's **Log** tab shows the node's output live. **Pause** holds every machine. [Start when idle](../usage/queue.md#start-when-idle) watches only the hub's keyboard and mouse, and its **Pause while I'm using the computer** pauses only the hub's jobs. Nothing pauses a node while someone uses it.
@@ -97,7 +106,7 @@ The Queue page controls jobs on nodes like its own: **Cancel job**, **Pause**, *
 | Everything in the job: template, encoder, tracks, output name | Tool paths, from its active profile |
 | Encoder and tool priority, audio encodes at once | VapourSynth plugins, rule sets |
 | [Custom audio encoders](../usage/commands.md#custom-audio-encoders) | Whether those may run a command |
-| How many jobs a node runs at once, its folders, its storage limit | The free space to keep (`min_free_gb`) |
+| Which jobs a node takes, how many it runs at once, its folders, its storage limit | The free space to keep (`min_free_gb`) |
 
 ## When the connection is lost
 

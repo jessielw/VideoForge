@@ -158,12 +158,16 @@ export interface Progress {
 export type NodeAccess = 'same' | 'mapped' | 'transfer'
 export type NodeRule = { hub: string; node: string } // a folder here, and the same one as the node sees it
 
+// The jobs set to any machine that a machine runs. encoders: null for any, else encoder names and 'remux'; "" is no limit
+export type Takes = { encoders: string[] | null; min_resolution: string; max_resolution: string }
+
 // A machine jobs run on: this one (`local`), or a node that connects to it.
 export interface Machine {
   id: string
   name: string
   local: boolean
   enabled: boolean
+  takes: Takes
   online: boolean
   problem: string // why its last try to connect was refused
   seen: number | null

@@ -26,6 +26,7 @@ from videoforge.core.models import Issue, Severity
 from videoforge.core.path_map import Access
 from videoforge.core.pipeline.steps import Step, StepProgress
 from videoforge.core.record import record_path
+from videoforge.core.video.settings import Resize
 from videoforge.node.agent import Agent, Services as NodeServices
 from videoforge.node.cache import Cache, safe_name
 from videoforge.node.protocol import split_key
@@ -38,6 +39,7 @@ from videoforge.server.nodes import LOCAL, Link, Nodes
 from videoforge.server.queue import Services
 from videoforge.server.settings import ServerSettings
 from videoforge.server.store import Store
+from videoforge.server.takes import Takes, output_resolution
 
 
 class Run:
@@ -313,6 +315,87 @@ def test_a_node_limit(setup):
     for i in ids:
         hub.wait(i, "done")
     assert hub.http.patch(f"/api/nodes/{m.id}", json={"concurrency": {"total": 0}}).status_code == 422
+
+
+def limit(hub: Hub, node_id: str, **takes: Any) -> None:
+    r = hub.http.patch(f"/api/nodes/{node_id}", json={"takes": takes})
+    assert r.status_code == 200, r.text
+
+
+def test_machines_take_only_the_jobs_the_user_lets_them(setup):
+    hub, node = setup
+    a, b = node("a"), node("b")
+    limit(hub, LOCAL, encoders=["x265"])
+    limit(hub, a.id, min_resolution="2160p")
+    limit(hub, b.id, encoders=["x264"], max_resolution="1080p")
+    ids = hub.add_jobs("S01E01", "S01E02")  # x264, 1080p
+    hub.go(*ids)
+    for i in ids:
+        assert hub.wait(i, "done")["ran_on"] == "b"
+    # Nobody's: it waits and says why, and a changed limit reaches it in the queue
+    limit(hub, b.id, max_resolution="720p")
+    hub.go(ids[0])
+    until(lambda: ids[0] in hub.queue.queue_state()["waiting"])
+    assert hub.queue.queue_state()["waiting"][ids[0]] == (
+        "This machine only takes x265; a only takes 2160p and up; b only takes up to 720p"
+    )
+    limit(hub, a.id)
+    until(lambda: len(a.run.calls) == 1)
+    until(lambda: hub.job(ids[0])["status"] == "done")
+
+
+def test_run_on_goes_over_a_machines_limits(setup):
+    hub, node = setup
+    m = node()
+    limit(hub, m.id, encoders=["x265"])
+    [job] = hub.add_jobs("S01E01", node=m.id)
+    hub.go(job)
+    assert hub.wait(job, "done")["ran_on"] == "encoder-1"
+
+
+def test_without_nodes_the_limits_of_this_machine_rest(setup):
+    hub, node = setup
+    m = node()
+    limit(hub, LOCAL, encoders=["x265"])
+    m.stop()
+    [job] = hub.add_jobs("S01E01")
+    hub.go(job)
+    until(lambda: "only takes x265" in hub.queue.queue_state()["waiting"].get(job, ""))
+    assert hub.http.delete(f"/api/nodes/{m.id}").status_code == 200
+    hub.wait(job, "done")
+    assert len(hub.run.calls) == 1
+
+
+def test_what_a_machine_takes():
+    everything = ["x264", "x265", "vp8", "vp9", "svtav1", "svtav1hdr", "remux"]
+    assert Takes.parse({"encoders": everything}) == Takes()  # and any encoder added later
+    some = Takes.parse({"encoders": ["remux", "x264"], "min_resolution": "720p", "max_resolution": "1080p"})
+    assert some.encoders == ("x264", "remux")
+    assert not some.problem("x264", "720p") and not some.problem("remux", "1080p")
+    assert not some.problem("x264", "")  # unknown
+    assert some.problem("x265", "720p") == "only takes x264, remux"
+    assert some.problem("x264", "2160p") == "only takes 720p to 1080p"
+    for bad in (
+        None,
+        {"encoder": ["x264"]},
+        {"encoders": []},
+        {"encoders": ["x266"]},
+        {"encoders": "x264"},
+        {"min_resolution": "4k"},
+        {"min_resolution": "1080p", "max_resolution": "720p"},
+    ):
+        with pytest.raises(ValueError):
+            Takes.parse(bad)
+
+
+def test_the_resolution_a_machine_goes_by(setup):
+    hub, _node = setup
+    [job] = hub.add_jobs("S01E01")
+    e = hub.queue.get(job)
+    assert output_resolution(e.spec, None) == ""
+    assert output_resolution(e.spec, e.plan) == "1080p"
+    small = replace(e.spec, video=replace(e.spec.video, resize=Resize(1280, 720)))
+    assert output_resolution(small, e.plan) == "720p"  # the finished video's, not the source's
 
 
 def test_what_a_node_cant_run(setup):
@@ -857,7 +940,9 @@ def test_who_may_connect(tmp_path):
     assert nodes.connect(node.id, again) == "" and closed  # the same one, back after a cut
     nodes.disconnected(node.id, first)
     assert nodes.online(node.id)  # the old connection's end isn't the new one's
+    nodes.update(LOCAL, {"takes": {"encoders": ["x265"], "min_resolution": "2160p"}})
     assert [n.name for n in Nodes(store, EventHub()).all()] == ["This machine", "one"]
+    assert Nodes(store, EventHub()).get(LOCAL).takes == Takes(("x265",), "2160p")
     with pytest.raises(ValueError):
         nodes.remove(LOCAL)
     store.close()

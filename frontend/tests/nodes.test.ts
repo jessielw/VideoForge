@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { moved, nodeCommand, nodeStatus, onlyLocal, runOnChoices, whereText } from '../src/lib/nodes.ts'
+import { moved, nodeCommand, nodeStatus, onlyLocal, runOnChoices, takesText, whereText } from '../src/lib/nodes.ts'
 import type { JobSummary, Machine } from '../src/lib/types.ts'
 
 const machine = (id: string, extra: Partial<Machine> = {}): Machine => ({
@@ -8,6 +8,7 @@ const machine = (id: string, extra: Partial<Machine> = {}): Machine => ({
   name: id,
   local: id === 'local',
   enabled: true,
+  takes: { encoders: null, min_resolution: '', max_resolution: '' },
   online: true,
   problem: '',
   seen: null,
@@ -36,6 +37,17 @@ test('a job says where it runs, ran or will run, once there is a node', () => {
   assert.equal(whereText(job({ node: 'a' }), nodes), 'Runs on a')
   assert.equal(whereText(job({ node: 'local' }), nodes), 'Runs on this machine')
   assert.equal(whereText(job({}), nodes), '')
+})
+
+test('a machine says which jobs it is limited to', () => {
+  const text = (encoders: string[] | null, min_resolution = '', max_resolution = '') =>
+    takesText({ encoders, min_resolution, max_resolution })
+  assert.equal(text(null), '')
+  assert.equal(text(['remux', 'svtav1']), 'Only takes SVT-AV1, Remux / reuse')
+  assert.equal(text(['x265'], '2160p', '2160p'), 'Only takes x265, 2160p')
+  assert.equal(text(null, '720p', '1080p'), 'Only takes 720p to 1080p')
+  assert.equal(text(null, '1080p'), 'Only takes 1080p and up')
+  assert.equal(text(null, '', '1080p'), 'Only takes up to 1080p')
 })
 
 test('the choices and the status say why a machine takes no job', () => {

@@ -10,6 +10,7 @@ const machine = (id: string, extra: Partial<Machine> = {}): Machine => ({
   name: id,
   local: false,
   enabled: true,
+  takes: { encoders: null, min_resolution: '', max_resolution: '' },
   online: true,
   problem: '',
   seen: 1,
@@ -207,6 +208,36 @@ test('machines are ordered, turned off, set up and removed', async ({ page }) =>
   await page.getByRole('button', { name: 'Remove b' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
   await expect(page.getByRole('listitem', { name: 'b', exact: true })).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('a machine is limited to some jobs, this one too', async ({ page }) => {
+  const { errors, calls } = await fixture(page, [local, machine('a')])
+  await settings(page)
+  await page.getByRole('button', { name: 'Set up a' }).click()
+  const dialog = page.getByRole('dialog')
+  const encoders = dialog.getByRole('group', { name: 'Encoders it takes' })
+  for (const box of await encoders.getByRole('checkbox').all()) await expect(box).toBeChecked()
+  for (const name of ['x264', 'VP8', 'VP9', 'SVT-AV1', 'SVT-AV1-HDR', 'Remux / reuse'])
+    await encoders.getByRole('checkbox', { name, exact: true }).uncheck()
+  await dialog.getByLabel('Lowest resolution').selectOption('2160p')
+  expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([])
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toHaveCount(0)
+  const takes = { encoders: ['x265'], min_resolution: '2160p', max_resolution: '' }
+  expect(calls.at(-1)).toMatchObject({ path: '/api/nodes/a', body: { takes } })
+  await expect(page.getByRole('listitem', { name: 'a', exact: true })).toContainText('Only takes x265, 2160p and up')
+
+  await page.getByRole('button', { name: 'Set up This machine' }).click()
+  await expect(dialog.getByLabel('Name')).toHaveCount(0) // the rest of its settings are elsewhere
+  await dialog.getByLabel('Highest resolution').selectOption('1080p')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(calls.at(-1)).toEqual({
+    method: 'PATCH',
+    path: '/api/nodes/local',
+    body: { takes: { encoders: null, min_resolution: '', max_resolution: '1080p' } },
+  })
   expect(errors).toEqual([])
 })
 

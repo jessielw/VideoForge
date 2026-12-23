@@ -123,6 +123,7 @@ from videoforge.server.remote import (
 )
 from videoforge.server.settings import WORK_ROOT
 from videoforge.server.store import Store
+from videoforge.server.takes import output_resolution
 
 LOG_LINES = 5000
 STEP_LINES = 3000  # per step, in memory
@@ -1913,6 +1914,8 @@ class JobQueue:
 
     def _unable(self, e: Entry, node: Node) -> str:
         """Under the lock: why a machine that takes jobs can't run this one, "" when it can."""
+        if problem := self._not_taken(e, node):
+            return problem
         if node.local:
             return e.local_problem
         if e.plan is None:
@@ -1924,6 +1927,14 @@ class JobQueue:
         if known is None or known[0] is not e.plan or known[1] is not node or known[2] is not link:
             known = e.able[node.id] = (e.plan, node, link, self._node_problem(e, e.plan, node, link))
         return known[3]
+
+    def _not_taken(self, e: Entry, node: Node) -> str:
+        """Why the user's limits keep a job from a machine, "" when they don't. Run on goes over them, and without
+        nodes they'd only leave jobs waiting."""
+        if e.node or not self.nodes.remote:
+            return ""
+        problem = node.takes.problem(encoder_type(e.spec), output_resolution(e.spec, e.plan))
+        return f"{node.name} {problem}" if problem else ""
 
     def _node_problem(self, e: Entry, plan: Plan, node: Node, link: Link | None) -> str:
         hello = link.hello if link else {}

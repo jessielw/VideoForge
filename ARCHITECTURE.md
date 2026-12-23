@@ -153,6 +153,7 @@ src/videoforge/
     index_runner.py      Batch index's runs: one batch beside the queue; each file's source taken from the queue first
                          (JobQueue.claim_source: skipped while a job on it is queued, running or in the index lane;
                          meanwhile its jobs can't be queued, the lane holds them, the preview refuses them)
+    takes.py             Which jobs a machine takes by itself: the user's limits on encoder and output resolution
     nodes.py             The machines: each node's key (hashed), access mode, limits and order, and its connection
     remote.py            run_remote: a job's run on a node, in place of run_job
     routes/              nodes (the machines, a node's connection and its transfers), fs (folder browser), jobs, media (probe), video (frames, crop, script),

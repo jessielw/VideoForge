@@ -362,7 +362,7 @@ export const api = {
     post<NodesState & { id: string; key: string }>('/api/nodes', { name, access }),
   updateNode: (
     id: string,
-    changes: Partial<Pick<Machine, 'name' | 'enabled' | 'access' | 'rules' | 'concurrency' | 'cache_gb'>>,
+    changes: Partial<Pick<Machine, 'name' | 'enabled' | 'takes' | 'access' | 'rules' | 'concurrency' | 'cache_gb'>>,
   ) => patch<NodesState>(`/api/nodes/${encodeURIComponent(id)}`, changes),
   removeNode: (id: string) => request<NodesState>('DELETE', `/api/nodes/${encodeURIComponent(id)}`),
   newNodeKey: (id: string) =>
