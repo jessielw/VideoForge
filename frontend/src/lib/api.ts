@@ -20,6 +20,7 @@ import type {
   EncoderName,
   EncoderSettings,
   EncoderBundle,
+  ExtractOptions,
   ExtractSource,
   ExtractState,
   IndexSource,
@@ -73,6 +74,8 @@ export type Settings = {
   output_default: string
   recent_dirs: string[] // the folders a Browse picked from lately, newest first
   recent_dir?: string // PUT only: one folder used now, moved to the front of recent_dirs
+  output_beside_source: boolean | null // New jobs: save next to each source; null = never chosen in this profile
+  extract_options: ExtractOptions | null // Batch extract's; null = never chosen in this profile
 }
 
 export class ApiError extends Error {

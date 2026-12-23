@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Next to source** on New jobs, and Batch extract's output choices (where the files go, the folder, the chapter format, **Replace files already there**), are saved in the active profile instead of the browser. The choices a browser already had become the active profile's the first time you open that page, unless the profile has its own.
+
 ## [0.3.5] - 2026-12-22
 
 ### Added

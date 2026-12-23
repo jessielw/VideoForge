@@ -1,14 +1,15 @@
 // Tools › Batch extract's state, kept while the app is open (another page and back keeps the list): the files
-// added and what each holds, what's ticked, the output options (remembered in this browser), and the server's
+// added and what each holds, what's ticked, the output options (kept in the active profile), and the server's
 // run, which arrives as "extract" events (state.svelte.ts).
 import { toast } from 'svelte-sonner'
 import { SvelteSet } from 'svelte/reactivity'
 import { api } from './api'
 import { basename, plural } from './format'
+import { saves } from './saves'
 import { byName, emptyFilter, filterChoices, matchesFilter, TRACK_KINDS, type TrackFilter } from './trackFilter'
-import type { ExtractItem, ExtractSource, ExtractState } from './types'
+import type { ExtractItem, ExtractOptions, ExtractSource, ExtractState } from './types'
 
-const OPTIONS_KEY = 'videoforge.extract'
+const OLD_OPTIONS_KEY = 'videoforge.extract'
 
 /** Whether an item can be written at all (a track of a codec mkvextract has no file for can't). */
 export const extractable = (item: ExtractItem): boolean => !TRACK_KINDS.includes(item.kind) || !!item.suffix
@@ -16,10 +17,11 @@ export const extractable = (item: ExtractItem): boolean => !TRACK_KINDS.includes
 const pick = (path: string, key: string) => `${path}
 ${key}`
 
-function loadOptions(): { where: 'source' | 'folder'; folder: string; chapters: 'xml' | 'ogm'; overwrite: boolean } {
-  const fallback = { where: 'source' as const, folder: '', chapters: 'xml' as const, overwrite: false }
+// The options as they were kept in this browser, before each profile had its own; null when there are none.
+function browserOptions(): ExtractOptions | null {
   try {
-    const v = JSON.parse(localStorage.getItem(OPTIONS_KEY) ?? '{}')
+    const v = JSON.parse(localStorage.getItem(OLD_OPTIONS_KEY) ?? 'null')
+    if (!v || typeof v !== 'object') return null
     return {
       where: v.where === 'folder' ? 'folder' : 'source',
       folder: typeof v.folder === 'string' ? v.folder : '',
@@ -27,9 +29,19 @@ function loadOptions(): { where: 'source' | 'folder'; folder: string; chapters: 
       overwrite: v.overwrite === true,
     }
   } catch {
-    return fallback
+    return null
   }
 }
+
+function forgetBrowserOptions(): void {
+  try {
+    localStorage.removeItem(OLD_OPTIONS_KEY)
+  } catch {
+    /* storage blocked: nothing was kept */
+  }
+}
+
+const DEFAULTS: ExtractOptions = { where: 'source', folder: '', chapters: 'xml', overwrite: false }
 
 class ExtractStore {
   files = $state<ExtractSource[]>([])
@@ -38,11 +50,12 @@ class ExtractStore {
   run = $state<ExtractState>({ running: false, folder: null, files: [] })
   filter = $state<TrackFilter>(emptyFilter())
 
-  #options = loadOptions()
-  where = $state(this.#options.where)
-  folder = $state(this.#options.folder)
-  chapters = $state(this.#options.chapters)
-  overwrite = $state(this.#options.overwrite)
+  where = $state(DEFAULTS.where)
+  folder = $state(DEFAULTS.folder)
+  chapters = $state(DEFAULTS.chapters)
+  overwrite = $state(DEFAULTS.overwrite)
+  #saved: string | null = null // the options the profile has, or is being sent; null until they're read
+  #waiting = false // a save is queued but not sent: it takes any later change along
   #loaded = false
 
   /** The filter's choices from what the files hold. */
@@ -128,9 +141,42 @@ class ExtractStore {
     this.picked.clear()
   }
 
+  get #options(): ExtractOptions {
+    return { where: this.where, folder: this.folder, chapters: this.chapters, overwrite: this.overwrite }
+  }
+
+  /** The active profile's options, read each time the tool opens: the profile may have been switched since. */
+  async loadOptions(): Promise<void> {
+    this.#saved = null
+    try {
+      await saves.flush() // a change just made here is in the reply
+      const { extract_options: own } = await api.settings()
+      this.#saved = JSON.stringify(own ?? DEFAULTS)
+      if (own) forgetBrowserOptions()
+      // none chosen in this profile: the ones this browser had become its (saveOptions sees that they differ)
+      Object.assign(this, own ?? browserOptions() ?? DEFAULTS)
+    } catch (e) {
+      toast.error("Couldn't read the output options", { description: e instanceof Error ? e.message : String(e) })
+    }
+  }
+
+  /** Save the options when they aren't what the profile has. */
   saveOptions(): void {
-    const v = { where: this.where, folder: this.folder, chapters: this.chapters, overwrite: this.overwrite }
-    localStorage.setItem(OPTIONS_KEY, JSON.stringify(v))
+    const now = JSON.stringify(this.#options)
+    if (this.#saved === null || now === this.#saved) return
+    this.#saved = now
+    if (this.#waiting) return
+    this.#waiting = true
+    saves
+      .add(() => {
+        this.#waiting = false
+        return api.saveSettings({ extract_options: this.#options })
+      })
+      .then(forgetBrowserOptions)
+      .catch(() => {
+        this.#waiting = false
+        return this.loadOptions() // the unsaved change was discarded: back to the profile's
+      })
   }
 
   async start(): Promise<void> {

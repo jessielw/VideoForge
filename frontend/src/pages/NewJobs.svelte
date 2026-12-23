@@ -19,6 +19,7 @@
   import { drafts } from '../lib/drafts'
   import { LatestRequest } from '../lib/latestRequest'
   import { router } from '../lib/router.svelte'
+  import { saves } from '../lib/saves'
   import { app } from '../lib/state.svelte'
   import { groupByFolder } from '../lib/templateFolders'
   import { defaultGroupName } from '../lib/queueView'
@@ -63,25 +64,31 @@
   let subtitles = $state<string[]>(restored?.subtitles ?? [])
   let chapters = $state<string[]>(restored?.chapters ?? [])
   let output = $state<string[]>(restored?.output ?? [])
-  // Save each job next to its source instead of in the output folder; remembered in this browser.
-  const BESIDE_KEY = 'videoforge.outputBesideSource'
-  let beside = $state(readBeside())
-  function readBeside(): boolean {
+  // Save each job next to its source instead of in the output folder; kept in the active profile, null until read.
+  const OLD_BESIDE_KEY = 'videoforge.outputBesideSource' // where this browser kept it before
+  let beside = $state<boolean | null>(null)
+  function browserBeside(): boolean {
     try {
-      return localStorage.getItem(BESIDE_KEY) === '1'
+      return localStorage.getItem(OLD_BESIDE_KEY) === '1'
     } catch {
       return false
     }
   }
-  function setBeside(on: boolean) {
-    beside = on
+  function forgetBrowserBeside() {
     try {
-      localStorage.setItem(BESIDE_KEY, on ? '1' : '0')
+      localStorage.removeItem(OLD_BESIDE_KEY)
     } catch {
-      /* storage blocked: it lasts until reload */
+      /* storage blocked: nothing was kept */
     }
   }
-  const hasOutput = $derived(beside || output.length > 0)
+  function setBeside(on: boolean) {
+    beside = on
+    saves
+      .add(() => api.saveSettings({ output_beside_source: on }))
+      .then(forgetBrowserBeside)
+      .catch(() => {}) // discarded, which Settings and the Queue offer when a save fails
+  }
+  const hasOutput = $derived(beside !== null && (beside || output.length > 0))
   let result = $state<MatchResult | null>(null)
   let matching = $state(false)
   let error = $state('')
@@ -240,7 +247,12 @@
 
   onMount(async () => {
     if (!ruleSet) ruleSet = app.defaultRuleSet?.id ?? ''
+    await saves.flush().catch(() => {}) // a change just made here is in the reply
     const s = await api.settings().catch(() => null)
+    beside = s?.output_beside_source ?? false
+    // Chosen before profiles kept it: this browser's choice becomes the active profile's.
+    if (s?.output_beside_source === null && browserBeside()) setBeside(true)
+    else if (s) forgetBrowserBeside()
     const first = s?.output_default || s?.output_dir
     if (first && !output.length) output = [first]
     if (!restored) {
@@ -446,7 +458,7 @@
         exclude_subtitles: excluded,
         original_language: language || null,
         output_dir: beside ? null : (output[0] ?? null),
-        output_beside_source: beside,
+        output_beside_source: beside === true,
         auto_index: autoIndex,
         auto_crop: autoCrop,
         group_name: groupsJobs ? groupName.trim() : undefined,
@@ -533,13 +545,17 @@
           hint={beside ? "Each job saves in its source's folder" : 'Where finished files are saved'}
           bind:paths={output}
           mode="folder"
-          disabled={beside}
+          disabled={beside === true}
         >
           {#snippet actions()}
-            <OutputFolderMenu disabled={beside} onpick={(path) => (output = [path])} />
-            <Tip text="Save each job in the folder its source is in. Remembered in this browser.">
+            <OutputFolderMenu disabled={beside === true} onpick={(path) => (output = [path])} />
+            <Tip text="Save each job in the folder its source is in. Each profile remembers this.">
               <label class="flex h-8 items-center gap-2 text-sm">
-                <Checkbox checked={beside} onCheckedChange={(v) => setBeside(v === true)} />Next to source
+                <Checkbox
+                  checked={beside === true}
+                  disabled={beside === null}
+                  onCheckedChange={(v) => setBeside(v === true)}
+                />Next to source
               </label>
             </Tip>
           {/snippet}

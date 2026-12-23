@@ -7,9 +7,10 @@ from datetime import datetime
 import os
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Request, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, ConfigDict
 
 from videoforge import applog, version
 from videoforge.core import naming
@@ -242,6 +243,16 @@ def filter_presets() -> list[dict[str, Any]]:
     return [to_json(p) for p in sorted(PRESETS, key=lambda p: p.category.rank)]
 
 
+class ExtractOptions(BaseModel):
+    """Batch extract's output options, as last left."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    where: Literal["source", "folder"]
+    folder: str
+    chapters: Literal["xml", "ogm"]
+    overwrite: bool
+
+
 @router.get("/settings")
 def get_settings(request: Request) -> dict[str, Any]:
     store = request.app.state.store
@@ -257,6 +268,9 @@ def get_settings(request: Request) -> dict[str, Any]:
         "recent_dirs": recent_dirs.clean(store.get_setting(recent_dirs.KEY, [])),
         # The default only counts while it is still a pinned folder.
         "output_default": default if any(f["pinned"] and f["path"] == default for f in folders) else "",
+        # Null until chosen in this profile.
+        "output_beside_source": store.get_setting("output_beside_source"),
+        "extract_options": store.get_setting("extract_options"),
     }
 
 
@@ -290,6 +304,16 @@ def put_settings(request: Request, body: dict[str, Any] = Body(...)) -> dict[str
         if not isinstance(body[output_folders.DEFAULT_KEY], str):
             raise HTTPException(422, "output_default: expected a folder path or empty")
         store.set_setting(output_folders.DEFAULT_KEY, body[output_folders.DEFAULT_KEY])
+    if "output_beside_source" in body:
+        if not isinstance(body["output_beside_source"], bool):
+            raise HTTPException(422, "output_beside_source: true or false")
+        store.set_setting("output_beside_source", body["output_beside_source"])
+    if "extract_options" in body:
+        try:
+            options = ExtractOptions.model_validate(body["extract_options"])
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        store.set_setting("extract_options", options.model_dump())
     return get_settings(request)
 
 

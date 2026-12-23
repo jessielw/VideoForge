@@ -1456,3 +1456,34 @@ test('while Add runs the bar says so with a spinner, the inputs are locked, and 
   expect(posted).toHaveLength(1)
   expect(errors).toEqual([])
 })
+
+test("Next to source is kept by the profile; one this browser kept becomes the profile's, once", async ({ page }) => {
+  const { errors } = await fixture(page, [])
+  const settings = { output_dir: 'D:/Output', last_dir: '', output_beside_source: null as boolean | null }
+  const puts: unknown[] = []
+  await page.route('**/api/settings', (route) => {
+    if (route.request().method() === 'PUT') {
+      puts.push(route.request().postDataJSON())
+      Object.assign(settings, route.request().postDataJSON())
+    }
+    return route.fulfill({ json: settings })
+  })
+  const box = page.getByRole('checkbox', { name: 'Next to source' })
+  await page.evaluate(() => localStorage.setItem('videoforge.outputBesideSource', '1'))
+  await page.goto('/#/new')
+  await expect(box).toBeChecked()
+  await expect.poll(() => puts).toEqual([{ output_beside_source: true }])
+
+  await box.click()
+  await expect.poll(() => puts.length).toBe(2)
+  await page.reload()
+  await expect(box).toBeEnabled()
+  await expect(box).not.toBeChecked()
+
+  settings.output_beside_source = null // another profile, with nothing chosen: the old choice doesn't come back
+  await page.reload()
+  await expect(box).toBeEnabled()
+  await expect(box).not.toBeChecked()
+  expect(puts).toEqual([{ output_beside_source: true }, { output_beside_source: false }])
+  expect(errors).toEqual([])
+})
