@@ -38,6 +38,25 @@ uv run videoforge serve --no-browser --allow-host video.example --allow-origin h
 
 Forward WebSocket upgrades too. Configure the public address explicitly; forwarded Host headers alone never expand the allowlist.
 
+## Node
+
+Runs jobs for a VideoForge on another computer. **Settings → Nodes** on that one makes the key and shows the whole command; see [Nodes](../configuration/nodes.md).
+
+```sh
+uv run videoforge node --hub http://192.168.1.10:8765 --key <key> --name encoder-1
+```
+
+| Option | Variable | Meaning |
+| --- | --- | --- |
+| `--hub` | `VIDEOFORGE_HUB` | The hub's address |
+| `--key` | `VIDEOFORGE_NODE_KEY` | The node's key; the variable keeps it out of the process list |
+| `--name` | `VIDEOFORGE_NODE_NAME` | Its name in its own log; the queue shows the name set on the hub |
+| `--work-dir` | `VIDEOFORGE_NODE_WORK_DIR` | Put work files here instead of beside the source |
+| `--cache-dir` | `VIDEOFORGE_NODE_CACHE_DIR` | Where a node without shared storage keeps its files; by default in the data folder |
+| `--data-dir` | `VIDEOFORGE_DATA_DIR` | The VideoForge data folder on this computer, for its tool settings and plugins |
+
+Ctrl+C stops it and the job it was running. The hub queues that job again once the node is back, or when you choose **Take back**.
+
 ## Plan
 
 Pair sources with existing encodes, subtitles, and chapters, then inspect the rule set's track plan:

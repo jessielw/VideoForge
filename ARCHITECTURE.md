@@ -43,6 +43,7 @@ src/videoforge/
                          subtitle rules, container, AutoQPF); apply() to a spec, apply_audio() / apply_subs() once the
                          source's tracks are known
     plan_io.py           Type-driven JSON codec for every model
+    path_map.py          A job's paths as another machine sees them
     disks.py             Which physical disk a path is on (the index lane waits for an encode on its disk)
     workdir.py           <source>_tmp/ per source (indexes, the source's extracts) with <label>/ per job (script,
                          encodes, stats, log, records); keep_records copies the records and logs to
@@ -127,6 +128,12 @@ src/videoforge/
   rule_sets/             Registry: the `videoforge.rule_sets` entry points (id = "module:Class")
     manual.py            The built-in rule set: every track in source order, copied; the user's
                          overrides exclude, reorder, retitle and flag tracks; output checked against the plan
+  node/                  `videoforge node`: runs jobs for a hub. No server.
+    protocol.py          The messages' version, addresses and JSON
+    agent.py             Connects (and again), runs jobs through run_job, sends events, checks and transfers files
+    spool.py             A run's events on disk until the hub has confirmed them
+    transfer.py          Downloads and uploads that go on where they stopped
+    cache.py             A node's copies of files it can't see, kept under a limit
   server/                FastAPI. The only place that knows about HTTP.
     app.py               create_app(): /api routers + the built frontend (SPA fallback)
     settings.py          Port, data folder, browsable roots
@@ -143,10 +150,12 @@ src/videoforge/
     index_runner.py      Batch index's runs: one batch beside the queue; each file's source taken from the queue first
                          (JobQueue.claim_source: skipped while a job on it is queued, running or in the index lane;
                          meanwhile its jobs can't be queued, the lane holds them, the preview refuses them)
-    routes/              fs (folder browser), jobs, media (probe), video (frames, crop, script),
+    nodes.py             The machines: each node's key (hashed), access mode, limits and order, and its connection
+    remote.py            run_remote: a job's run on a node, in place of run_job
+    routes/              nodes (the machines, a node's connection and its transfers), fs (folder browser), jobs, media (probe), video (frames, crop, script),
                          rule sets, presets, profiles
   applog.py              The app log (stdlib logging under "videoforge"): <data dir>/logs, a file per session
-  cli.py                 `videoforge serve` (opens the browser), plus validate/plan/run
+  cli.py                 `videoforge serve` (opens the browser), plus node/validate/plan/run
   tray.py                `serve --tray`: a tray icon (pystray; the `desktop` extra) that opens the browser tab and
                          quits; uvicorn on the main thread
 frontend/                Svelte 5 + Vite + TypeScript + Tailwind -> frontend/dist (served by FastAPI)
@@ -272,8 +281,12 @@ A rule set decides what goes into the output (`core/rule_set.py`): the plan (tra
 
 ## Decisions
 
-- One user, one machine. Binds to 127.0.0.1 by default; an optional login (server/auth.py: one user, a signed cookie, local addresses skip it unless set otherwise) for network access.
+- One user, and one machine unless nodes are added (below). Binds to 127.0.0.1 by default; an optional login (server/auth.py: one user, a signed cookie, local addresses skip it unless set otherwise) for network access.
 - Jobs run one at a time by default. Installation-wide concurrency settings control the total slots, per-encoder caps, exclusivity, and sample participation. Each active run reserves its job folder, declared inputs, output, and partial file through cleanup. Interrupted runs resume from their own saved step records.
+- Nodes (`node/`, `server/nodes.py`, `server/remote.py`, `server/routes/nodes.py`; docs/configuration/nodes.md): the hub is `serve`, a node is `videoforge node`, which connects out over a WebSocket (`/api/nodes/connect`) with its own key. `remote.run_remote` has `run_job`'s signature, so the queue's worker calls one or the other. The hub sends spec and plan as `plan_io` JSON; the node builds the commands with its own tools and calls `run_job`. Hub and node must be the same version, since `from_json` ignores fields it doesn't know.
+    - **Files:** `core/path_map.py` rewrites every path of a spec and plan by type (same, mapped prefixes, or tokens for files to transfer). A node asks for a run's files by number, never by path. Uploads go to a `.partial` beside the output, are checked by SHA-256, and are published by the never-overwrite move local runs use.
+    - **Dispatch:** `JobQueue._choose` gives each queued job, in order, to the first machine in the user's order that is free and able. Limits are per machine. Step records from a node are kept in `JobState.node_steps`, apart from this machine's.
+    - **Lost connections:** the node goes on, and spools its events to disk (`node/spool.py`) until the hub confirms them. The hub's shutdown detaches runs on nodes, and `load()` picks them up again. An offline node's job moves only by `take_back`.
 - Start at (`JobQueue.schedule_start`, `POST /api/queue/schedule`): one time (epoch seconds) in the store's `scheduled_start`; a `queue-schedule` thread looks at the wall clock every `schedule_tick` (not one long sleep, so system sleep and clock changes are seen) and calls `start()`, which clears it (a manual start does too). Found more than `SCHEDULE_GRACE` late, or past at `load()`, it's dropped into `missed_start` instead (queue state), which the page reports and clears (`/schedule/dismiss-missed`).
 - Start when idle (`core/idle.py`: `IdleStart`, `idle_seconds`; `JobQueue.set_idle_start`, `POST /api/queue/idle-start`): a standing rule in the store's `idle_start`, watched by the same `queue-schedule` thread (`_idle_tick`, each `schedule_tick`). `Services.idle_seconds` reads the last input (Windows `GetLastInputInfo`, macOS `ioreg` HIDIdleTime, X11 `xprintidle`; None elsewhere, so `idle_supported` is false and the rule is refused). It calls `start(idle=True)`, which marks the run `_idle_run`; with `pause_in_use`, input within `IN_USE` pauses it (`pause(auto=True)`, `_idle_paused`) and `RESUME_IDLE` without input resumes it. A pause or resume by the user clears `_idle_run`, so the rule never overrides them; the worker's stop clears both.
 - Pause after pass 1 (`JobState.pause_after_pass1`, `POST /api/queue/pause-after-pass1`): `run_steps(hold=...)` raises `Held` after the 2-pass encode's `video.pass1` finishes (or is reused); `run_job` ends `JobStatus.PAUSED` (no `JobFinished`, no error), the flag clears, and the next run reuses pass 1 by its record. A pass cannot be resumed inside its bitstream.

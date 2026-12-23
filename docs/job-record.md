@@ -36,7 +36,8 @@ VideoForge also appends every job's events, plus the index lane's, to one stream
     "id": "3f9c2a7b1d04",                  // this run (the events carry it too)
     "status": "done",                      // "done" | "invalid"
     "started": "...", "finished": "...", "seconds": 812.4,
-    "error": null
+    "error": null,
+    "node": null                           // the node (docs/configuration/nodes.md) it ran on, by name; null: the hub
   },
   "job": {
     "id": "a1b2c3d4e5f6",                  // VideoForge's job id (stable while the job is in the queue)

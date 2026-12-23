@@ -2,7 +2,7 @@
 
 Use **Settings** for tool paths, the default rule set, folder browser roots, indexing behavior, the test encode's [quality score](../usage/encoders.md#quality-score), parallel audio, priorities, cleanup, notifications, actions, and plugin switches. Changes save immediately to the application database.
 
-Settings has eleven tabs in three groups: **Jobs**, **Queue & indexing**, **Presets** and **Files & folders** for your work; **Tools**, **Plugins**, **Automation** and **Access** for setup and add-ons; **Appearance**, **Profiles** and **Import & export** for the app itself. Each tab starts with a sentence saying what it's for. The version and **Shut down** are below the list.
+Settings has twelve tabs in three groups: **Jobs**, **Queue & indexing**, **Presets** and **Files & folders** for your work; **Tools**, **[Nodes](nodes.md)**, **Plugins**, **Automation** and **Access** for setup and add-ons; **Appearance**, **Profiles** and **Import & export** for the app itself. Each tab starts with a sentence saying what it's for. The version and **Shut down** are below the list.
 
 ## Profiles
 

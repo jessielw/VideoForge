@@ -82,6 +82,8 @@ Each job holds its slot through validation and cleanup. The next queued row show
 
 Variants with separate job folders can run together. Matching encodes share a finished file. Cancelling a producer lets a waiting variant try the step again. Give custom scripts and raw tool arguments distinct paths for extra files they write.
 
+To run jobs on several computers, add [nodes](../configuration/nodes.md). Each has limits of its own.
+
 ## Batch indexing
 
 Use **Index** on the Queue toolbar to index selected jobs, or all jobs if none are selected. Indexing creates the source index and working script without starting an encode. A job's preview opens only after its source is indexed; opening an editor never starts a full-source read by itself.

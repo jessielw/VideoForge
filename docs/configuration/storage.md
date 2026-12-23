@@ -19,6 +19,7 @@ The data folder contains:
 | `videoforge.db` | Queue, and each [profile](settings.md#profiles)'s templates, presets, saved settings, notification destinations, and actions |
 | `logs/` | Application logs and the queue-wide `events.jsonl` stream |
 | `records/` | Preserved job records and text logs from cleaned work folders |
+| `node/` | On a computer that runs a [node](nodes.md): its log, results not yet sent to the hub, and, without shared storage, the files it downloaded |
 | `plugins/` | Installed folder-based plugins |
 | `plugin-data/` | Files owned by individual plugins |
 | `plugin-staging/` | Pending plugin file changes, applied on the next start |
@@ -47,6 +48,8 @@ Show.S01E01.mkv_tmp/
 When two jobs on one source would make the same encode (dubbed and subbed usually differ only in the mux), the second links the first one's file into its own folder instead of encoding again: a hard link, so it takes no extra space, or a copy where the drive can't link. Renaming a label later starts a new folder; the old one stays until the work folder is removed.
 
 With this layout, the source directory must be writable. Allow space for intermediate video and audio in addition to the final output.
+
+A [node](nodes.md#work-folders) uses a folder of its own with its tag in the name, `Show.S01E01.mkv.<tag>_tmp/`, so several machines can work on one source.
 
 ## Global work folder
 

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **[Nodes](https://jessielw.github.io/VideoForge/configuration/nodes/)** (Settings → Nodes): run the queue on several computers from one page. Start `videoforge node` on another computer, and jobs go to the first free machine, or the one you choose with **Run on** (New jobs, and the Queue's menus). A node can use the same paths, other paths to the same share, or no shared storage at all: then it downloads the source and uploads the result. It goes on encoding if the connection drops or VideoForge restarts.
+
 ### Changed
 
 - The look chosen in **Settings → Appearance** (mode, palette, accent color, density, corners) is saved in the active profile instead of the browser. Each profile can have its own, every browser shows it, and configuration backups carry it. The look a browser already had becomes the active profile's the first time it opens VideoForge, unless that profile has one. A backup made now can't be imported by an older version.
