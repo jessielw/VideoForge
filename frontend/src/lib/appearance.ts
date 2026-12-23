@@ -1,6 +1,6 @@
 // Look-and-feel choices kept in this browser: a colour palette and how round the corners are.
 // Light / dark / system is separate (mode-watcher). The palettes themselves live in app.css as
-// `:root[data-theme='<id>']` overrides; the swatches here only draw the picker cards.
+// `:root[data-palette='<id>']` overrides; the swatches here only draw the picker cards.
 
 export type Swatches = readonly [background: string, surface: string, primary: string]
 

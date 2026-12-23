@@ -111,8 +111,9 @@ class Appearance {
   apply(): void {
     if (typeof document === 'undefined') return
     const root = document.documentElement
-    if (this.#palette === DEFAULT_PALETTE) root.removeAttribute('data-theme')
-    else root.setAttribute('data-theme', this.#palette)
+    // Not data-theme: mode-watcher sets that one, to its own (empty) theme.
+    if (this.#palette === DEFAULT_PALETTE) root.removeAttribute('data-palette')
+    else root.setAttribute('data-palette', this.#palette)
     if (this.#radius === DEFAULT_RADIUS) root.style.removeProperty('--radius')
     else root.style.setProperty('--radius', `${radiusRem(this.#radius)}rem`)
     // Density scales the root font size, so every rem-based size and gap follows.
