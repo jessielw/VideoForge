@@ -208,6 +208,7 @@ async function fixture(page: Page, delay: number, correction = 0, title = '', tr
       '/api/jobs/delay': job,
       '/api/rule-sets': [ruleSet],
       '/api/presets': { video: [], encoder: [], audio: [], template: [], template_defaults: {}, encoder_starters: [] },
+      '/api/nodes': { nodes: [], default: '' },
       '/api/health': { ok: true, version: 'test' },
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/filter-presets': [],

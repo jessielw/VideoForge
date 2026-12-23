@@ -14,6 +14,8 @@ import type {
   IndexState,
   FilterPreset,
   JobSummary,
+  Machine,
+  NodesState,
   Preset,
   PresetKind,
   Presets,
@@ -66,6 +68,8 @@ class AppState {
     index_queued: 0,
     index_held: 0,
   })
+  nodes = $state<Machine[]>([]) // the machines jobs run on; one when there are no nodes
+  defaultNode = $state('') // where new jobs run, "" for any
   ruleSets = $state<RuleSet[]>([])
   profiles = $state<ProfileList>({ profiles: [], active: '' })
   log = $state<LogLine[]>([])
@@ -115,6 +119,19 @@ class AppState {
       this.presets = await api.presets()
     } catch {
       /* only the rule sets' defaults are offered */
+    }
+  }
+
+  useNodes(state: NodesState): void {
+    this.nodes = state.nodes ?? []
+    this.defaultNode = state.default ?? ''
+  }
+
+  async loadNodes(): Promise<void> {
+    try {
+      this.useNodes(await api.nodes())
+    } catch {
+      /* the queue works without them: Run on isn't offered */
     }
   }
 
@@ -208,6 +225,7 @@ class AppState {
         this.local = health.local
         this.connectionError = ''
         void this.loadProfiles()
+        void this.loadNodes()
         void appearance.load()
         this.connect()
       } catch (e) {
@@ -382,6 +400,9 @@ class AppState {
       case 'job.removed':
         this.#bump(event.id as string)
         this.#scheduleRefresh()
+        break
+      case 'nodes':
+        void this.loadNodes()
         break
       case 'order':
         this.#scheduleRefresh()

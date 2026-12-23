@@ -152,6 +152,36 @@ export interface Progress {
   eta: number | null // seconds left in the step, by the encoder's own count
   elapsed: number // seconds since the run started
   left: number | null // the job's seconds left, guessed from how fast it went so far
+  transfer?: { direction: 'download' | 'upload'; done: number; total: number; speed: number } // a node's files, in bytes
+}
+
+export type NodeAccess = 'same' | 'mapped' | 'transfer'
+export type NodeRule = { hub: string; node: string } // a folder here, and the same one as the node sees it
+
+// A machine jobs run on: this one (`local`), or a node that connects to it.
+export interface Machine {
+  id: string
+  name: string
+  local: boolean
+  enabled: boolean
+  online: boolean
+  problem: string // why its last try to connect was refused
+  seen: number | null
+  tag: string
+  access: NodeAccess
+  rules: NodeRule[]
+  concurrency: NonNullable<ConfigState['concurrency']> | null // this machine's are Settings'
+  cache_gb: number
+  version: string | null
+  windows: boolean | null // null: it never connected
+  work_root: string | null
+  rule_sets: string[]
+  tools: Record<string, string> // the ones it found, with their version once it's read
+}
+
+export interface NodesState {
+  nodes: Machine[] // in the order they take jobs
+  default: string // where new jobs run, "" for any
 }
 
 export interface JobSummary {
@@ -167,6 +197,11 @@ export interface JobSummary {
   two_pass?: boolean
   past_pass1?: boolean // running and its pass 1 is done: too late to pause after it
   progress: Progress | null
+  node?: string // the machine it's to run on, "" for any
+  on_node?: string | null // the node it runs on now; null: this machine, or not running
+  ran_on?: string // the node its last run was on, by name
+  offline?: boolean // running on a node that's away: it goes on there
+  local_problem?: string // why only a node can run it
   issue: string
   issue_counts: { block: number; warn: number } // its errors and warnings (the Issues tab lists them)
   output: string | null

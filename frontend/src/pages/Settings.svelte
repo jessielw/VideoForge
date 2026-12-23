@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Settings, in eleven tabs: Jobs, Queue & indexing, Presets, Files & folders | Tools, Plugins, Automation, Access |
+  // Settings, in twelve tabs: Jobs, Queue & indexing, Presets, Files & folders | Tools, Nodes, Plugins, Automation, Access |
   // Appearance, Profiles, Import & export. Each change saves at once and is used by new jobs and runs;
   // Reset (under Profiles) goes back to the server's configuration defaults.
   import { onMount, tick } from 'svelte'
@@ -11,6 +11,7 @@
   import ResetConfiguration from '../components/ResetConfiguration.svelte'
   import ProfileManager from '../components/ProfileManager.svelte'
   import SavedOutputFolders from '../components/SavedOutputFolders.svelte'
+  import NodeManager from '../components/NodeManager.svelte'
   import PluginManager from '../components/PluginManager.svelte'
   import ManagedPresets from '../components/ManagedPresets.svelte'
   import AudioPresetMenu from '../components/AudioPresetMenu.svelte'
@@ -419,6 +420,11 @@
         about: 'The programs VideoForge uses for each step, and where each one is installed.',
       },
       {
+        id: 'nodes',
+        label: 'Nodes',
+        about: 'Run jobs on other computers from this queue, and choose which machine takes a job first.',
+      },
+      {
         id: 'plugins',
         label: 'Plugins',
         about: 'A plugin can add rule sets, templates and presets, and can run its own code when jobs start or finish.',
@@ -700,6 +706,8 @@
           {:else}
             <p class="text-muted-foreground">{error ? '' : 'Loading…'}</p>
           {/if}
+        {:else if tab === 'nodes'}
+          <NodeManager />
         {:else if tab === 'queue'}
           {#if config}
             <section class="space-y-3">
@@ -1463,6 +1471,7 @@
       <Dialog.Description>
         {#if app.queue.running}
           The running job is canceled. When it runs again, it skips the steps it finished.
+          {#if app.nodes.length > 1}Jobs on nodes go on, and show again once VideoForge is back.{/if}
         {:else}
           No job is running.
         {/if}

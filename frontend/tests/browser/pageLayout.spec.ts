@@ -133,6 +133,7 @@ async function layoutFixture(
       '/api/preset-packs/managed': { presets: [], problems: [] },
       '/api/jobs': [],
       '/api/rule-sets': [ruleSet, ...more],
+      '/api/nodes': { nodes: [], default: '' },
       '/api/health': { ok: true, version: 'test' },
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/presets': {

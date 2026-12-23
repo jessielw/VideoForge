@@ -166,6 +166,7 @@ async function fixture(page: Page, posted: Record<string, unknown>[], qpf = true
       '/api/match/timing': {},
       '/api/rule-sets': [ruleSet],
       '/api/presets': presets,
+      '/api/nodes': { nodes: [], default: '' },
       '/api/health': { ok: true, version: 'test' },
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/filter-presets': [],
@@ -1485,5 +1486,23 @@ test("Next to source is kept by the profile; one this browser kept becomes the p
   await expect(box).toBeEnabled()
   await expect(box).not.toBeChecked()
   expect(puts).toEqual([{ output_beside_source: true }, { output_beside_source: false }])
+  expect(errors).toEqual([])
+})
+
+test('jobs are added for the machine chosen in Run on, which starts at the Settings default', async ({ page }) => {
+  const posted: Record<string, unknown>[] = []
+  const { errors, sources } = await fixture(page, posted)
+  const machine = (id: string, name: string) => ({ id, name, enabled: true, online: true, tools: {} })
+  await page.route('**/api/nodes', (route) =>
+    route.fulfill({ json: { nodes: [machine('local', 'This machine'), machine('n1', 'encoder-1')], default: 'n1' } }),
+  )
+  await page.reload()
+  await paste(page, sources.map((p) => `"${p}"`).join('\n'))
+  const runOn = page.getByLabel('Run on', { exact: true })
+  await expect(runOn).toHaveValue('n1')
+  await runOn.selectOption('Any machine')
+  await page.getByRole('button', { name: /Add 2 jobs/ }).click()
+  await expect.poll(() => posted.length).toBe(1)
+  expect(posted[0].node).toBe('')
   expect(errors).toEqual([])
 })

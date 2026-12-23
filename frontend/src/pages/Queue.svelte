@@ -71,6 +71,7 @@
   import PanelLeftOpenIcon from '@lucide/svelte/icons/panel-left-open'
   import PauseIcon from '@lucide/svelte/icons/pause'
   import PlayIcon from '@lucide/svelte/icons/play'
+  import ServerIcon from '@lucide/svelte/icons/server'
   import SquareIcon from '@lucide/svelte/icons/square'
   import Trash2Icon from '@lucide/svelte/icons/trash-2'
   import { toast } from 'svelte-sonner'
@@ -90,6 +91,7 @@
   import Kbd from '../components/Kbd.svelte'
   import LanguagePicker from '../components/LanguagePicker.svelte'
   import ReuseDialog from '../components/ReuseDialog.svelte'
+  import RunOnSelect from '../components/RunOnSelect.svelte'
   import Tip from '../components/Tip.svelte'
   import { api } from '../lib/api'
   import { pastedPaths, pathDrop } from '../lib/dropPaths.svelte'
@@ -110,6 +112,7 @@
   } from '../lib/format'
   import { router } from '../lib/router.svelte'
   import { layout } from '../lib/layout.svelte'
+  import { machineName, whereText } from '../lib/nodes'
   import { reuseQuestion } from '../lib/reuse.svelte'
   import { app } from '../lib/state.svelte'
   import type { EncoderSettings, FilterStep, IdleStart, JobDetail, JobSummary, Priority, Status } from '../lib/types'
@@ -452,6 +455,21 @@
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e))
     }
+  }
+
+  // Run on: the dialog that sets which machine jobs run on (offered once there's a node)
+  let runOn = $state<{ ids: string[]; node: string } | null>(null)
+  function chooseMachine(ids: string[]) {
+    const now = new Set(app.jobs.filter((j) => ids.includes(j.id)).map((j) => j.node ?? ''))
+    runOn = { ids: [...ids], node: now.size === 1 ? [...now][0] : '' }
+  }
+  async function setMachine() {
+    if (!runOn) return
+    const { ids, node } = runOn
+    const r = await api.setJobNode(ids, node)
+    runOn = null
+    const kept = Object.keys(r.skipped).length
+    if (kept) toast.warning(`${plural(kept, 'running job')} stayed where ${kept > 1 ? 'they are' : 'it is'}`)
   }
 
   // Start queue / Run selected: when the jobs have finished files from an earlier run, ask which to reuse.
@@ -1586,6 +1604,11 @@
               <Tip class="block" side="left" text="Adds each job with the settings it was saved with.">
                 <DropdownMenu.Item onSelect={() => (importOpen = true)}>Add jobs from job files…</DropdownMenu.Item>
               </Tip>
+              {#if app.nodes.length > 1}
+                <DropdownMenu.Item disabled={!selected.length} onSelect={() => chooseMachine(selected)}
+                  >Run on…</DropdownMenu.Item
+                >
+              {/if}
               <DropdownMenu.Item disabled={!selected.length} onSelect={() => act(() => api.reprobe(selected))}
                 >Read tracks again</DropdownMenu.Item
               >
@@ -1880,6 +1903,11 @@
                             >Take the {inside.length === 1 ? 'selected job' : `${inside.length} selected jobs`} out</DropdownMenu.Item
                           >
                         {/if}
+                        {#if app.nodes.length > 1}
+                          <DropdownMenu.Item onSelect={() => chooseMachine(row.members.map((j) => j.id))}
+                            >Run on…</DropdownMenu.Item
+                          >
+                        {/if}
                         <DropdownMenu.Separator />
                         <DropdownMenu.Item onSelect={() => (naming = { group: row.group, name: row.name })}
                           >Rename…</DropdownMenu.Item
@@ -2005,14 +2033,30 @@
                           </div>
                           {percent(job.progress.overall)}
                         </div>
-                        <div class="flex gap-2 text-xs text-muted-foreground">
-                          <span class="readout truncate">{job.progress.step} · {percent(job.progress.fraction)}</span>
+                        <div
+                          class="flex gap-x-2 text-xs text-muted-foreground {job.progress.transfer ? 'flex-wrap' : ''}"
+                        >
+                          <span class="readout truncate"
+                            >{job.progress.step}{job.progress.transfer
+                              ? ''
+                              : ` · ${percent(job.progress.fraction)}`}</span
+                          >
                           <Tip
-                            class="readout ml-auto shrink-0"
-                            text="Encoder speed · time since the run started · the job's time left (a guess from its pace so far)"
+                            class="readout {job.progress.transfer ? '' : 'ml-auto shrink-0'}"
+                            text={job.progress.transfer
+                              ? 'Sent between this machine and the node · speed · time left'
+                              : "Encoder speed · time since the run started · the job's time left (a guess from its pace so far)"}
                             >{progressTimes(job.progress)}</Tip
                           >
                         </div>
+                      {/if}
+                      {#if job.offline}
+                        <div class="text-xs text-warning">
+                          {machineName(app.nodes, job.on_node)} is offline. The job goes on there, and shows again once it's
+                          back.
+                        </div>
+                      {:else if whereText(job, app.nodes)}
+                        <div class="truncate text-xs text-muted-foreground">{whereText(job, app.nodes)}</div>
                       {/if}
                       {#if job.status === 'queued' && app.queue.running}
                         <div class="text-xs text-muted-foreground">
@@ -2055,6 +2099,20 @@
                         >
                           Cancel job
                         </Button>
+                        {#if job.offline}
+                          <Tip
+                            side="left"
+                            text="Queues it again for any machine. The node stops it once it's back, and the time it spent is lost."
+                          >
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              aria-label={`Take back ${name}`}
+                              tabindex={job.id === tabStop ? 0 : -1}
+                              onclick={() => act(() => api.takeBack(job.id))}>Take back</Button
+                            >
+                          </Tip>
+                        {/if}
                         {#if job.two_pass && !job.past_pass1}
                           <Button
                             variant="outline"
@@ -2132,6 +2190,11 @@
           <ContextMenu.Item onSelect={() => move(1)}><ArrowDownIcon />Move down</ContextMenu.Item>
           <ContextMenu.Item onSelect={() => moveToEdge(-1)}><ArrowUpToLineIcon />Move to top</ContextMenu.Item>
           <ContextMenu.Item onSelect={() => moveToEdge(1)}><ArrowDownToLineIcon />Move to bottom</ContextMenu.Item>
+          {#if app.nodes.length > 1}
+            <ContextMenu.Item onSelect={() => chooseMachine(selected)}
+              ><ServerIcon />Run on…{menuCount}</ContextMenu.Item
+            >
+          {/if}
           <ContextMenu.Separator />
           <ContextMenu.Item onSelect={startGroup}><FolderPlusIcon />Group…</ContextMenu.Item>
           <ContextMenu.Item onSelect={duplicate}><CopyPlusIcon />Duplicate{menuCount}</ContextMenu.Item>
@@ -2512,5 +2575,27 @@
         >{removing ? 'Removing…' : 'Remove and delete'}</Button
       >
     </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root
+  open={runOn !== null}
+  onOpenChange={(value) => {
+    if (!value) runOn = null
+  }}
+>
+  <Dialog.Content class="sm:max-w-md">
+    {#if runOn}
+      {@const choice = runOn}
+      <Dialog.Header>
+        <Dialog.Title>Run {plural(choice.ids.length, 'job')} on</Dialog.Title>
+        <Dialog.Description>Any machine means the first one that's free and can run it.</Dialog.Description>
+      </Dialog.Header>
+      <RunOnSelect value={choice.node} onchange={(node) => (runOn = { ...choice, node })} />
+      <Dialog.Footer>
+        <Button variant="outline" onclick={() => (runOn = null)}>Cancel</Button>
+        <Button onclick={() => act(setMachine)}>Set</Button>
+      </Dialog.Footer>
+    {/if}
   </Dialog.Content>
 </Dialog.Root>

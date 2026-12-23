@@ -35,6 +35,7 @@
   import MatchTable from '../components/MatchTable.svelte'
   import { matchEntries, needsLook as needsLookAt, timingKey, timingPairs } from '../lib/matchReview'
   import { oddSubtitleRows, oddSummary, wrongEpisodeCount } from '../lib/matchCheck'
+  import RunOnSelect from '../components/RunOnSelect.svelte'
   import Tip from '../components/Tip.svelte'
 
   type ImportResult = Awaited<ReturnType<typeof api.addJobs>>
@@ -181,6 +182,8 @@
   // Index / crop for this batch; they start from Settings' values (see onMount) and are kept with the draft.
   let autoIndex = $state(restored?.autoIndex ?? true)
   let autoCrop = $state(restored?.autoCrop ?? true)
+  let node = $state<string | null>(null) // the machine they run on, "" for any; null: Settings' choice
+  const runOn = $derived(node !== null && (!node || app.nodes.some((n) => n.id === node)) ? node : app.defaultNode)
   const templateChoices = $derived(app.presetChoices('template', ruleSet))
   const templateGroups = $derived(groupByFolder(templateChoices, (c) => c.name))
   const template = $derived(
@@ -462,6 +465,7 @@
         auto_index: autoIndex,
         auto_crop: autoCrop,
         group_name: groupsJobs ? groupName.trim() : undefined,
+        node: app.nodes.length > 1 ? runOn : undefined,
         template: template && {
           ...$state.snapshot(template.data),
           encoder: $state.snapshot(encoder ?? template.data.encoder),
@@ -655,6 +659,10 @@
                 {#each containers as c (c.id)}<option value={c.id}>{c.label}</option>{/each}
               </NativeSelect>
             </div>
+          {/if}
+          {#if app.nodes.length > 1}
+            <div class="text-sm text-muted-foreground">Run on</div>
+            <div><RunOnSelect value={runOn} onchange={(v) => (node = v)} /></div>
           {/if}
           <!-- self-start: the row starts with a checkbox, whose baseline moves with its tick; its first line is at the top -->
           <div class="self-start text-sm text-muted-foreground">After adding</div>

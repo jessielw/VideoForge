@@ -120,6 +120,7 @@ async function queueFixture(
     if (path === '/api/jobs') json = jobs
     else if (path === '/api/auth/status') json = authStatus
     else if (path === '/api/health') json = { ok: true, version: 'test' }
+    else if (path === '/api/nodes') json = { nodes: [], default: '' }
     else if (path === '/api/profiles') json = { profiles: [{ id: 'default', name: 'Default' }], active: 'default' }
     else if (path === '/api/plugins/updates') json = []
     else if (path === '/api/presets')
@@ -592,6 +593,7 @@ for (const wide of [false, true])
         )
         await page.route('**/video/info**', (route) => route.fulfill({ status: 404, json: {} })) // the indexed job's preview
         await page.goto('/#/queue/job-0')
+        await page.reload() // the page may have loaded the jobs before they were changed above
         await expect(page.getByRole('region', { name: 'Queue rail', exact: true })).toHaveCount(0)
         const list = page.getByRole('region', { name: 'Queue list', exact: true })
         await expect(list.locator('[data-job="job-0"]').getByText('2 warnings', { exact: true })).toBeVisible()

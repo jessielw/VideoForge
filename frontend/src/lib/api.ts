@@ -31,6 +31,9 @@ import type {
   FilterPreset,
   FilterStep,
   NamePolicy,
+  NodeAccess,
+  NodesState,
+  Machine,
   NameTokens,
   JobDetail,
   JobSpec,
@@ -340,6 +343,8 @@ export const api = {
       auto_crop?: boolean
       /** the new jobs go in a queue group of this name, when there are two or more */
       group_name?: string
+      /** the machine they run on, "" for any; left out, Settings' value applies */
+      node?: string
     },
   ) =>
     post<{
@@ -348,6 +353,27 @@ export const api = {
       unmatched: string[]
       kept: { source: string; id: string | null; name: string; status: string | null; reason: string }[]
     }>('/api/jobs', body),
+
+  // The machines jobs run on. A new node's key, and a new key, are in that answer only.
+  nodes: () => get<NodesState>('/api/nodes'),
+  addNode: (name: string, access: NodeAccess) =>
+    post<NodesState & { id: string; key: string }>('/api/nodes', { name, access }),
+  updateNode: (
+    id: string,
+    changes: Partial<Pick<Machine, 'name' | 'enabled' | 'access' | 'rules' | 'concurrency' | 'cache_gb'>>,
+  ) => patch<NodesState>(`/api/nodes/${encodeURIComponent(id)}`, changes),
+  removeNode: (id: string) => request<NodesState>('DELETE', `/api/nodes/${encodeURIComponent(id)}`),
+  newNodeKey: (id: string) =>
+    post<NodesState & { id: string; key: string }>(`/api/nodes/${encodeURIComponent(id)}/key`),
+  orderNodes: (ids: string[]) => request<NodesState>('PUT', '/api/nodes/order', { ids }),
+  setDefaultNode: (node: string) => request<NodesState>('PUT', '/api/nodes/default', { node }),
+  testNodePath: (id: string, path: string) =>
+    post<{ ok: boolean; node_path: string | null; error: string }>(`/api/nodes/${encodeURIComponent(id)}/test`, {
+      path,
+    }),
+  setJobNode: (ids: string[], node: string) =>
+    post<{ updated: string[]; skipped: Record<string, string> }>('/api/jobs/node', { ids, node }),
+  takeBack: (id: string) => post<QueueState>(`/api/queue/take-back/${encodeURIComponent(id)}`),
 
   jobs: () => get<JobSummary[]>('/api/jobs'),
   job: (id: string) => get<JobDetail>(`/api/jobs/${id}`),
