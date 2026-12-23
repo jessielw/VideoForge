@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import gc
 import sys
 from types import SimpleNamespace
 
@@ -207,8 +208,18 @@ def test_status_and_busy(tmp_path):
     assert agent.busy and tray.node_status(agent).endswith("running a job")
 
 
+@pytest.fixture
+def tk_cleanup():
+    """Collect the window's Tk objects here, on Tk's own thread. Collected on another one, each holds that thread up
+    for a second, waiting for a main loop that isn't running: a later test's node then seems to hang."""
+    yield
+    gc.collect()
+    tk = sys.modules.get("tkinter")
+    assert tk is None or not [o for o in gc.get_objects() if isinstance(o, tk.Variable)]
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="the window is Windows'")
-def test_the_window_shows_a_mistake_and_takes_the_fix():
+def test_the_window_shows_a_mistake_and_takes_the_fix(tk_cleanup):
     pytest.importorskip("customtkinter")
     shown = setup_window.window("videoforge node --hub nope", autostart=False)
     try:
