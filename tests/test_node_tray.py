@@ -191,23 +191,16 @@ def test_status_and_busy(tmp_path):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the window is Windows'")
 def test_the_window_shows_a_mistake_and_takes_the_fix():
-    root, button, answer = setup_window.window("videoforge node --hub nope", autostart=False)
+    pytest.importorskip("customtkinter")
+    shown = setup_window.window("videoforge node --hub nope", autostart=False)
     try:
-        root.withdraw()
-
-        def texts(widget):
-            for child in widget.winfo_children():
-                if child.winfo_class() == "TLabel":
-                    yield str(child.cget("text"))
-                yield from texts(child)
-
-        button.invoke()
-        assert not answer and any(t.startswith("--hub is") for t in texts(root))
-        [box] = [w for w in button.master.master.winfo_children() if w.winfo_class() == "Text"]
-        box.delete("1.0", "end")
-        box.insert("1.0", NODE.command())
-        button.invoke()
-        assert NodeSettings(**answer["node"]) == NODE and answer["autostart"] is False
+        shown.root.withdraw()
+        shown.button.invoke()
+        assert not shown.answer and shown.problem.cget("text").startswith("--hub is")
+        shown.box.delete("1.0", "end")
+        shown.box.insert("1.0", NODE.command())
+        shown.button.invoke()
+        assert NodeSettings(**shown.answer["node"]) == NODE and shown.answer["autostart"] is False
     finally:
-        if not answer:
-            root.destroy()
+        if not shown.answer:
+            shown.root.destroy()

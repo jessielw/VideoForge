@@ -133,7 +133,7 @@ src/videoforge/
     agent.py             Connects (and again), runs jobs through run_job, sends events, checks and transfers files
     spool.py             A run's events on disk until the hub has confirmed them
     saved.py             The tray's node: the hub's command read, and kept in <data dir>/node/settings.json
-    setup_window.py      The tray's window that asks for the command (tkinter, a process of its own)
+    setup_window.py      The tray's window that asks for the command (CustomTkinter, a process of its own)
     transfer.py          Downloads and uploads that go on where they stopped
     cache.py             A node's copies of files it can't see, kept under a limit
   server/                FastAPI. The only place that knows about HTTP.
