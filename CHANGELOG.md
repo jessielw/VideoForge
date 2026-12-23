@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Starting VideoForge no longer opens your browser. `videoforge serve` prints the page's address in the terminal, and in the tray (VideoForge.exe, `--tray`) **Open VideoForge** opens it. `--no-browser` is no longer needed; commands that have it still work.
 - A queued, running or finished job no longer loads its preview when you select it. Press **Show preview** on the **Video** tab to open it. A preview that's already open stays when you queue the job.
 - The look chosen in **Settings → Appearance** (mode, palette, accent color, density, corners) is saved in the active profile instead of the browser. Each profile can have its own, every browser shows it, and configuration backups carry it. The look a browser already had becomes the active profile's the first time it opens VideoForge, unless that profile has one. A backup made now can't be imported by an older version.
 - **Next to source** on New jobs, and Batch extract's output choices (where the files go, the folder, the chapter format, **Replace files already there**), are saved in the active profile instead of the browser. The choices a browser already had become the active profile's the first time you open that page, unless the profile has its own.

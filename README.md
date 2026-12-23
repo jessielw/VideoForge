@@ -89,7 +89,7 @@ A rule set decides what goes into the output: which tracks, copy or encode, titl
 ## Development
 
 ```bash
-uv run videoforge serve --no-browser     # the backend
+uv run videoforge serve                  # the backend
 cd frontend && npm run dev               # http://localhost:5173, proxies /api
 uv run pytest -q                         # Python tests
 cd frontend && npm run check             # frontend checks

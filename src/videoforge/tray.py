@@ -296,7 +296,6 @@ def run_tray(
     port: int,
     url: str,
     *,
-    open_browser: bool = True,
     lan_preference: Path | None = None,
     network_url: str | None = None,
     as_node: Callable[[], bool] | None = None,
@@ -371,8 +370,6 @@ def run_tray(
         print(f"No tray icon ({ex}); use the page's Shut down or Ctrl+C to stop VideoForge")
         tray = None
 
-    if open_browser:
-        threading.Timer(1.5, open_page).start()
     try:
         server.run()
     except KeyboardInterrupt:

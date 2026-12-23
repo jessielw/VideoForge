@@ -266,9 +266,7 @@ def _machine_hostnames() -> list[str]:
     return [labels[0], name] if len(labels) > 1 else [name]
 
 
-def _serve_tray(
-    settings: ServerSettings, url: str, *, open_browser: bool, lan_preference: Path | None, where: list[str]
-) -> int:
+def _serve_tray(settings: ServerSettings, url: str, *, lan_preference: Path | None, where: list[str]) -> int:
     """The tray: one per data folder (a second launch opens the first one's page), on the next free port when
     the default is taken by something else."""
     import time
@@ -318,7 +316,6 @@ def _serve_tray(
             settings.host,
             port,
             url,
-            open_browser=open_browser,
             lan_preference=lan_preference,
             network_url=network_url,
             as_node=as_node if sys.platform == "win32" else None,
@@ -333,9 +330,6 @@ def _serve_tray(
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
-    import threading
-    import webbrowser
-
     import uvicorn
 
     from videoforge.server.app import create_app
@@ -368,21 +362,18 @@ def cmd_serve(args: argparse.Namespace) -> int:
         if lan_preference.is_file():
             settings.host = "0.0.0.0"  # noqa: S104 (explicitly enabled in the tray)
     url = _server_url(_WILDCARD_HOSTS.get(settings.host, settings.host), settings.port)
-    if _bring_up_running(url, open_browser=args.tray or not args.no_browser):
+    if _bring_up_running(url, open_browser=args.tray):  # VideoForge.exe has no terminal to show the address
         return 0
     if args.tray:
         return _serve_tray(
             settings,
             url,
-            open_browser=not args.no_browser,
             lan_preference=lan_preference,
             where=["--data-dir", str(settings.data_dir)] if args.data_dir else [],
         )
     from videoforge import applog
 
     applog.setup(settings.data_dir)
-    if not args.no_browser:
-        threading.Timer(1.5, webbrowser.open, (url,)).start()
     everywhere = ", listening on all addresses" if settings.host in _WILDCARD_HOSTS else ""
     console.print(f"VideoForge on [bold]{url}[/]{everywhere} (Ctrl+C to stop)")
     app = create_app(settings)
@@ -599,7 +590,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-v", "--verbose", action="store_true", help="show tool output")
     p.set_defaults(func=cmd_run)
 
-    p = sub.add_parser("serve", help="start the web app (http://127.0.0.1:8765) and open it in the browser")
+    p = sub.add_parser("serve", help="start the web app and print its address (http://127.0.0.1:8765)")
     # Each has a VIDEOFORGE_<NAME> variable too (a string default goes through the option's type).
     p.add_argument(
         "--host", default=_env("HOST"), help="interface to listen on (default: 127.0.0.1 or Windows tray preference)"
@@ -617,7 +608,7 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="additional browser origin for a proxy that rewrites Host (repeatable; adds to VIDEOFORGE_ALLOW_ORIGIN)",
     )
-    p.add_argument("--no-browser", action="store_true", help="don't open the browser")
+    p.add_argument("--no-browser", action="store_true", help=argparse.SUPPRESS)  # does nothing: older commands have it
     p.add_argument(
         "--plugin-management",
         action=argparse.BooleanOptionalAction,
@@ -627,7 +618,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--tray",
         action="store_true",
-        help="run from a tray icon (Open for the page, Quit to stop) and open the page; needs the desktop extra",
+        help="run from a tray icon (Open for the page, Quit to stop); needs the desktop extra",
     )
     p.add_argument(
         "--data-dir",
