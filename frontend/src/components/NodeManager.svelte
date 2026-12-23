@@ -304,7 +304,7 @@
       <Dialog.Header>
         <Dialog.Title>Start {dialog.name}</Dialog.Title>
         <Dialog.Description>
-          Run this on that computer. The key is shown only now, so copy it before you close this.
+          Copy this command to that computer. The key is shown only now, so copy it before you close this.
         </Dialog.Description>
       </Dialog.Header>
       <div class="space-y-3 text-sm">
@@ -320,6 +320,10 @@
             it with <code class="text-xs">--host 0.0.0.0</code>.
           </p>
         {/if}
+        <p class="text-xs text-muted-foreground">
+          <strong class="font-medium text-foreground">Windows:</strong> start VideoForge there, right-click its tray
+          icon, choose <strong class="font-medium text-foreground">Run as a node…</strong> and paste it. Or run it in a terminal.
+        </p>
         <p class="text-xs text-muted-foreground">
           In Docker, run the image's <code>videoforge node</code> with VIDEOFORGE_HUB, VIDEOFORGE_NODE_KEY and VIDEOFORGE_NODE_NAME
           set. A hub can run code on its nodes, so keep the key to yourself.

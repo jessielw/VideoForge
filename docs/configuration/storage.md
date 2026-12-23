@@ -19,7 +19,7 @@ The data folder contains:
 | `videoforge.db` | Queue, and each [profile](settings.md#profiles)'s templates, presets, saved settings, notification destinations, and actions |
 | `logs/` | Application logs and the queue-wide `events.jsonl` stream |
 | `records/` | Preserved job records and text logs from cleaned work folders |
-| `node/` | On a computer that runs a [node](nodes.md): its log, results not yet sent to the hub, and, without shared storage, the files it downloaded |
+| `node/` | On a computer that runs a [node](nodes.md): its log, its hub's address and key (`settings.json`, plain text: keep it private), results not yet sent to the hub, and, without shared storage, the files it downloaded |
 | `plugins/` | Installed folder-based plugins |
 | `plugin-data/` | Files owned by individual plugins |
 | `plugin-staging/` | Pending plugin file changes, applied on the next start |

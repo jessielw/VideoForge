@@ -7,7 +7,11 @@ One VideoForge can run its queue on several computers. The one whose page you op
 1. Make sure the other computer can reach the hub. VideoForge listens only on its own computer until you turn on [network access](../getting-started/windows.md#access-from-another-device), use `--host 0.0.0.0`, or publish the port in Docker.
 2. Install the **same version** of VideoForge on the other computer. The hub refuses any other version, and any other build of the same one, such as a source checkout at another commit. After an update, restart both. A rule set or plugin that a job uses should be the same version on both too; the hub checks only that the node has the rule set.
 3. On the hub, open **Settings → Nodes → Add node…**, enter a name, and choose [how it gets your files](#how-a-node-gets-your-files).
-4. Copy the command and run it on the other computer. The key in it is shown only once; **New key…** makes another.
+4. Copy the command. The key in it is shown only once; **New key…** makes another.
+5. Use it on the other computer:
+    - **Windows:** start VideoForge there, right-click its tray icon, choose **Run as a node…**, and paste the command. See [In the Windows tray](#in-the-windows-tray).
+    - **Docker:** see [Docker](#docker).
+    - **Anywhere else:** run the command in a terminal.
 
 ```sh
 videoforge node --hub http://192.168.1.10:8765 --key <key> --name encoder-1
@@ -18,6 +22,19 @@ In a Windows portable build, use `.\videoforge.cmd` in place of `videoforge`; fr
 The dialog says when the node is connected. It keeps reconnecting by itself until you stop it. See [Command line](../reference/cli.md#node) for every option.
 
 A node uses the tool paths and rule set plugins of the VideoForge on its own computer. Set them there, then start the node again. **Set up…** on the hub lists the tools it found.
+
+## In the Windows tray
+
+**Run as a node…** closes VideoForge on that computer and starts it again as a node. Its own page and queue are off meanwhile, but nothing in them is lost. It remembers the hub and key, so **VideoForge.exe** starts as the node from then on.
+
+The icon is gold while the node is connected and gray while it isn't. Its menu shows why, and has:
+
+- **Open the hub**: the hub's page in your browser.
+- **Start when I log in**: on if you left it ticked in the window. After an update, start the new version's VideoForge.exe once, and it's the one that starts from then on.
+- **Change hub or key…**: paste another command, such as after **New key…** on the hub.
+- **Use VideoForge on this computer**: stops being a node and opens the computer's own page and queue again.
+
+The node starts when you log in to Windows, not before. `videoforge node --tray` is the same thing from a terminal.
 
 ## How a node gets your files
 
@@ -91,7 +108,8 @@ A container's paths are its own, so this node usually needs **Mapped paths**, su
 - **New key…** and **Remove…** stop the old key at once. Wrong keys count toward the same limit as wrong passwords.
 - Over plain `http://`, the key and your files cross the network unencrypted. Use a network you trust, a VPN such as Tailscale, or an HTTPS proxy that forwards WebSocket connections.
 - [Custom audio encoders](../usage/commands.md#custom-audio-encoders) come from the hub. They run on a node only when its own configuration has `[actions] commands = true`.
-- `--key` can be seen in the computer's process list. Set `VIDEOFORGE_NODE_KEY` instead to avoid that.
+- `--key` can be seen in the computer's process list. Set `VIDEOFORGE_NODE_KEY` instead, or use the Windows tray, to avoid that.
+- The tray keeps the key in plain text in `node/settings.json`, in the node's data folder. Keep that file private.
 
 ## What stays on the hub
 

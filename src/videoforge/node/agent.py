@@ -101,6 +101,8 @@ class Agent:
         self.reconnect = reconnect
         self.instance = uuid.uuid4().hex  # tells this process from another one using its key
         self.connected = threading.Event()
+        self.trouble = ""  # why there's no connection, once a try has failed (the tray shows it)
+        self.refused = False  # by the hub: trying again won't help until someone does something
         self._closing = threading.Event()
         self._cond = threading.Condition()  # the runs, and what there is to send
         self._outbox: list[dict[str, Any]] = []
@@ -110,29 +112,36 @@ class Agent:
             if not run.spool.finished:  # this node stopped during it: the hub starts it again, from its last step
                 run.spool.add("finished", status="lost", error="The node stopped during this job")
 
+    @property
+    def busy(self) -> bool:
+        """Whether it's working on a job."""
+        with self._cond:
+            return any(not r.done for r in self._runs.values())
+
     # --- the connection ----------------------------------------------------------------
 
     def serve(self) -> None:
         """Until close(). Every trouble with the hub is waited out."""
         delay, said = self.reconnect[0], ""
         while not self._closing.is_set():
-            started, wait = time.monotonic(), 0.0
+            started, wait, refused = time.monotonic(), 0.0, False
             try:
                 self._session()
                 trouble = "The hub closed the connection"
             except Refused as ex:
-                trouble = f"The hub refused this node: {ex}"
+                trouble, refused = f"The hub refused this node: {ex}", True
             except InvalidStatus as ex:
                 code = ex.response.status_code
                 trouble = f"The hub answered HTTP {code}"
                 if code in (401, 403):
-                    trouble, wait = "The hub refused this node's key", WRONG_KEY
+                    trouble, wait, refused = "The hub refused this node's key", WRONG_KEY, True
             except (OSError, ConnectionClosed, WebSocketException, ValueError) as ex:
                 trouble = f"No connection to {self.hub} ({ex or type(ex).__name__})"
             finally:
                 self.connected.clear()
             if self._closing.is_set():
                 return
+            self.trouble, self.refused = trouble, refused
             if time.monotonic() - started > 60:  # it held for a while
                 delay, said = self.reconnect[0], ""
             if trouble != said:
@@ -160,6 +169,7 @@ class Agent:
                     return
                 self._ws = ws
             logger.info("Connected to %s as %s", self.hub, answer.get("name") or self.name)
+            self.trouble, self.refused = "", False
             self.connected.set()
             over = threading.Event()
             sender = threading.Thread(target=self._send, args=(ws, over), name="node-send", daemon=True)

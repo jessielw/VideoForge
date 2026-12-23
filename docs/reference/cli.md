@@ -53,6 +53,7 @@ uv run videoforge node --hub http://192.168.1.10:8765 --key <key> --name encoder
 | `--name` | `VIDEOFORGE_NODE_NAME` | Its name in its own log; the queue shows the name set on the hub |
 | `--work-dir` | `VIDEOFORGE_NODE_WORK_DIR` | Put work files here instead of beside the source |
 | `--cache-dir` | `VIDEOFORGE_NODE_CACHE_DIR` | Where a node without shared storage keeps its files; by default in the data folder |
+| `--tray` | | Run from a tray icon, and remember the hub and key; without them, it asks for the hub's command (Windows). Requires the `desktop` extra |
 | `--data-dir` | `VIDEOFORGE_DATA_DIR` | The VideoForge data folder on this computer, for its tool settings and plugins |
 
 Ctrl+C stops it and the job it was running. The hub queues that job again once the node is back, or when you choose **Take back**.

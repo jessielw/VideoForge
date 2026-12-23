@@ -126,7 +126,7 @@ def test_windows_tray_network_access(tmp_path, monkeypatch, mode):
     network = mode in {"enabled", "legacy-env"}
     seen = []
 
-    def run_tray(app, host, port, url, *, open_browser, lan_preference, network_url):
+    def run_tray(app, host, port, url, *, open_browser, lan_preference, network_url, as_node):
         seen.append(host)
         assert port == 8766 and url == "http://127.0.0.1:8766"
         assert not open_browser

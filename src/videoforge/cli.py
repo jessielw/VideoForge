@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from collections.abc import Callable
+from dataclasses import replace
 import os
 from pathlib import Path
 import re
@@ -21,6 +23,8 @@ from videoforge.core.rule_set import RuleSet
 from videoforge.rule_sets import default_rule_set_id, get_rule_set
 
 if TYPE_CHECKING:
+    from videoforge.node.agent import Agent
+    from videoforge.node.saved import NodeSettings
     from videoforge.server.settings import ServerSettings
 
 console = Console()
@@ -262,7 +266,9 @@ def _machine_hostnames() -> list[str]:
     return [labels[0], name] if len(labels) > 1 else [name]
 
 
-def _serve_tray(settings: ServerSettings, url: str, *, open_browser: bool, lan_preference: Path | None) -> int:
+def _serve_tray(
+    settings: ServerSettings, url: str, *, open_browser: bool, lan_preference: Path | None, where: list[str]
+) -> int:
     """The tray: one per data folder (a second launch opens the first one's page), on the next free port when
     the default is taken by something else."""
     import time
@@ -271,6 +277,13 @@ def _serve_tray(settings: ServerSettings, url: str, *, open_browser: bool, lan_p
     from videoforge.instance import InstanceLock, find_free_port
     from videoforge.server.app import create_app
     from videoforge.tray import run_tray
+
+    switched = False
+
+    def as_node() -> bool:
+        nonlocal switched
+        switched = _ask_node(settings.data_dir, where)
+        return switched
 
     lock = InstanceLock(settings.data_dir / "videoforge.lock")
     if not lock.acquire():
@@ -300,7 +313,7 @@ def _serve_tray(settings: ServerSettings, url: str, *, open_browser: bool, lan_p
         console.print(
             f"VideoForge on [bold]{url}[/], in the tray (Open there for the page; Quit or Ctrl+C here to stop)"
         )
-        return run_tray(
+        code = run_tray(
             create_app(settings),
             settings.host,
             port,
@@ -308,9 +321,15 @@ def _serve_tray(settings: ServerSettings, url: str, *, open_browser: bool, lan_p
             open_browser=open_browser,
             lan_preference=lan_preference,
             network_url=network_url,
+            as_node=as_node if sys.platform == "win32" else None,
         )
     finally:
         lock.release()
+    if switched:
+        from videoforge import autostart
+
+        autostart.start("node", "--tray", *where)
+    return code
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -335,7 +354,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
         plugin_management=plugin_management,
     )
     if args.data_dir:
-        settings.data_dir = args.data_dir
+        settings.data_dir = args.data_dir.resolve()
+    if args.tray:
+        from videoforge.node import saved
+
+        if (node := saved.load(settings.data_dir)) and node.on:
+            return _node_tray(settings, node, moved=bool(args.data_dir))
     lan_preference = None
     if args.host is not None:
         settings.host = args.host
@@ -347,7 +371,13 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if _bring_up_running(url, open_browser=args.tray or not args.no_browser):
         return 0
     if args.tray:
-        return _serve_tray(settings, url, open_browser=not args.no_browser, lan_preference=lan_preference)
+        return _serve_tray(
+            settings,
+            url,
+            open_browser=not args.no_browser,
+            lan_preference=lan_preference,
+            where=["--data-dir", str(settings.data_dir)] if args.data_dir else [],
+        )
     from videoforge import applog
 
     applog.setup(settings.data_dir)
@@ -377,57 +407,160 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def cmd_node(args: argparse.Namespace) -> int:
-    """Run jobs for the VideoForge at --hub, until Ctrl+C (or SIGTERM: `docker stop`)."""
-    import logging
+    """Run jobs for the VideoForge at --hub, until Ctrl+C (or SIGTERM: `docker stop`), or Quit in the tray."""
     import signal
     import threading
 
-    from videoforge import applog
-    from videoforge.instance import InstanceLock
-    from videoforge.node.agent import Agent
-    from videoforge.node.protocol import split_key
-    from videoforge.server.settings import ServerSettings, installed_config
+    from videoforge.node import saved
+    from videoforge.server.settings import ServerSettings
 
-    hub, key = args.hub or "", args.key or ""
-    if not re.fullmatch(r"https?://[^/\s?#@]+/?", hub):
-        console.print("[red]--hub is the address of your VideoForge, e.g. http://192.168.1.10:8765[/]")
-        return 2
-    parts = split_key(key)
-    if parts is None:
-        console.print("[red]--key is the node's key: add a node in VideoForge (Settings, Nodes) to get one[/]")
-        return 2
     settings = ServerSettings()
     if args.data_dir:
-        settings.data_dir = args.data_dir
-    folder = settings.data_dir / "node" / parts[0]
-    folder.mkdir(parents=True, exist_ok=True)
-    lock = InstanceLock(folder / "node.lock")
-    if not lock.acquire():
-        console.print("[red]This node is already running[/]")
-        return 1
-    applog.setup(folder)
-    try:
-        app = installed_config(settings)
-        if args.work_dir:
-            args.work_dir.mkdir(parents=True, exist_ok=True)
-        agent = Agent(
-            hub, key, args.name or socket.gethostname(), app, folder, work_root=args.work_dir, cache_dir=args.cache_dir
-        )
+        settings.data_dir = args.data_dir.resolve()
+    said = {
+        "hub": args.hub or "",
+        "key": args.key or "",
+        "name": args.name or "",
+        "work_dir": str(args.work_dir.resolve()) if args.work_dir else "",
+        "cache_dir": str(args.cache_dir.resolve()) if args.cache_dir else "",
+    }
+    known = None if said["hub"] or said["key"] else saved.load(settings.data_dir)
+    node = replace(known, **{k: v for k, v in said.items() if v}) if known else saved.NodeSettings(**said)
+    problem = node.problem()
+    if args.tray:
+        if (said["hub"] or said["key"]) and problem:
+            console.print(f"[red]{problem}[/]")
+            return 2
+        return _node_tray(settings, None if problem else node, moved=bool(args.data_dir))
+    if problem:
+        console.print(f"[red]{problem}[/]")
+        return 2
+
+    def until_stopped(_: Agent) -> bool:
         stop = threading.Event()
         signal.signal(signal.SIGTERM, lambda *_: stop.set())
-        threading.Thread(target=agent.serve, name="node", daemon=True).start()
-        console.print(f"VideoForge node for [bold]{escape(hub)}[/] (Ctrl+C to stop)")
+        console.print(f"VideoForge node for [bold]{escape(node.hub)}[/] (Ctrl+C to stop)")
         try:
             while not stop.wait(0.5):
                 pass
         except KeyboardInterrupt:
             pass
+        return True
+
+    if _run_node(settings, node, until_stopped) is None:
+        console.print("[red]This node is already running[/]")
+        return 1
+    return 0
+
+
+def _run_node(settings: ServerSettings, node: NodeSettings, until: Callable[[Agent], bool]) -> bool | None:
+    """Run jobs for the node's hub until `until` returns: its answer, or None when this node runs already."""
+    import logging
+    import threading
+
+    from videoforge import applog
+    from videoforge.instance import InstanceLock
+    from videoforge.node.agent import Agent
+    from videoforge.server.settings import installed_config
+
+    folder = settings.data_dir / "node" / node.key.partition(".")[0]
+    folder.mkdir(parents=True, exist_ok=True)
+    lock = InstanceLock(folder / "node.lock")
+    if not lock.acquire():
+        return None
+    applog.setup(folder)
+    try:
+        app = installed_config(settings)
+        work, cache = (Path(p) if p else None for p in (node.work_dir, node.cache_dir))
+        if work:
+            work.mkdir(parents=True, exist_ok=True)
+        agent = Agent(
+            node.hub, node.key, node.name or socket.gethostname(), app, folder, work_root=work, cache_dir=cache
+        )
+        threading.Thread(target=agent.serve, name="node", daemon=True).start()
+        answer = until(agent)
         logging.getLogger("videoforge").info("Stopping")
         agent.close()
+        return answer
     finally:
         applog.shutdown()
         lock.release()
+
+
+def _node_tray(settings: ServerSettings, node: NodeSettings | None, *, moved: bool) -> int:
+    """A node with a tray icon; without a node yet, its window asks for one first. moved: the data folder isn't the
+    default, so what's started later has to be told."""
+    from videoforge import autostart
+    from videoforge.instance import InstanceLock
+    from videoforge.node import saved
+    from videoforge.tray import run_node_tray, say
+
+    try:
+        import pystray  # noqa: F401
+    except ImportError:
+        console.print("The tray needs pystray: pip install videoforge[desktop] (or uv sync --extra desktop)")
+        return 1
+    where = ["--data-dir", str(settings.data_dir)] if moved else []
+    lock = InstanceLock(settings.data_dir / "videoforge.lock")  # one VideoForge per data folder, whatever it is
+    if not lock.acquire():
+        say("VideoForge is already running. Look for its icon next to the clock.")
+        return 0
+    again = None
+    try:
+        if node is None:
+            if not _ask_node(settings.data_dir, where):
+                return 0
+            node = saved.load(settings.data_dir)
+            if node is None:  # just saved, so something else took it away
+                return 1
+        else:
+            node.on = True
+            saved.save(settings.data_dir, node)
+        if autostart.current() is not None:
+            autostart.turn(True, "node", "--tray", *where)  # from here: an update is in another folder
+
+        def leave() -> None:
+            autostart.turn(False)
+            saved.save(settings.data_dir, replace(node, on=False))
+
+        def ask(agent: Agent) -> bool:
+            windows = sys.platform == "win32"
+            return run_node_tray(
+                agent,
+                change=(lambda: _ask_node(settings.data_dir, where)) if windows else None,
+                leave=leave,
+                autostart=(
+                    lambda: autostart.current() is not None,
+                    lambda on: autostart.turn(on, "node", "--tray", *where),
+                )
+                if windows
+                else None,
+            )
+
+        again = _run_node(settings, node, ask)
+        if again is None:
+            say("This node is already running.")
+    finally:
+        lock.release()
+    if again:
+        autostart.start("serve", "--tray", *where)  # as a node again when one is set
     return 0
+
+
+def _ask_node(data_dir: Path, where: list[str]) -> bool:
+    """The window that asks which node to run as; True once it's saved."""
+    from videoforge import autostart
+    from videoforge.node import saved, setup_window
+
+    known = saved.load(data_dir)
+    starts = autostart.current() is not None if known and known.on else True
+    answer = setup_window.ask(known, starts)
+    if answer is None:
+        return False
+    node, at_login = answer
+    saved.save(data_dir, node)
+    autostart.turn(at_login, "node", "--tray", *where)
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -531,6 +664,11 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=_env("DATA_DIR"),
         help="VideoForge's data folder on this machine: its plugins and its tools' settings are used",
+    )
+    p.add_argument(
+        "--tray",
+        action="store_true",
+        help="run from a tray icon, and remember the hub and key for the next time; needs the desktop extra",
     )
     p.set_defaults(func=cmd_node)
 

@@ -50,6 +50,10 @@ The [login](../configuration/login.md) is off by default: anyone who can reach t
 
 The tray remembers your choice as an empty file named `tray-lan-enabled` in the VideoForge data folder (`%APPDATA%\VideoForge` unless you moved it with `--data-dir`). Creating or deleting that file while VideoForge is closed does the same as the menu. If you already set `VIDEOFORGE_HOST` or launch with `--host`, that setting controls the listening address. The network-enabled tray accepts the PC's hostname automatically. For other names such as a custom DNS alias, use `VIDEOFORGE_ALLOW_HOST` or `--allow-host`.
 
+## Run as a node
+
+To have this PC run jobs for a VideoForge on another computer, right-click the tray icon and choose **Run as a node…**. See [Nodes](../configuration/nodes.md#in-the-windows-tray).
+
 ## Update
 
 Stop VideoForge before updating. Extract a new release into a new folder and transfer your tool user-supplied files (DEE, its license, Apple runtime, custom plugins) and `videoforge.local.toml` if you use one. Keep the new release's bundled tools and notices. The queue, templates, and saved settings normally live separately in `%APPDATA%\VideoForge`.

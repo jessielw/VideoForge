@@ -132,6 +132,8 @@ src/videoforge/
     protocol.py          The messages' version, addresses and JSON
     agent.py             Connects (and again), runs jobs through run_job, sends events, checks and transfers files
     spool.py             A run's events on disk until the hub has confirmed them
+    saved.py             The tray's node: the hub's command read, and kept in <data dir>/node/settings.json
+    setup_window.py      The tray's window that asks for the command (tkinter, a process of its own)
     transfer.py          Downloads and uploads that go on where they stopped
     cache.py             A node's copies of files it can't see, kept under a limit
   server/                FastAPI. The only place that knows about HTTP.
@@ -156,6 +158,7 @@ src/videoforge/
                          rule sets, presets, profiles
   applog.py              The app log (stdlib logging under "videoforge"): <data dir>/logs, a file per session
   cli.py                 `videoforge serve` (opens the browser), plus node/validate/plan/run
+  autostart.py           Start a node at login (Windows' Run key), and start VideoForge again as something else
   tray.py                `serve --tray`: a tray icon (pystray; the `desktop` extra) that opens the browser tab and
                          quits; uvicorn on the main thread
 frontend/                Svelte 5 + Vite + TypeScript + Tailwind -> frontend/dist (served by FastAPI)
