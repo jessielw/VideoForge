@@ -31,6 +31,7 @@ from videoforge.core.classify import (
     resolve_sub_language,
 )
 from videoforge.core.models import AudioTrack, SourceInfo, SubTrack, VideoInfo
+from videoforge.core.mp4 import late_edit
 from videoforge.core.video import hdr
 from videoforge.core.video.color import from_mediainfo
 from videoforge.core.video.remux import MATROSKA
@@ -273,6 +274,7 @@ def probe(path: Path, mkvmerge: str, ffprobe: str = "", *, video_track_id: int |
                 scan_type=str(getattr(mi, "scan_type", None) or ""),
                 scan_order=str(getattr(mi, "scan_order", None) or ""),
                 second_hevc=_second_hevc(mi_all, mi),
+                late_edit=late_edit(path, number) if container == MP4 and isinstance(number, int) else (),
                 format=str(getattr(mi, "format", None) or ""),
                 number=number,
             )

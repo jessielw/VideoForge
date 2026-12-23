@@ -336,6 +336,15 @@ def _mp4_track(path: Path, t: AudioTrack | SubTrack | VideoInfo) -> str:
     return f"{path}#trackID={t.id + 1 if path.suffix.lower() in MATROSKA or t.number is None else t.number}"
 
 
+def _mp4_from_zero(video: VideoInfo) -> str:
+    """MP4Box keeps the edit list of a video it takes from an MP4: a late one gets the same edit, from 0."""
+    if len(video.late_edit) != 4:
+        return ""
+    duration, movie_scale, start, media_scale = video.late_edit
+    length = f"-{duration}/{movie_scale}" if duration else ""
+    return f":edits=re0{length},{start}/{media_scale}"
+
+
 def mp4box_command(
     plan: Plan,
     encoded_audio: dict[int, Path],
@@ -378,7 +387,7 @@ def mp4box_command(
     if plan.encode_path.suffix.lower() in raw_extensions:
         argv += ["-add", f"{plan.encode_path}:fps={_raw_rate(video, fps)}{opts}"]
     elif plan.encode_video is not None and plan.encode_path.suffix.lower() in VIDEO_REUSE_CONTAINERS:
-        argv += ["-add", _mp4_track(plan.encode_path, plan.encode_video) + opts]
+        argv += ["-add", _mp4_track(plan.encode_path, plan.encode_video) + _mp4_from_zero(plan.encode_video) + opts]
     else:
         argv += ["-add", f"{plan.encode_path}#video{opts}"]
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 from pathlib import Path
+import struct
 
 from auto_qpf import Chapter, read_chapter_file, to_ogm
 from conftest import audio, plan_for, simulate_output, source, sub
@@ -23,6 +24,7 @@ from videoforge.core.models import (
     TrackOverride,
     VideoInfo,
 )
+from videoforge.core.mp4 import late_edit
 from videoforge.core.pipeline.build import build_steps, mp4_audio_steps, mp4_subtitle_steps, output_path
 from videoforge.core.video.color import ContainerColor
 from videoforge.rule_sets.manual import ManualRuleSet, output_matches_plan
@@ -101,6 +103,60 @@ def test_mp4box_command():
     ]
     assert argv[argv.index("-chap") + 1] == str(Path("work/chapters_chapters.txt"))
     assert argv[-4:] == ["-tmp", "D:\\tmp dir", "-new", "out.mp4.partial"]
+
+
+def _box(kind: bytes, *payload: bytes) -> bytes:
+    body = b"".join(payload)
+    return struct.pack(">I4s", 8 + len(body), kind) + body
+
+
+def _late_mp4(path: Path, edits: list[tuple[int, int]], version: int = 0) -> Path:
+    """An MP4's headers: track 3 with these (duration, media start) edits, after a track without any."""
+    dates = bytes([version, 0, 0, 0]) + bytes(16 if version else 8)
+    elst = bytes([version, 0, 0, 0]) + struct.pack(">I", len(edits))
+    elst += b"".join(struct.pack(">Qqi" if version else ">Iii", *e, 1 << 16) for e in edits)
+    media = _box(b"mdia", _box(b"mdhd", dates, struct.pack(">I", 12288)))
+    path.write_bytes(
+        _box(b"ftyp", b"isom")
+        + _box(b"mdat", bytes(100))
+        + _box(
+            b"moov",
+            _box(b"mvhd", dates, struct.pack(">I", 1000)),
+            _box(b"trak", _box(b"tkhd", dates, struct.pack(">I", 1)), media),
+            _box(b"trak", _box(b"tkhd", dates, struct.pack(">I", 3)), _box(b"edts", _box(b"elst", elst)), media),
+        )
+    )
+    return path
+
+
+@pytest.mark.parametrize("version", [0, 1])
+def test_late_edit(tmp_path, version):
+    def read(*edits, number=3):
+        return late_edit(_late_mp4(tmp_path / "a.mp4", list(edits), version), number)
+
+    assert read((417, -1), (1000, 1024)) == (1000, 1000, 1024, 12288)
+    assert read((417, -1), (0, 0)) == (0, 1000, 0, 12288)  # no B-frames, fragmented
+    assert read((1000, 1024)) == ()  # starts at 0
+    assert read((417, -1), (500, 0), (500, 9000)) == ()  # plays two parts
+    assert read((417, -1), (1000, 1024), number=1) == () and read((417, -1), (1000, 1024), number=9) == ()
+    cut = tmp_path / "cut.mp4"
+    cut.write_bytes((tmp_path / "a.mp4").read_bytes()[:-20])
+    assert late_edit(cut, 3) == () and late_edit(tmp_path / "missing.mp4", 3) == ()
+
+
+def test_mp4box_starts_a_late_reused_video_at_zero():
+    plan = mp4_plan()
+    plan.encode_path = Path("donor.mp4")
+
+    def video(edit):
+        plan.encode_video = VideoInfo(1920, 1080, id=2, number=3, late_edit=edit)
+        return adds(mp4box_command(plan, {}, Path("out.mp4.partial"), "MP4Box", RAW))[0]
+
+    assert video(()) == "donor.mp4#trackID=3:hdr=none:lang=en-US:name="
+    assert video((1000, 1000, 1024, 12288)) == (
+        "donor.mp4#trackID=3:edits=re0-1000/1000,1024/12288:hdr=none:lang=en-US:name="
+    )
+    assert video((0, 1000, 0, 12288)).startswith("donor.mp4#trackID=3:edits=re0,0/12288:")
 
 
 @pytest.mark.parametrize("start_ms", [0, 500])

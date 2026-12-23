@@ -21,6 +21,7 @@ src/videoforge/
     job.py               JobSpec (what to build, persisted) + JobState (runtime, persisted)
     job_file.py          A JobSpec as videoforge-job.json in the job's work folder (written when a run starts, or on
                          request); import adds jobs back exactly as saved (JobQueue.import_jobs)
+    mp4.py               The edit list of an MP4 track that starts late, so a reused video starts at 0 in an MP4 output
     matroska.py          One track's blocks of an MKV through its Cues (SeekHead, Tracks, Cues; zlib / header
                          stripping), read on 8 handles at once, without reading the file through (NoCues without)
     pgs.py               PGS display sets -> captions (objects and palette carried over within an epoch) -> PNG

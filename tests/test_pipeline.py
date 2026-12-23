@@ -1028,7 +1028,7 @@ needs_tools = pytest.mark.skipif(
 @pytest.mark.skipif(FFMPEG is None or shutil.which("mkvmerge") is None, reason="needs ffmpeg and mkvmerge")
 @pytest.mark.parametrize(
     ("donor_ext", "container", "track"),
-    [("mkv", "mkv", None), ("mkv", "mkv", 2), ("mkv", "mp4", 2), ("mp4", "mp4", 2)],
+    [("mkv", "mkv", None), ("mkv", "mkv", 2), ("mkv", "mp4", 2), ("mp4", "mp4", 2), ("mp4", "mkv", 2)],
 )
 def test_reuse_video_from_audio_first_container(rule_set, tmp_path, donor_ext, container, track):
     from videoforge.core.job import plan_spec, probe_spec
