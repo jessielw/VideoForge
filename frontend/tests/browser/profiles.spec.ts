@@ -141,8 +141,10 @@ test('Settings: profiles are created, renamed, switched to and deleted', async (
       '/api/profiles': profiles,
       '/api/filter-presets': [],
       '/api/config/encoders': [],
+      '/api/plugins/updates': [],
       '/api/config': config(parallel[profiles.active]),
       '/api/plugins': { folder: 'plugins', items: [], failures: [], management_enabled: true, restart: [] },
+      '/api/plugins/catalog': { repositories: [], plugins: [] },
       '/api/config/tools': [],
     }
     if (!(path in responses)) throw new Error(`Unexpected profiles request: ${path}`)

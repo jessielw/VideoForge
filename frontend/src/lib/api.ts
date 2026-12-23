@@ -11,6 +11,8 @@ import type {
   ConfigState,
   ConfigurationBundle,
   ConfigurationPreview,
+  CatalogPlugin,
+  PluginCatalog,
   PluginInventory,
   PluginPreview,
   Crop,
@@ -26,6 +28,7 @@ import type {
   HeaderChange,
   HeaderFile,
   FilterPreset,
+  FilterStep,
   NamePolicy,
   NameTokens,
   JobDetail,
@@ -218,6 +221,12 @@ export const api = {
       `/api/plugins/import?${new URLSearchParams({ revision, replace: String(replace) })}`,
       file,
     ),
+  pluginCatalog: (fresh = false) => get<PluginCatalog>(`/api/plugins/catalog${fresh ? '?fresh=true' : ''}`),
+  pluginUpdates: () => get<CatalogPlugin[]>('/api/plugins/updates'),
+  installFromCatalog: (repository: string, id: string, version: string) =>
+    post<PluginInventory>('/api/plugins/catalog/install', { repository, id, version }),
+  addPluginRepository: (url: string, token: string) => post<PluginCatalog>('/api/plugins/repositories', { url, token }),
+  removePluginRepository: (url: string) => post<PluginCatalog>('/api/plugins/repositories/remove', { url }),
   removePlugin: (id: string, revision: string) => post<PluginInventory>('/api/plugins/remove', { id, revision }),
   enablePlugin: (id: string, enabled: boolean) =>
     request<PluginInventory>('PUT', '/api/plugins/enabled', { id, enabled }),
@@ -349,6 +358,11 @@ export const api = {
     post<{ updated: string[]; skipped: Record<string, string>; failed: Record<string, string> }>(
       '/api/jobs/apply-crop',
       { ids, crop },
+    ),
+  applyFilters: (ids: string[], filters: FilterStep[]) =>
+    post<{ updated: string[]; skipped: Record<string, string>; failed: Record<string, string> }>(
+      '/api/jobs/apply-filters',
+      { ids, filters },
     ),
   remove: (ids: string[], workDirs = false) =>
     post<{ removed: string[]; deleted: string[]; kept: Record<string, string> }>('/api/jobs/remove', {

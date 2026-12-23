@@ -487,6 +487,33 @@ def test_batch_crop_continues_after_busy_and_preserves_other_video_settings(tmp_
         assert {k: v for k, v in after.items() if k != "crop"} == {k: v for k, v in before.items() if k != "crop"}
 
 
+def test_batch_filters_keep_each_jobs_crop_and_skip_busy_and_custom(tmp_path):
+    make_files(tmp_path, "S01E01", "S01E02", "S01E03", "S01E04")
+    chain = [
+        {"category": "crop", "name": "Crop"},
+        {"category": "resize", "name": "Resize"},
+        {"category": "noise", "name": "Test", "script": "clip = clip.std.Median()"},
+    ]
+    with make_client(tmp_path) as client:
+        ids = add(client, tmp_path)
+        for n, job in enumerate(ids):
+            video = wait_for(client, job, "ready", "warn")["spec"]["video"]
+            video["crop"]["top"] = 2 * n
+            video["custom"] = "clip = src" if n == 3 else None
+            client.patch(f"/api/jobs/{job}", json={"video": video})
+        client.post("/api/queue/enqueue", json={"ids": [ids[0]]})
+        result = client.post("/api/jobs/apply-filters", json={"ids": ids, "filters": chain}).json()
+        assert result["updated"] == ids[1:3]
+        assert ids[0] in result["skipped"] and "custom script" in result["skipped"][ids[3]]
+        for n in (1, 2):
+            video = client.get(f"/api/jobs/{ids[n]}").json()["spec"]["video"]
+            assert [s["name"] for s in video["filters"]] == ["Crop", "Resize", "Test"]
+            assert video["crop"]["top"] == 2 * n
+        q = client.app.state.queue
+        assert q.get(ids[1]).spec.video.filters[2] is not q.get(ids[2]).spec.video.filters[2]
+        assert client.post("/api/jobs/apply-filters", json={"ids": ids}).status_code == 422
+
+
 def test_running_log_snapshot_has_steps_lines_and_event_boundary(tmp_path):
     make_files(tmp_path)
     with make_client(tmp_path, run=FakeRun(block=True)) as client:
@@ -2114,6 +2141,37 @@ def test_a_pending_auto_crop_is_never_skipped(tmp_path):
         while job["spec"]["autocrop"]:
             job = wait_for(client, b, "ready", "warn")
         assert job["indexed"] and job["spec"]["video"]["crop"]["top"] == 20
+
+
+def test_an_auto_crop_stopped_or_failed_says_so(tmp_path):
+    """Stopped while its crop is detected, a job keeps its auto crop pending; a failed detection shows on the job
+    until a crop is set."""
+    make_files(tmp_path, "S01E01")
+    started, gate, fail = threading.Event(), threading.Event(), [True]
+
+    def detect(_spec):
+        started.set()
+        assert gate.wait(5)
+        if fail[0]:
+            raise RuntimeError("The preview process has stopped")
+        return Crop(0, 20, 0, 22)
+
+    with make_client(tmp_path, detect_crop=detect, runner=FakeIndexer()) as client:
+        [a] = add(client, tmp_path, auto_crop=True, auto_index=True)
+        assert started.wait(5)
+        client.post("/api/queue/index/stop")
+        gate.set()
+        job = wait_for(client, a, "ready", "warn")
+        assert job["spec"]["autocrop"] and not job["crop_error"]
+
+        client.post("/api/queue/enqueue", json={"ids": [a]})  # detected again: it fails, so it isn't queued
+        end = time.monotonic() + 5
+        while (job := client.get(f"/api/jobs/{a}").json())["spec"]["autocrop"] and time.monotonic() < end:
+            time.sleep(0.02)
+        job = wait_for(client, a, "ready", "warn")
+        assert job["crop_error"] == "The preview process has stopped" and not job["spec"]["autocrop"]
+        job["spec"]["video"]["crop"]["top"] = 20
+        assert not client.patch(f"/api/jobs/{a}", json={"video": job["spec"]["video"]}).json()["crop_error"]
 
 
 def test_start_waits_for_a_job_cropped_first(tmp_path):

@@ -104,7 +104,7 @@ from videoforge.core.template import CropMode, Template, apply_audio, apply_subs
 from videoforge.core.tools import versions as tool_versions
 from videoforge.core.video import burn as burn_in
 from videoforge.core.video.script import ffms2_index
-from videoforge.core.video.settings import Crop, EncoderSettings, FilterCategory, VideoSettings
+from videoforge.core.video.settings import Crop, EncoderSettings, FilterCategory, FilterStep, VideoSettings
 from videoforge.core.workdir import WorkLocation, clean_job_dir, clean_work_dir, plain_work_path
 from videoforge.server.concurrency import Concurrency, RunPaths, encoder_type
 from videoforge.server.events import EventHub
@@ -214,6 +214,7 @@ class Entry:
     index_now: bool = False  # asked for by itself (Index now): doesn't wait for an encode on its disk
     index_held: bool = False  # waiting in the lane while an encode reads its disk
     index_error: str = ""
+    crop_error: str = ""  # why the lane's auto crop failed: the job keeps the crop it had
     index_wait_reason: str = ""
     sample_percent: int | None = None  # in the lane for a test encode of this much of the video
     sampling: bool = False  # the lane runs its test encode (indexed by now: the preview opens)
@@ -849,8 +850,10 @@ class JobQueue:
     def _detect_crop(self, e: Entry) -> None:
         """On the index lane, holding the job's source lock, after its index."""
         with self._lock:
-            e.cropping = True
+            e.cropping, e.crop_error = True, ""
+            cancel = self._index_cancel
         self._changed(e)
+        failure = ""
         try:
             detect = self.services.detect_crop
             if detect is None:  # _crop_due checked it
@@ -858,9 +861,14 @@ class JobQueue:
             reads = list(script_reads(e.spec, e.source_video, e.burn))
             if rpu := source_rpu(e.spec, e.source_video):
                 reads.append(rpu)
-            with claims.files.hold(reads, cancel=self._index_cancel):
+            with claims.files.hold(reads, cancel=cancel):
                 crop, origin = auto_crop(e.spec, e.source_video, self.app.tools.dovi_tool, detect(e.spec))
-        except Exception as ex:  # shown in the job's log; the crop stays as it was
+        except Exception as ex:  # shown on the job and in its log; the crop stays as it was
+            if isinstance(ex, Cancelled) or self._closing or (cancel is not None and cancel.cancelled):
+                with self._lock:  # stopped, or the app is closing (its preview stops): not a failed detection
+                    e.cropping = False
+                raise Cancelled() from ex  # spec.autocrop stays: the crop is still pending
+            failure = str(ex) or type(ex).__name__
             self._log(e, f"Auto-crop failed: {type(ex).__name__}: {ex}")
             logger.warning("%s: auto-crop failed: %s: %s", e.spec.name, type(ex).__name__, ex)
             crop, origin = None, ""
@@ -873,6 +881,7 @@ class JobQueue:
                 self._admission.notify_all()
             if e.spec.autocrop:  # an edit since didn't set a crop or another template
                 e.spec.autocrop = False
+                e.crop_error = failure
                 if crop is not None:
                     e.spec.video.crop = crop
                     self._replan(e)
@@ -1101,6 +1110,7 @@ class JobQueue:
             if video is not None:
                 if video.crop != s.video.crop:
                     s.autocrop = False  # a crop set by hand wins over a pending detection
+                    e.crop_error = ""
                 if _field_steps(video) != _field_steps(s.video):
                     s.autofield = False  # ... and a Field step over a pending Field: Auto
                 s.video = video
@@ -1371,6 +1381,20 @@ class JobQueue:
         )
 
     def apply_crop(self, ids: Iterable[str], crop: Crop) -> dict[str, Any]:
+        return self._apply_video(ids, "crop", lambda video: replace(video, crop=crop))
+
+    def apply_filters(self, ids: Iterable[str], filters: list[FilterStep]) -> dict[str, Any]:
+        """One filter chain on several jobs. Each keeps its crop and resize values (the chain only places them)."""
+
+        def change(video: VideoSettings) -> VideoSettings:
+            return replace(video, filters=[replace(s) for s in filters])  # no step is shared between jobs
+
+        return self._apply_video(ids, "filter", change, custom="Uses a custom script, so filters don't apply")
+
+    def _apply_video(
+        self, ids: Iterable[str], what: str, change: Callable[[VideoSettings], VideoSettings], custom: str = ""
+    ) -> dict[str, Any]:
+        """custom: why a job with a custom script is skipped ("": it isn't)."""
         updated: list[str] = []
         skipped: dict[str, str] = {}
         failed: dict[str, str] = {}
@@ -1379,9 +1403,12 @@ class JobQueue:
                 try:
                     entry = self.get(job_id)
                     if entry.spec.inputs.encode is not None:
-                        skipped[job_id] = "Uses an existing encode, so there's nothing to crop"
+                        skipped[job_id] = f"Uses an existing encode, so there's nothing to {what}"
                         continue
-                    self.update(job_id, video=replace(entry.spec.video, crop=crop))
+                    if custom and entry.spec.video.custom is not None:
+                        skipped[job_id] = custom
+                        continue
+                    self.update(job_id, video=change(entry.spec.video))
                     updated.append(job_id)
                 except Busy as ex:
                     skipped[job_id] = str(ex)

@@ -124,8 +124,10 @@ test('Settings: default subtitle rules save as they change, naming included, and
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/filter-presets': [],
       '/api/config/encoders': [],
+      '/api/plugins/updates': [],
       '/api/config': config,
       '/api/plugins': { folder: 'plugins', items: [], failures: [], management_enabled: true, restart: [] },
+      '/api/plugins/catalog': { repositories: [], plugins: [] },
       '/api/config/tools': [],
     }
     if (!(path in responses)) throw new Error(`Unexpected default subtitles request: ${path}`)

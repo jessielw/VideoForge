@@ -30,6 +30,7 @@ from videoforge.core.video import vs as vsx
 from videoforge.core.video.preview import Preview
 from videoforge.plugins.loader import PluginHost, load_plugins
 from videoforge.plugins.manager import PluginManager
+from videoforge.plugins.repositories import Repositories
 from videoforge.server import managed_presets
 from videoforge.server.auth import Auth, AuthGate
 from videoforge.server.boundary import BrowserBoundary
@@ -187,6 +188,7 @@ def create_app(
     app.state.actions = actions
     app.state.plugins = plugins
     app.state.plugin_manager = plugin_manager
+    app.state.repositories = Repositories(settings.data_dir)
     app.state.preset_pack_problems = pack_problems  # plugin packs that couldn't be read
     app.state.plugin_settings_at_start = saved.plugin_settings
     app.state.plugin_base_at_start = base.plugins

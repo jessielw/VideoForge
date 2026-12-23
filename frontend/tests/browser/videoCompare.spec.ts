@@ -6,6 +6,12 @@ import type { JobDetail, JobSummary } from '../../src/lib/types.ts'
 const FRAMES = 240
 const COLOURS: Record<string, string> = { crop: '#204060', output: '#204060', unfiltered: '#a03020' }
 
+// Set by a test that looks at the page during a save: the save's answer waits for it.
+let saveHeld: Promise<void> | null = null
+test.beforeEach(() => {
+  saveHeld = null
+})
+
 async function fixture(page: Page, extraFilters: JobDetail['spec']['video']['filters'] = []) {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -124,7 +130,7 @@ async function fixture(page: Page, extraFilters: JobDetail['spec']['video']['fil
     if (route.request().method() !== 'GET' && path === '/api/jobs/job-0') {
       // A save: the job as changed, a moment later (long enough to see what shows meanwhile).
       detail.spec = { ...detail.spec, ...route.request().postDataJSON() }
-      await new Promise((r) => setTimeout(r, 300))
+      await (saveHeld ?? new Promise((r) => setTimeout(r, 300)))
       return route.fulfill({ json: detail })
     }
     let json: unknown
@@ -296,8 +302,11 @@ test("a crop change saves without moving the page: the edges keep their size whi
     }
     tick()
   })
+  let release = () => {}
+  saveHeld = new Promise((r) => (release = r))
   await page.getByRole('button', { name: 'Crop 2 px more from the left' }).click()
   await expect(page.getByRole('status', { name: 'Saving the change' })).toBeVisible()
+  release()
   await expect(page.getByRole('status', { name: 'Saving the change' })).toHaveCount(0)
   const heights = await page.evaluate(() => (window as unknown as { heights: number[] }).heights)
   expect(new Set(heights).size).toBe(1)

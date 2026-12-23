@@ -135,11 +135,13 @@ async function fixture(page: Page, extra: Partial<ConfigState> = {}) {
       },
       '/api/filter-presets': [],
       '/api/config/encoders': [],
+      '/api/plugins/updates': [],
       '/api/config/video-options/x264': { dashes: '--', options: [] },
       '/api/settings': { output_dir: '', last_dir: '', output_folders: [], output_default: '' },
       '/api/config': config,
       '/api/config/tools': [],
       '/api/plugins': { folder: 'plugins', items: [], failures: [], management_enabled: true, restart: [] },
+      '/api/plugins/catalog': { repositories: [], plugins: [] },
     }
     if (!(path in responses)) throw new Error(`Unexpected settings fixture request: ${path}`)
     await route.fulfill({ json: responses[path] })

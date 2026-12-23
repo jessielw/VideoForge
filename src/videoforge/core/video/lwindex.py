@@ -2,10 +2,8 @@
 
     python -m videoforge.core.video.lwindex <media> <cachefile>
 
-For tools that read a job's work folder (the built-in FrameForge plugin writes these). An .lwi loads in
-the same L-SMASH Works release on any OS: it checks the file's size and its own format version, not the
-path, so one built here saves a Windows FrameForge from indexing over the network. A process of its own
-because opening L-SMASH Works sources from two threads of one process at once can crash it, and the
+For the index lane (batch_index.py). An .lwi loads in the same L-SMASH Works release on any OS: it checks
+the file's size and its own format version, not the path. A process of its own because opening L-SMASH Works sources from two threads of one process at once can crash it, and the
 preview may be using it.
 
 A valid index already there is kept. A new one is written next to the cachefile and moved into place

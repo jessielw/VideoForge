@@ -208,8 +208,10 @@ async function fixture(page: Page) {
         '/api/profiles': profiles,
         '/api/filter-presets': [],
         '/api/config/encoders': [],
+        '/api/plugins/updates': [],
         '/api/config': config,
         '/api/plugins': { folder: 'plugins', items: [], failures: [], management_enabled: true, restart: [] },
+        '/api/plugins/catalog': { repositories: [], plugins: [] },
         '/api/config/tools': [],
         '/api/config/video-options/x264': { dashes: '--', options: [] },
       }

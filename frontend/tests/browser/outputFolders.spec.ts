@@ -117,10 +117,12 @@ async function fixture(page: Page, folders: { path: string; pinned: boolean }[])
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/filter-presets': [],
       '/api/config/encoders': [],
+      '/api/plugins/updates': [],
       '/api/config': config,
       '/api/config/tools': [],
       '/api/settings': { output_dir: '', last_dir: '', output_folders: folders, output_default: '' },
       '/api/plugins': { folder: 'plugins', items: [], failures: [], management_enabled: true, restart: [] },
+      '/api/plugins/catalog': { repositories: [], plugins: [] },
     }
     if (!(path in responses)) throw new Error(`Unexpected output folder request: ${path}`)
     await route.fulfill({ json: responses[path] })
@@ -137,6 +139,33 @@ test('a few saved folders show no filter box, and picking one fills the output f
   await expect(page.getByRole('textbox', { name: 'Filter saved folders' })).toHaveCount(0)
   await page.getByRole('menuitem', { name: /show-2/ }).click()
   await expect(page.getByRole('list', { name: 'Output folder' })).toContainText('show-2')
+  expect(errors).toEqual([])
+})
+
+test('Use this folder takes the path typed in the Path box, and stays open when it is wrong', async ({ page }) => {
+  const errors = await fixture(page, [folder(1, true)])
+  await page.route('**/api/fs/roots', (route) => route.fulfill({ json: ['D:/'] }))
+  await page.route('**/api/fs/list*', (route) => {
+    const path = new URL(route.request().url()).searchParams.get('path')!
+    if (path.includes('missing')) return route.fulfill({ status: 404, json: { detail: 'No such folder' } })
+    return route.fulfill({ json: { path, parent: 'D:/', dirs: [], files: [] } })
+  })
+  await page.getByRole('button', { name: 'Saved output folders' }).click()
+  await page.getByRole('menuitem', { name: /show-1/ }).click()
+  await page
+    .locator('div:has(> div > button[aria-label="Saved output folders"])')
+    .getByRole('button', { name: 'Browse…' })
+    .click()
+  const browser = page.getByRole('dialog', { name: 'Output folder' })
+  const box = browser.getByRole('textbox', { name: 'Path', exact: true })
+  await expect(box).toHaveValue('D:/Out/show-1')
+  await box.fill('D:/Out/missing')
+  await browser.getByRole('button', { name: 'Use this folder' }).click()
+  await expect(browser.getByText('No such folder')).toBeVisible()
+  await box.fill('"D:/Out/season-2"')
+  await browser.getByRole('button', { name: 'Use this folder' }).click()
+  await expect(browser).toBeHidden()
+  await expect(page.getByRole('list', { name: 'Output folder' })).toContainText('season-2')
   expect(errors).toEqual([])
 })
 

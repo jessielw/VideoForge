@@ -157,6 +157,7 @@ async function fixture(page: Page) {
         '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
         '/api/filter-presets': [],
         '/api/config/encoders': [enc],
+        '/api/plugins/updates': [],
         '/api/config/video-options/x264': { dashes: '--', options: [] },
       }
       if (!(path in responses)) throw new Error(`Unexpected audio fixture request: ${path}`)

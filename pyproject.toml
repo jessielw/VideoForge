@@ -1,6 +1,6 @@
 [project]
 name = "videoforge"
-version = "0.3.4"
+version = "0.3.5"
 description = "Encode and mux job queue in the browser: VapourSynth, x264/x265, audio, subtitles, MKV / MP4"
 authors = [
     { name = "jessielw", email = "jessielw4049@gmail.com" }
@@ -70,7 +70,6 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]
-markers = ["builtin_plugins: load the built-in plugins (tests/conftest.py leaves them out otherwise)"]
 
 [tool.ruff]
 line-length = 120

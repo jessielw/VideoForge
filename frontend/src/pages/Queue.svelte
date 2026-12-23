@@ -5,6 +5,7 @@
   import EncoderPanel from '../components/EncoderPanel.svelte'
   import ScheduleClock from '../components/ScheduleClock.svelte'
   import FileBrowser from '../components/FileBrowser.svelte'
+  import FilterChain from '../components/FilterChain.svelte'
   import OutputFolderMenu from '../components/OutputFolderMenu.svelte'
   import PathSlot from '../components/PathSlot.svelte'
   import { tick, onDestroy } from 'svelte'
@@ -53,6 +54,7 @@
   import DatabaseZapIcon from '@lucide/svelte/icons/database-zap'
   import FolderOpenIcon from '@lucide/svelte/icons/folder-open'
   import GaugeIcon from '@lucide/svelte/icons/gauge'
+  import LayersIcon from '@lucide/svelte/icons/layers'
   import LayoutTemplateIcon from '@lucide/svelte/icons/layout-template'
   import ListChecksIcon from '@lucide/svelte/icons/list-checks'
   import ListEndIcon from '@lucide/svelte/icons/list-end'
@@ -110,7 +112,7 @@
   import { layout } from '../lib/layout.svelte'
   import { reuseQuestion } from '../lib/reuse.svelte'
   import { app } from '../lib/state.svelte'
-  import type { EncoderSettings, IdleStart, JobDetail, JobSummary, Priority, Status } from '../lib/types'
+  import type { EncoderSettings, FilterStep, IdleStart, JobDetail, JobSummary, Priority, Status } from '../lib/types'
 
   let selected = $state<string[]>([])
   let anchor = $state<string | null>(null)
@@ -1046,21 +1048,32 @@
     })
   }
 
-  async function applyCrop() {
-    if (!batchSource) return
-    const crop = batchSource.spec.video.crop
+  async function applyVideo(what: string, send: (ids: string[]) => ReturnType<typeof api.applyCrop>) {
     const ids = [...selected]
     await act(async () => {
       await saves.flush()
-      const r = await api.applyCrop(ids, crop)
+      const r = await send(ids)
       const reasons = Object.entries({ ...r.skipped, ...r.failed })
         .map(([id, reason]) => `${app.jobName(id)}: ${reason}`)
         .join('\n')
-      const message = `Crop: ${r.updated.length} updated, ${Object.keys(r.skipped).length} skipped, ${Object.keys(r.failed).length} failed`
+      const message = `${what}: ${r.updated.length} updated, ${Object.keys(r.skipped).length} skipped, ${Object.keys(r.failed).length} failed`
       if (Object.keys(r.failed).length) toast.error(message, { description: reasons })
       else if (Object.keys(r.skipped).length) toast.warning(message, { description: reasons })
       else toast.success(message)
     })
+  }
+
+  function applyCrop() {
+    if (!batchSource) return
+    const crop = $state.snapshot(batchSource.spec.video.crop)
+    return applyVideo('Crop', (ids) => api.applyCrop(ids, crop))
+  }
+
+  // The chain edited here goes on the jobs only with its button: it replaces each one's.
+  function applyFilters() {
+    if (!batchSource) return
+    const filters = $state.snapshot(batchSource.spec.video.filters) as FilterStep[]
+    return applyVideo('Filters', (ids) => api.applyFilters(ids, filters))
   }
 </script>
 
@@ -2016,6 +2029,11 @@
                           {job.index_wait_reason || 'Waiting for the encode reading this disk'}
                         </Tip>
                       {/if}
+                      {#if job.crop_error}
+                        <Tip class="mt-0.5 block truncate text-xs text-warning" text={job.crop_error}>
+                          Auto-crop failed: {job.crop_error}
+                        </Tip>
+                      {/if}
                       {#if job.queue_after_crop}
                         <div class="text-xs text-muted-foreground">Queued once auto crop is done</div>
                       {/if}
@@ -2290,8 +2308,8 @@
                 >
               </div>
               <p class="text-xs text-muted-foreground">
-                Each job's subtitles, with the languages in Settings → Jobs → Track sort first, then the rest A–Z. A
-                job keeps its other track choices.
+                Each job's subtitles, with the languages in Settings → Jobs → Track sort first, then the rest A–Z. A job
+                keeps its other track choices.
               </p>
             </Card.Root>
             {#if batchContainers.length > 1}
@@ -2345,6 +2363,19 @@
             </Card.Root>
             <Card.Root class="p-4">
               <EncoderPanel ruleSet={batchSource.rule_set} value={batchSource.spec.encoder} onchange={applyEncoder} />
+            </Card.Root>
+            <Card.Root class="gap-3 p-4">
+              <FilterChain bind:filters={batchSource.spec.video.filters} resize={null} batch />
+              <div class="flex flex-wrap items-center gap-3">
+                <p class="min-w-0 flex-1 text-xs text-muted-foreground">
+                  Starts as {batchSource.name}'s filters. Applying replaces every selected job's filters with these,
+                  including any Field step a scan set. Each job keeps its own crop and resize values; jobs with a custom
+                  script are skipped.
+                </p>
+                <Button variant="outline" onclick={applyFilters}
+                  ><LayersIcon />Apply filters to {selected.length} jobs</Button
+                >
+              </div>
             </Card.Root>
             <Card.Root class="flex-row items-center gap-3 p-4">
               <span class="text-sm">

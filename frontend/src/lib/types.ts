@@ -177,6 +177,7 @@ export interface JobSummary {
   index_held: boolean // waiting in the index lane while an encode reads its disk
   index_wait_reason?: string
   sample_waiting: boolean // in the index lane for a test encode
+  crop_error?: string // the last auto crop in the index lane failed: why
   queue_after_crop?: boolean // queued with its auto crop pending: queued once the lane has cropped it
   sample_error: string // the last test encode failed: why
   searching: boolean // the index lane's test encode for the job is a CRF search
@@ -1154,6 +1155,37 @@ export interface PluginInventory {
   failures: string[]
   management_enabled: boolean
   restart: string[]
+}
+
+export interface PluginRepository {
+  url: string
+  name: string
+  token_set: boolean
+  problem: string // why it couldn't be read
+  left_out: string[] // entries that aren't described properly
+  plugins: number
+}
+
+// A plugin a repository offers, against what is installed (plugins/catalog.py).
+export interface CatalogPlugin {
+  id: string
+  name: string
+  summary: string
+  author: string
+  homepage: string
+  repository: string
+  repository_name: string
+  version: string | null // the newest that fits this VideoForge
+  date: string
+  changes: string
+  newer: string // a version that doesn't fit, and why
+  installed: string | null
+  state: 'new' | 'current' | 'update' | 'replace' | 'elsewhere' | 'pending' | 'unfit'
+}
+
+export interface PluginCatalog {
+  repositories: PluginRepository[]
+  plugins: CatalogPlugin[]
 }
 
 export interface PluginPreview {

@@ -42,6 +42,7 @@
   // KeyboardShortcuts lists them: keep it in step.
   import { onDestroy, onMount, tick } from 'svelte'
   import { filterEntries, sortEntries, type FileSort, type SortKey } from '../lib/fileList'
+  import { pastedPaths } from '../lib/dropPaths.svelte'
   import { bytes } from '../lib/format'
   import { pickAll, pickClick, pickRange } from '../lib/pickPaths'
   import type { DirListing } from '../lib/types'
@@ -143,14 +144,24 @@
 
   // focus: from the keyboard, put the cursor on this row once it's listed (true: the first row).
   // remember false: not the last folder browsed (opening in `at` only shows the folder already chosen).
-  async function open(path: string, focus?: string | true, remember = true) {
-    if (navigation === null) return
+  // The open under way (null: none); it gives whether the folder is now the one listed.
+  let opening: Promise<boolean> | null = null
+  function open(path: string, focus?: string | true, remember = true): Promise<boolean> {
+    const going = show(path, focus, remember).finally(() => {
+      if (opening === going) opening = null
+    })
+    opening = going
+    return going
+  }
+
+  async function show(path: string, focus: string | true | undefined, remember: boolean): Promise<boolean> {
+    if (navigation === null) return false
     const request = ++navigation
     const previousFocus = document.activeElement
     error = ''
     try {
       const next = await api.list(path, extensions, programs)
-      if (request !== navigation) return
+      if (request !== navigation) return false
       if (next.path !== listing?.path) {
         filter = ''
         if (remember) rememberFolder(next.path)
@@ -163,8 +174,10 @@
         await tick()
         if (request === navigation) focusRow(focusTarget === true ? null : focusTarget)
       }
+      return true
     } catch (e) {
       if (request === navigation) error = message(e)
+      return false
     }
   }
 
@@ -231,9 +244,9 @@
     if (navigation !== 0) return
     for (const path of new Set([at, lastFolder, start, roots[0] || 'C:\\'])) {
       if (!path) continue
-      const opening = open(path, undefined, path !== at)
+      const going = open(path, undefined, path !== at)
       const request: number = navigation
-      await opening
+      await going
       if (listing || request !== navigation) break
     }
   })
@@ -344,7 +357,16 @@
     } else anchor = path
   }
 
-  function confirm() {
+  // What the Path box names, as typed or pasted (Copy as path's quotes undone).
+  const typedPath = () => pastedPaths(pathInput)[0] ?? ''
+
+  async function confirm() {
+    if (mode === 'folder' || !picked.length) {
+      // The folder is the answer: the one typed in the Path box (Enter not pressed), or still opening, not the
+      // one listed before it. One that doesn't open keeps the browser up, with the error.
+      const typed = typedPath()
+      if (typed && typed !== listing?.path ? !(await open(typed)) : opening && !(await opening)) return
+    }
     if (listing) rememberRecent(listing.path)
     if (mode === 'folder') {
       if (listing) onpick([listing.path])
@@ -468,7 +490,7 @@
         class="flex-1 font-mono text-xs"
         aria-label="Path"
         bind:value={pathInput}
-        onkeydown={(e) => e.key === 'Enter' && open(pathInput, true)}
+        onkeydown={(e) => e.key === 'Enter' && open(typedPath(), true)}
       />
       <Tip text="Refresh (F5)">
         <Button

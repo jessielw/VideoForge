@@ -321,6 +321,16 @@ def apply_crop(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
     return queue_of(request).apply_crop(body.get("ids") or [], from_json(Crop, body.get("crop") or {}))
 
 
+@router.post("/jobs/apply-filters")
+def apply_filters(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+    """{ids, filters}: the filter chain on every job. Each job keeps its own crop and resize."""
+    try:
+        filters = from_json(VideoSettings, {"filters": body["filters"]}).filters
+    except (KeyError, ValueError, TypeError) as ex:
+        raise HTTPException(422, f"{type(ex).__name__}: {ex}") from None
+    return queue_of(request).apply_filters(body.get("ids") or [], filters)
+
+
 @router.get("/jobs/{job_id}")
 def get_job(request: Request, job_id: str) -> dict[str, Any]:
     q = queue_of(request)

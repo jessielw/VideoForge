@@ -17,6 +17,7 @@
   import KeyboardShortcuts from './components/KeyboardShortcuts.svelte'
   import LoginForm from './components/LoginForm.svelte'
   import LogoutButton from './components/LogoutButton.svelte'
+  import PluginUpdateNotice from './components/PluginUpdateNotice.svelte'
   import StalePluginPresets from './components/StalePluginPresets.svelte'
   import ThemeToggle from './components/ThemeToggle.svelte'
   import Tip from './components/Tip.svelte'
@@ -245,6 +246,7 @@
           >
         </div>
       {/if}
+      <PluginUpdateNotice />
       <StalePluginPresets />
       <!-- The pages fill what the notices above leave. -->
       <div class="min-h-0 flex-1">

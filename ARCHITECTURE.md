@@ -121,6 +121,9 @@ src/videoforge/
                          plugin run on its own thread off the bus. manifest.py validates declarative metadata
                          and settings; manager.py validates ZIPs without importing code, stages file changes
                          in plugin-staging/, and applies recoverable directory swaps before startup discovery.
+                         index.py reads a plugin repository's plugins.json (the format NfoForge shares),
+                         repositories.py keeps the added ones and fetches from them, catalog.py compares what
+                         they offer with what is installed (docs/plugin-repositories.md)
   rule_sets/             Registry: the `videoforge.rule_sets` entry points (id = "module:Class")
     manual.py            The built-in rule set: every track in source order, copied; the user's
                          overrides exclude, reorder, retitle and flag tracks; output checked against the plan

@@ -84,7 +84,7 @@ See [Storage and backups](https://jessielw.github.io/VideoForge/configuration/st
 
 ## Rule sets and plugins
 
-A rule set decides what goes into the output: which tracks, copy or encode, titles, flags, and the checks on the finished file. VideoForge ships one, `manual` (every source track in source order, copied; you change what you want). Other rule sets and plugins are Python packages: see [Rule sets](https://jessielw.github.io/VideoForge/development/rule-sets/) and [Plugins](https://jessielw.github.io/VideoForge/plugins/).
+A rule set decides what goes into the output: which tracks, copy or encode, titles, flags, and the checks on the finished file. VideoForge ships one, `manual` (every source track in source order, copied; you change what you want). Other rule sets and plugins are Python packages: see [Rule sets](https://jessielw.github.io/VideoForge/development/rule-sets/) and [Plugins](https://jessielw.github.io/VideoForge/plugins/). Add a [plugin repository](https://jessielw.github.io/VideoForge/plugin-repositories/) to install them from a web address and be told about updates.
 
 ## Development
 

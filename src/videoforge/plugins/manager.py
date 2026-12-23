@@ -17,8 +17,6 @@ from uuid import uuid4
 import zipfile
 import zlib
 
-from videoforge.plugins import loader
-from videoforge.plugins.builtin import MANIFESTS as BUILTIN_MANIFESTS
 from videoforge.plugins.loader import ENTRY_POINT_GROUP, PluginHost
 from videoforge.plugins.manifest import (
     MANIFEST,
@@ -29,6 +27,7 @@ from videoforge.plugins.manifest import (
     read_manifest,
     safe_id,
 )
+from videoforge.plugins.repositories import RepositoriesFile
 
 MAX_ZIP_BYTES = 50 * 1024 * 1024
 MAX_EXTRACTED_BYTES = 250 * 1024 * 1024
@@ -166,6 +165,7 @@ class PluginManager:
     def __init__(self, data_dir: Path):
         self.folder = data_dir / "plugins"
         self.staging = data_dir / "plugin-staging"
+        self.repositories_file = RepositoriesFile(data_dir)
         self.lock = threading.RLock()
         self.startup_failures: list[str] = []
 
@@ -201,7 +201,7 @@ class PluginManager:
                 value = json.loads((root / "operation.json").read_text(encoding="utf-8"))
                 if (
                     not isinstance(value, dict)
-                    or set(value) != {"id", "kind", "target"}
+                    or set(value) - {"repository"} != {"id", "kind", "target"}
                     or any(not isinstance(v, str) for v in value.values())
                 ):
                     raise PluginError("Invalid staged operation metadata")
@@ -252,7 +252,8 @@ class PluginManager:
                 _plain_directory(temporary, self.staging)
                 shutil.rmtree(temporary)
 
-    def stage_install(self, package: Package, revision: str, *, replace: bool = False) -> None:
+    def stage_install(self, package: Package, revision: str, *, replace: bool = False, repository: str = "") -> None:
+        """`repository`: the address it was fetched from, which then is the one that updates it."""
         with self.lock:
             preview = self.preview(package)
             if revision != preview["revision"]:
@@ -272,7 +273,8 @@ class PluginManager:
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     destination.write_bytes(data)
                 (temporary / "operation.json").write_text(
-                    json.dumps({"id": pid, "target": target, "kind": "install"}), encoding="utf-8"
+                    json.dumps({"id": pid, "target": target, "kind": "install", "repository": repository}),
+                    encoding="utf-8",
                 )
 
     def stage_remove(self, pid: str, revision: str) -> None:
@@ -334,6 +336,7 @@ class PluginManager:
                         if old.exists():
                             raise PluginError("Removal has both current and recovery folders; resolve the conflict")
                         target.rename(old)
+                    self._record_source(value)
                     # Mark committed before cleanup: interrupted deletion must never look pending.
                     completed = operation.with_name(f".done-{operation.name}")
                     operation.rename(completed)
@@ -351,6 +354,19 @@ class PluginManager:
                     self.startup_failures.append(f"{value['id']}: {ex}")
                     logger.exception("Couldn't apply pending plugin change for %s", value["id"])
 
+    def _record_source(self, operation: dict) -> None:
+        """Which repository updates the plugin from now on: none for a ZIP installed by hand, or a removed one."""
+        pid, repository = operation["id"], operation.get("repository", "")
+        try:
+            if self.repositories_file.read().sources.get(pid, "") == repository:
+                return
+            with self.repositories_file.change() as settings:
+                settings.sources.pop(pid, None)
+                if repository:
+                    settings.sources[pid] = repository
+        except (OSError, ValueError) as ex:  # the plugin itself is in place
+            self.startup_failures.append(f"{pid}: where it came from couldn't be recorded: {ex}")
+
     def effective_settings(self, base: dict, overrides: dict) -> dict:
         result = {pid: dict(values) for pid, values in base.items()}
         for pid, values in overrides.items():
@@ -362,18 +378,7 @@ class PluginManager:
             installed = {}
         for _, manifest in installed.values():
             result[manifest.id] = manifest.effective(base.get(manifest.id, {}), overrides.get(manifest.id, {}))
-        for manifest in self.builtins(installed).values():
-            result[manifest.id] = manifest.effective(base.get(manifest.id, {}), overrides.get(manifest.id, {}))
         return result
-
-    @staticmethod
-    def builtins(installed: dict[str, tuple[Path, Manifest]]) -> dict[str, Manifest]:
-        """The built-in plugins' manifests (their settings), less those a plugin folder takes the id of."""
-        return {
-            pid: manifest
-            for pid, manifest in BUILTIN_MANIFESTS.items()
-            if pid in loader.BUILTIN_PLUGINS and pid.casefold() not in installed
-        }
 
     def inventory(self, host: PluginHost, disabled: list[str], base: dict, overrides: dict) -> dict:
         with self.lock:
@@ -418,16 +423,6 @@ class PluginManager:
                         )
                 if pid in entries:
                     entries[pid]["pending"] = entries[pid].get("pending") or "remove"
-            builtins = self.builtins(installed)
-            for p in (*host.report.loaded, *host.report.disabled):
-                builtin = builtins.get(p.id)
-                if builtin is not None and p.id not in entries and p.source.startswith("built-in "):
-                    entries[p.id] = self._entry(builtin, base, overrides) | {
-                        "source": p.source,
-                        "removable": False,
-                        "revision": "",
-                        "pending": None,
-                    }
             for p in host.report.loaded:
                 entries.setdefault(
                     p.id,
@@ -513,11 +508,7 @@ class PluginManager:
         for root, operation in self.pending():
             if operation["id"] == pid and operation["kind"] == "install" and (root / "new" / MANIFEST).exists():
                 return read_manifest(root / "new" / MANIFEST)
-        installed = self.installed()
-        found = installed.get(pid.casefold())
+        found = self.installed().get(pid.casefold())
         if found and found[1].id == pid:
             return found[1]
-        builtin = self.builtins(installed).get(pid)
-        if builtin is not None:
-            return builtin
-        raise PluginError("No folder or built-in plugin with this id")
+        raise PluginError("No folder plugin with this id")

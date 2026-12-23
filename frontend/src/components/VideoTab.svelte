@@ -186,12 +186,22 @@
   // saved: a save landing mid-wheel would put back the crop it sent, and the next save would keep it.
   let lastJob = ''
   let lastId = ''
+  let lastCrop = ''
   let queued = false
   $effect(() => {
     const key = job.id + JSON.stringify(job.spec.video)
     if (key !== lastJob) {
       lastJob = key
-      if (queued && job.id === lastId) return
+      const crop = JSON.stringify(job.spec.video.crop)
+      const before = lastCrop
+      lastCrop = crop
+      if (queued && job.id === lastId) {
+        // An auto crop that finished while an edit of something else waits: the edit's save must not undo it.
+        untrack(() => {
+          if (crop !== before && JSON.stringify(video.crop) === before) video.crop = JSON.parse(crop) as Crop
+        })
+        return
+      }
       lastId = job.id
       video = structuredClone($state.snapshot(job.spec.video)) as VideoSettings
     }
@@ -506,10 +516,21 @@
     detecting = true
     try {
       const { origin, ...crop } = await api.autocrop(jobId, 20)
+      const same = (Object.keys(crop) as (keyof Crop)[]).every((side) => crop[side] === video.crop[side])
       video.crop = crop
       cropOrigin = origin
       vv.cropView = true
       commit(0)
+      // Detection can take a tenth of a second: a result that moves no crop line has to say so.
+      if (!Object.values(crop).some((v) => v))
+        toast.info('Auto-crop found nothing to crop', {
+          description:
+            'The picture reaches every edge in at least one of the 20 frames it checked. If other frames have black bars, set the crop by hand.',
+        })
+      else if (same)
+        toast.info('Auto-crop found the same crop', {
+          description: `Left ${crop.left}, top ${crop.top}, right ${crop.right}, bottom ${crop.bottom}`,
+        })
     } catch (e) {
       toast.error('Auto crop failed', { description: e instanceof Error ? e.message : String(e) })
     } finally {

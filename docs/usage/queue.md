@@ -7,7 +7,7 @@ The queue stores jobs and their settings in SQLite. One worker processes jobs in
 1. On **New jobs**, add a folder of episodes or select individual sources.
 2. Choose a template and add the jobs. Adding doesn't queue them; step 5 does.
 3. Open a job to check video processing, encoder settings, tracks, and output.
-4. Select several jobs to apply an edit or template to all of them, or to set their original language ([Tracks](tracks.md#reuse-choices-across-a-season)).
+4. Select several jobs to apply an edit, a template or a filter chain to all of them, or to set their original language ([Tracks](tracks.md#reuse-choices-across-a-season)).
 5. Tick each job that's set up to queue it, or select several and use **Queue**.
 6. Use **Start queue** to run the queued jobs, or **Run selected** to queue and run a selection at once.
 
@@ -58,7 +58,7 @@ A job queued while the queue runs is picked up in its turn, in queue order. Queu
 
 ## Start a run
 
-**Start queue** runs the queued jobs; with none queued it's disabled. **Run selected** queues the selected jobs and starts, including completed jobs and failed or canceled runs to rerun or retry. Start and Index wait for pending editor saves. Failed saves offer **Retry saves** or **Discard unsaved changes** before work can start. Batch crop reports updated, skipped and failed jobs; imported encodes and busy jobs are skipped without stopping later eligible jobs. For episodes with different track orders, prefer template rules over track positions.
+**Start queue** runs the queued jobs; with none queued it's disabled. **Run selected** queues the selected jobs and starts, including completed jobs and failed or canceled runs to rerun or retry. Start and Index wait for pending editor saves. Failed saves offer **Retry saves** or **Discard unsaved changes** before work can start. Batch crop reports updated, skipped and failed jobs; imported encodes and busy jobs are skipped without stopping later eligible jobs. **Apply filters to N jobs** replaces each selected job's filter chain with the one shown (it starts as the first selected job's), including any Field step a scan set. Each job keeps its own crop and resize values; jobs with a custom script are skipped. For episodes with different track orders, prefer template rules over track positions.
 
 ### Start at a set time
 
@@ -88,7 +88,7 @@ Use **Index** on the Queue toolbar to index selected jobs, or all jobs if none a
 
 To index files before they have jobs (a season, or a folder of movies), use [Tools → Batch index](tools.md#batch-index).
 
-By default a new job is indexed as soon as it is probed (**Settings → Index new jobs**), and its crop is detected after the index (**Auto-crop new jobs**, which indexes the job even with the first option off). Turn them off to index only when you ask. New jobs are indexed top to bottom in queue order: a job waits for a job above it that is still being probed. A template with a fixed crop keeps its crop, and a crop you set by hand always wins. A job is never encoded with its auto crop still pending: queue one whose index you stopped (or that came back with **Undo**) and it goes through the index lane first, then joins the queue (**Queued once auto crop is done**). If the index is stopped again or the crop can't be detected, it stays unqueued.
+By default a new job is indexed as soon as it is probed (**Settings → Index new jobs**), and its crop is detected after the index (**Auto-crop new jobs**, which indexes the job even with the first option off). Turn them off to index only when you ask. New jobs are indexed top to bottom in queue order: a job waits for a job above it that is still being probed. A template with a fixed crop keeps its crop, and a crop you set by hand always wins. A job is never encoded with its auto crop still pending: queue one whose index you stopped (or that came back with **Undo**) and it goes through the index lane first, then joins the queue (**Queued once auto crop is done**). If the index is stopped again or the crop can't be detected, it stays unqueued. A job whose auto crop failed says why on its row (**Auto-crop failed**) and keeps the crop it had.
 
 For a source MediaInfo reports as interlaced or with pulldown flags, the lane then runs a [field scan](fields.md#field-scan). The job shows **Scanning fields**: its preview opens and it can be edited, and it can be queued once the scan is done. A template with **Field: Scan per job** puts such a job in the lane even with **Index new jobs** off.
 

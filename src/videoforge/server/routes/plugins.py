@@ -6,8 +6,11 @@ import json
 from fastapi import APIRouter, Body, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from videoforge.plugins.manager import MAX_ZIP_BYTES, PluginConflict, read_package
+from videoforge.plugins import catalog as plugin_catalog
+from videoforge.plugins.index import IndexProblem
+from videoforge.plugins.manager import MAX_ZIP_BYTES, Package, PluginConflict, read_package
 from videoforge.plugins.manifest import PluginError
+from videoforge.plugins.repositories import as_public
 from videoforge.server.routes.config import _state, apply_settings
 
 router = APIRouter(prefix="/api/plugins")
@@ -107,27 +110,102 @@ async def preview(request: Request) -> dict:
     return await run_in_threadpool(inspect)
 
 
+def _stage(request: Request, package: Package, revision: str, *, replace: bool, repository: str = "") -> dict:
+    s = request.app.state
+    s.plugin_manager.stage_install(package, revision, replace=replace, repository=repository)
+    if not replace and package.manifest.id in s.saved.disabled_plugins:
+        new = replace_settings(
+            s.saved, disabled_plugins=[p for p in s.saved.disabled_plugins if p != package.manifest.id]
+        )
+        new.save(s.store)
+        apply_settings(request, new)
+    s.restart_for.add("plugin_files")
+    return _inventory(request)
+
+
 @router.post("/import")
 async def install(request: Request, revision: str, replace: bool = False) -> dict:
     raw = await _zip(request)
 
     def stage() -> dict:
-        s = request.app.state
         try:
-            package = read_package(raw)
-            s.plugin_manager.stage_install(package, revision, replace=replace)
-            if not replace and package.manifest.id in s.saved.disabled_plugins:
-                new = replace_settings(
-                    s.saved, disabled_plugins=[p for p in s.saved.disabled_plugins if p != package.manifest.id]
-                )
-                new.save(s.store)
-                apply_settings(request, new)
-            s.restart_for.add("plugin_files")
-            return _inventory(request)
+            return _stage(request, read_package(raw), revision, replace=replace)
         except (PluginError, OSError) as ex:
             raise _error(ex) from None
 
     return await run_in_threadpool(stage)
+
+
+def _texts(body: dict, *keys: str) -> list[str]:
+    if set(body) != set(keys) or any(not isinstance(body[key], str) for key in keys):
+        raise HTTPException(422, f"Expected {', '.join(keys)} as text")
+    return [body[key] for key in keys]
+
+
+@router.get("/catalog")
+def catalog(request: Request, fresh: bool = False) -> dict:
+    """The repositories and what they offer. Reads them, unless that was done in the last hour."""
+    s = request.app.state
+    if fresh:
+        _allowed(request)
+    try:
+        reads, rows = plugin_catalog.catalog(s.plugin_manager, s.repositories, fresh=fresh)
+    except (PluginError, IndexProblem, OSError) as ex:
+        raise _error(ex) from None
+    return {"repositories": [as_public(read) for read in reads], "plugins": [row.public() for row in rows]}
+
+
+@router.get("/updates")
+def updates(request: Request) -> list[dict]:
+    """Installed plugins with a newer version, for the app-wide notice. Reads the repositories at most once a
+    day, and not at all where nobody could install the update."""
+    s = request.app.state
+    if not s.settings.can_manage_plugins:
+        return []
+    try:
+        return [row.public() for row in plugin_catalog.updates(s.plugin_manager, s.repositories)]
+    except (PluginError, IndexProblem, OSError) as ex:
+        raise _error(ex) from None
+
+
+@router.post("/catalog/install")
+def install_from_catalog(request: Request, body: dict = Body(...)) -> dict:  # noqa: B008
+    """Fetch the version somebody agreed to and stage it, as a ZIP chosen by hand is."""
+    _allowed(request)
+    repository, pid, version = _texts(body, "repository", "id", "version")
+    s = request.app.state
+    try:
+        package = plugin_catalog.fetch(s.plugin_manager, s.repositories, repository, pid, version)
+        with s.plugin_manager.lock:
+            current = s.plugin_manager.preview(package)
+            return _stage(
+                request, package, current["revision"], replace=bool(current["current"]), repository=repository
+            )
+    except (PluginError, IndexProblem, OSError) as ex:
+        raise _error(ex) from None
+
+
+@router.post("/repositories")
+def add_repository(request: Request, body: dict = Body(...)) -> dict:  # noqa: B008
+    """Add a repository, or give one another token."""
+    _allowed(request)
+    url, token = _texts(body, "url", "token")
+    try:
+        request.app.state.repositories.add(url, token)
+    except (IndexProblem, OSError) as ex:
+        raise _error(ex) from None
+    return catalog(request)
+
+
+@router.post("/repositories/remove")
+def remove_repository(request: Request, body: dict = Body(...)) -> dict:  # noqa: B008
+    _allowed(request)
+    (url,) = _texts(body, "url")
+    try:
+        request.app.state.repositories.remove(url)
+    except (IndexProblem, OSError) as ex:
+        raise _error(ex) from None
+    return catalog(request)
 
 
 @router.delete("/{pid}")

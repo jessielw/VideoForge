@@ -212,6 +212,7 @@ async function fixture(page: Page, delay: number, correction = 0, title = '', tr
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/filter-presets': [],
       '/api/config/encoders': [],
+      '/api/plugins/updates': [],
       '/api/config/video-options/x265': { dashes: '--', options: [] },
     }
     if (!(path in responses)) throw new Error(`Unexpected audio delay fixture request: ${path}`)

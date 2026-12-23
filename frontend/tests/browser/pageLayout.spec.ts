@@ -152,11 +152,13 @@ async function layoutFixture(
         filters: ['upper', 'lower', 'dots'],
       },
       '/api/config/encoders': [],
+      '/api/plugins/updates': [],
       '/api/config/video-options/x264': { dashes: '--', options: [] },
       '/api/settings': { output_dir: 'D:\\Output', last_dir: '' },
       '/api/config': config,
       '/api/config/tools': [],
       '/api/plugins': { folder: 'plugins', items: [], failures: [], management_enabled: true, restart: [] },
+      '/api/plugins/catalog': { repositories: [], plugins: [] },
     }
     if (!(path in responses)) throw new Error(`Unexpected layout fixture request: ${path}`)
     await route.fulfill({ json: responses[path] })

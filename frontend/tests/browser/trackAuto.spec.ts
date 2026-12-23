@@ -245,6 +245,7 @@ async function fixture(page: Page, seed?: (job: JobDetail) => void) {
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/filter-presets': [],
       '/api/config/encoders': [ddp],
+      '/api/plugins/updates': [],
       '/api/config/video-options/x265': { dashes: '--', options: [] },
     }
     if (!(path in responses)) throw new Error(`Unexpected track auto request: ${path}`)

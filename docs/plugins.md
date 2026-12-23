@@ -13,34 +13,11 @@ A plugin is Python code that VideoForge calls when things happen: a job starts o
 
 Importing another ZIP with the same id offers **Replace on restart**, showing both versions. It keeps the plugin's enabled state, settings and data. **Remove** deletes plugin code on the next restart; settings and `plugin-data/<id>/` remain available if you reinstall it. Installed Python entry point packages are managed outside this UI. A plugin with a pending file change must be restarted before another file change can be queued.
 
+To install from a web address and be told about new versions, add a [plugin repository](plugin-repositories.md).
+
 ZIP previews and installation never import Python or install packages. Code executes when the app next starts, with the same file and network access as VideoForge. The installer accepts a manifest at the ZIP root or in one enclosing folder, up to 50 MiB compressed, 250 MiB extracted and 5,000 entries. Invalid paths, links, encrypted files, duplicate names and Windows case collisions are rejected.
 
 Web management defaults to enabled for loopback bindings and disabled for non-loopback bindings, including Docker's `0.0.0.0`. Use `serve --plugin-management` to enable it explicitly, or `--no-plugin-management` to disable it. This startup permission is not included in configuration backups. Folder plugins can still be installed manually when web management is disabled.
-
-## Built-in plugins
-
-These ship with VideoForge and are listed under Settings → Plugins like any other. A plugin folder with the same id replaces one.
-
-### FrameForge indexes (`frameforge`)
-
-[FrameForge](https://github.com/jessielw/FrameForge) makes source vs encode comparison screenshots and reads a done job's work folder to replay its field filter. Without an index there it indexes the source and the encode itself first, a minute or two per episode over a network share. VideoForge's own indexes are FFMS2's, which only load in the exact FFMS2 and FFmpeg build that wrote them, so this plugin adds L-SMASH Works indexes after a job is done. An `.lwi` loads in the same L-SMASH Works release on any OS, since it checks only the file's size, not its path:
-
-| File | What |
-| --- | --- |
-| `<source>_tmp/<source file name>.lwi` | The source |
-| `<source>_tmp/<label>/<output file name>.lwi` | The encode |
-
-It does nothing until it's switched on: **Settings → Plugins → Configure FrameForge indexes → Index jobs**, or in `videoforge.toml` (a value saved on the Settings page wins over the file's):
-
-```toml
-[plugins.frameforge]
-index = "first"  # "off" (the default), "first" or "all"
-```
-
-- `first` indexes only the lowest episode of each season in the source's folder: E01, or the first episode a pack has. Specials (E00) don't count. A source without `SxxEyy`, such as a movie, is always indexed. One episode per season is usually all a comparison needs.
-- `all` indexes every done job.
-
-Each index is built by `python -m videoforge.core.video.lwindex` in a separate process, because opening L-SMASH Works sources from two threads of one process at once can crash it. Lines in the job's log show what was built and how long it took. With Settings → Work folders deleting done jobs' work folders, there is nowhere to keep the indexes, and the plugin skips them.
 
 ## A plugin
 
@@ -148,6 +125,10 @@ To keep a change to a plugin's preset, the user saves it under a new name. A tem
 Between starts, `GET /api/preset-packs/managed` lists each managed preset's state: `current`, `edited`, `removed`, or `replaced` (deleted, with one of the user's own presets under its name, named in `replaced_by`). It also gives `retired`, `shipping` (a digest of the version the plugin ships now), `stale` (not current and not retired, so the next start changes it), and any pack that couldn't be read. `POST /api/preset-packs/managed/reset` (`{"plugin", "kind", "key"}`) does for one preset what the next start would. The installer rejects a ZIP whose pack is missing or invalid.
 
 `GET /api/presets` carries the stale ones too, as `plugin_stale` (`plugin`, `kind`, `key`, `shipping`). While any preset is stale, every page except Settings shows a notice. **Review** opens **Settings → Presets → Plugin presets**, where **Put back now** fixes one preset and **Put all back now** fixes all of them. Either asks first when it would overwrite an edit or one of the user's own presets. Each start logs how many presets it set to what each plugin ships.
+
+## Share it from a repository
+
+Put the ZIP in a [plugin repository](plugin-repositories.md#publish-your-own) and everyone who added it is told about each new version. This works for rule sets too.
 
 ## Declare settings
 

@@ -170,6 +170,7 @@ async function fixture(page: Page, posted: Record<string, unknown>[], qpf = true
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/filter-presets': [],
       '/api/config/encoders': [],
+      '/api/plugins/updates': [],
       '/api/config': config,
       '/api/config/tools': [],
       '/api/settings': { output_dir: 'D:/Output', last_dir: '' },
