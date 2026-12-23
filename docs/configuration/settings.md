@@ -8,6 +8,8 @@ Settings has eleven tabs in three groups: **Jobs**, **Queue & indexing**, **Pres
 
 A profile holds its own settings, templates, encoder and video processing presets, and default template selections. **Settings → Profiles** lists them. You can create, rename, switch to, or delete a profile. A new profile starts as a fresh install does, from `videoforge.toml`, or as a copy of the active profile. One profile is active at a time. The first one, made from an existing installation's configuration, is named **Default**.
 
+The look chosen under **Settings → Appearance** (mode, palette, accent color, density, corners) is saved in the active profile too, so every browser shows it and switching profiles switches the look. The sidebar's theme button changes the same mode. On the login page, that button changes the mode only until you log in.
+
 The queue is shared: every profile sees the same jobs, and a job keeps the settings it was made with. Switching waits for the queue to stop and for indexing and test encodes to finish, then applies the other profile's settings at once. Installed plugins are shared; each profile keeps its own plugin settings and switches, which take effect when VideoForge starts again. The last profile, and the active one, can't be deleted.
 
 Use **Settings → Encoder presets** to manage audio and video encoder libraries without opening a job or template. Both managers support folders, editing, duplication, import, and export, including the open draft's unsaved settings. Saving a library preset leaves existing jobs and templates as they are.

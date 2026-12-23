@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The look chosen in **Settings → Appearance** (mode, palette, accent color, density, corners) is saved in the active profile instead of the browser. Each profile can have its own, every browser shows it, and configuration backups carry it. The look a browser already had becomes the active profile's the first time it opens VideoForge, unless that profile has one. A backup made now can't be imported by an older version.
+
 ### Fixed
 
 - The chosen palette no longer goes back to Gold when the page is reloaded.

@@ -1,6 +1,7 @@
 // App-wide state, kept current by the server's event WebSocket (/api/events).
 import { toast } from 'svelte-sonner'
 import { api } from './api'
+import { appearance } from './appearance.svelte'
 import { browserNotify, type QueueFinished } from './browserNotify.svelte'
 import { extractTool } from './extract.svelte'
 import { indexTool } from './batchIndex.svelte'
@@ -207,6 +208,7 @@ class AppState {
         this.local = health.local
         this.connectionError = ''
         void this.loadProfiles()
+        void appearance.load()
         this.connect()
       } catch (e) {
         this.connectionError = e instanceof Error ? e.message : String(e)

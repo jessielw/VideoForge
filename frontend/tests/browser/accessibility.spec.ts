@@ -1,11 +1,12 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+import type { PaletteId } from '../../src/lib/appearance.ts'
 import type { AudioTrack, ConfigState, JobDetail, RuleSet, SubTrack, Template } from '../../src/lib/types.ts'
 import { authStatus } from './authStatus.ts'
 
 // Every page, job tab and main dialog passes axe (WCAG 2.2 AA), in light and dark mode and in every palette.
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
-const PALETTES = ['gold', 'indigo', 'ocean', 'forest', 'ember', 'rose', 'slate']
+const PALETTES: PaletteId[] = ['gold', 'indigo', 'ocean', 'forest', 'ember', 'rose', 'slate']
 
 const sub = (id: number, language: string, title: string): SubTrack => ({
   key: `id:${id}`,
@@ -52,7 +53,7 @@ const audio = (id: number, language: string, title: string): AudioTrack => ({
   copy: 0,
 })
 
-async function fixture(page: Page, mode: 'light' | 'dark', palette = 'gold') {
+async function fixture(page: Page, mode: 'light' | 'dark', palette: PaletteId = 'gold') {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const video = {
@@ -283,6 +284,7 @@ async function fixture(page: Page, mode: 'light' | 'dark', palette = 'gold') {
     audio_macros: [],
     subs_first: [],
     subs_kinds: false,
+    appearance: { mode, palette, radius: 'default', density: 'default', accent: null, oled: false },
     custom_audio_tools: [],
     plugins: { folder: 'plugins', loaded: [], disabled: [], failures: [] },
   }

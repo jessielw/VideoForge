@@ -1,16 +1,23 @@
-// The chosen palette and corner roundness: remembered in this browser, applied to <html> at once
-// (main.ts calls apply() before the app mounts, so there is no flash of the default look).
+// The chosen look (light or dark, palette, corners, density): saved in the active profile, applied to <html> at
+// once. This browser keeps a copy for the first paint (main.ts calls apply() before the app mounts, so there is
+// no flash of the default look) and for the login page.
+import { setMode, userPrefersMode } from 'mode-watcher'
+import { api } from './api'
 import {
   ACCENT_KEY,
   DEFAULT_DENSITY,
   DEFAULT_PALETTE,
   DENSITY_KEY,
+  IN_PROFILE_KEY,
   OLED_KEY,
   accentForeground,
   densityScale,
   normalizeAccent,
   normalizeDensity,
+  normalizeMode,
+  type AppearanceSettings,
   type DensityId,
+  type ModeId,
   DEFAULT_RADIUS,
   PALETTE_KEY,
   RADIUS_KEY,
@@ -20,6 +27,8 @@ import {
   type PaletteId,
   type RadiusId,
 } from './appearance'
+import { login } from './auth.svelte'
+import { saves } from './saves'
 
 function read(key: string): string | null {
   try {
@@ -33,65 +42,75 @@ function write(key: string, value: string): void {
   try {
     localStorage.setItem(key, value)
   } catch {
-    /* storage blocked: the choice lasts until reload */
+    /* storage blocked: the profile still has it, only the first paint is the default look */
   }
 }
 
 class Appearance {
   #palette = $state<PaletteId>(normalizePalette(read(PALETTE_KEY)))
   #radius = $state<RadiusId>(normalizeRadius(read(RADIUS_KEY)))
+  #density = $state<DensityId>(normalizeDensity(read(DENSITY_KEY)))
+  #accent = $state<string | null>(normalizeAccent(read(ACCENT_KEY)))
+  #oled = $state(read(OLED_KEY) === '1')
+  #edits = 0 // changes made here: a look read from the server before one is out of date
+  #waiting = false // a save is queued but not sent: it takes any later change along
+
+  get mode(): ModeId {
+    return userPrefersMode.current
+  }
+  set mode(mode: ModeId) {
+    this.#change({ mode })
+  }
 
   get palette(): PaletteId {
     return this.#palette
   }
-  set palette(value: PaletteId) {
-    this.#palette = normalizePalette(value)
-    write(PALETTE_KEY, this.#palette)
-    this.apply()
+  set palette(palette: PaletteId) {
+    this.#change({ palette })
   }
 
   get radius(): RadiusId {
     return this.#radius
   }
-  set radius(value: RadiusId) {
-    this.#radius = normalizeRadius(value)
-    write(RADIUS_KEY, this.#radius)
-    this.apply()
+  set radius(radius: RadiusId) {
+    this.#change({ radius })
   }
-
-  #density = $state<DensityId>(normalizeDensity(read(DENSITY_KEY)))
-  #accent = $state<string | null>(normalizeAccent(read(ACCENT_KEY)))
-  #oled = $state(read(OLED_KEY) === '1')
 
   get density(): DensityId {
     return this.#density
   }
-  set density(value: DensityId) {
-    this.#density = normalizeDensity(value)
-    write(DENSITY_KEY, this.#density)
-    this.apply()
+  set density(density: DensityId) {
+    this.#change({ density })
   }
 
   get accent(): string | null {
     return this.#accent
   }
-  set accent(value: string | null) {
-    this.#accent = normalizeAccent(value)
-    write(ACCENT_KEY, this.#accent ?? '')
-    this.apply()
+  set accent(accent: string | null) {
+    this.#change({ accent })
   }
 
   get oled(): boolean {
     return this.#oled
   }
-  set oled(value: boolean) {
-    this.#oled = value
-    write(OLED_KEY, value ? '1' : '0')
-    this.apply()
+  set oled(oled: boolean) {
+    this.#change({ oled })
+  }
+
+  get current(): AppearanceSettings {
+    return {
+      mode: this.mode,
+      palette: this.#palette,
+      radius: this.#radius,
+      density: this.#density,
+      accent: this.#accent,
+      oled: this.#oled,
+    }
   }
 
   get isDefault(): boolean {
     return (
+      this.mode === 'system' &&
       this.#palette === DEFAULT_PALETTE &&
       this.#radius === DEFAULT_RADIUS &&
       this.#density === DEFAULT_DENSITY &&
@@ -101,11 +120,59 @@ class Appearance {
   }
 
   reset(): void {
-    this.palette = DEFAULT_PALETTE
-    this.radius = DEFAULT_RADIUS
-    this.density = DEFAULT_DENSITY
-    this.accent = null
-    this.oled = false
+    this.#change(null)
+  }
+
+  /** Show a profile's look; none chosen in it is the default one. */
+  show(look: Partial<AppearanceSettings> | null | undefined): void {
+    this.#palette = normalizePalette(look?.palette)
+    this.#radius = normalizeRadius(look?.radius)
+    this.#density = normalizeDensity(look?.density)
+    this.#accent = normalizeAccent(look?.accent)
+    this.#oled = look?.oled === true
+    write(PALETTE_KEY, this.#palette)
+    write(RADIUS_KEY, this.#radius)
+    write(DENSITY_KEY, this.#density)
+    write(ACCENT_KEY, this.#accent ?? '')
+    write(OLED_KEY, this.#oled ? '1' : '0')
+    setMode(normalizeMode(look?.mode))
+    this.apply()
+  }
+
+  /** Show the active profile's look, as the app starts or reconnects. */
+  async load(): Promise<void> {
+    const edits = this.#edits
+    try {
+      const { appearance: look } = await api.config()
+      if (edits !== this.#edits || saves.error) return
+      // A look chosen before profiles kept it is only in this browser: it becomes the active profile's.
+      if (look === null && !read(IN_PROFILE_KEY) && !this.isDefault) return this.#save()
+      this.show(look)
+      write(IN_PROFILE_KEY, '1')
+    } catch {
+      /* this browser's copy stays */
+    }
+  }
+
+  #change(changes: Partial<AppearanceSettings> | null): void {
+    this.show(changes && { ...this.current, ...changes })
+    this.#edits++
+    if (!login.needed) this.#save() // the login page's theme button: this browser only, until the login
+  }
+
+  #save(): void {
+    if (this.#waiting) return
+    this.#waiting = true
+    saves
+      .add(() => {
+        this.#waiting = false
+        return api.saveConfig({ appearance: this.current })
+      })
+      .then(() => write(IN_PROFILE_KEY, '1'))
+      .catch(() => {
+        this.#waiting = false
+        return this.load() // the unsaved change was discarded: back to the profile's look
+      })
   }
 
   apply(): void {

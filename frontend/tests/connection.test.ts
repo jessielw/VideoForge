@@ -38,6 +38,7 @@ test('startup and reconnect recover catalogs with one bounded retry loop', async
         },
         health: async () => ({ version: 'test' }),
       },
+      appearance: { load: async () => {} },
       toast: {},
       STATUS_LABEL: {},
       keepVideoViews: () => {},
@@ -49,7 +50,7 @@ test('startup and reconnect recover catalogs with one bounded retry loop', async
   const compiled = compileModule(js, { filename: 'state.svelte.js', generate: 'client' }).js.code
   const runtime = pathToFileURL(createRequire(import.meta.url).resolve('svelte/internal/client')).href
   const code =
-    'const { api, toast, STATUS_LABEL, keepVideoViews } = globalThis.__connectionDeps;\n' +
+    'const { api, appearance, toast, STATUS_LABEL, keepVideoViews } = globalThis.__connectionDeps;\n' +
     compiled.replace(/(['"])svelte\/internal\/client\1/g, JSON.stringify(runtime))
   const { app } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
   const previous = { setTimeout, clearTimeout, WebSocket: globalThis.WebSocket }

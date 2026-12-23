@@ -105,6 +105,7 @@ async function fixture(page: Page) {
         '/api/health': { ok: true, version: 'test' },
         '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
         '/api/filter-presets': [],
+        '/api/config': { appearance: null },
         '/api/config/encoders': [],
         '/api/plugins/updates': [],
         '/api/config/video-options/x264': { dashes: '--', options: [] },

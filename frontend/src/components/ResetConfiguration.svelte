@@ -95,8 +95,8 @@
         <Checkbox bind:checked={scopes.settings} disabled={busy} />
         <span
           >Settings<span class="block text-xs text-muted-foreground"
-            >Tool paths, folder choices, default rule set, notifications, actions, plugin settings, and default subtitle
-            rules. Tools then need to be found on PATH or set again.</span
+            >Tool paths, folder choices, default rule set, notifications, actions, plugin settings, default subtitle
+            rules, and appearance. Tools then need to be found on PATH or set again.</span
           ></span
         >
       </label>
