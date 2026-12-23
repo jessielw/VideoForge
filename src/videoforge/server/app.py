@@ -43,6 +43,7 @@ from videoforge.server.routes import (
     config,
     configuration,
     jobs,
+    nodes,
     plugins as plugin_routes,
     preset_packs,
     presets,
@@ -115,6 +116,7 @@ def create_app(
     job_queue.auto_crop = saved.auto_crop
     job_queue.name_policies = dict(saved.naming)
     job_queue.sub_sort = saved.sub_sort
+    job_queue.custom_audio = list(saved.custom_audio)
     notifier = Notifier(services.send_notification, list(saved.notifications))
     bus.subscribe(notifier.on_event, JobFinished, QueueFinished, name="notifications")
     actions = ActionRunner(
@@ -157,6 +159,7 @@ def create_app(
             extract_runner.close()
             index_runner.close()
             job_queue.shutdown()
+            job_queue.nodes.close()
             notifier.close()
             actions.close()
             plugins.close()
@@ -182,6 +185,7 @@ def create_app(
     app.state.store = store
     app.state.events = events
     app.state.queue = job_queue
+    app.state.nodes = job_queue.nodes
     app.state.extract = extract_runner
     app.state.batch_index = index_runner
     app.state.notifier = notifier
@@ -200,6 +204,7 @@ def create_app(
         auth_routes,
         jobs,
         queue,
+        nodes,
         video,
         subs,
         system,

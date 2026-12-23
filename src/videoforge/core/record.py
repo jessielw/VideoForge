@@ -481,7 +481,9 @@ class RunRecorder:
         *,
         queue_events: JsonLines | None = None,
         versions: VersionsFn | None = None,
+        found: tuple[str, float] | None = None,
     ) -> None:
+        """found: the id and start (epoch seconds) of a run that went on, on a node, while VideoForge restarted."""
         self.spec, self.plan, self.rule_set, self.output = spec, plan, rule_set, output
         self.run_id = uuid.uuid4().hex[:12]
         self.versions = versions
@@ -491,6 +493,10 @@ class RunRecorder:
         self.node = ""
         self.started = now()
         self._t0 = time.monotonic()
+        if found is not None:
+            self.run_id = found[0]
+            self.started = datetime.fromtimestamp(found[1]).astimezone().isoformat(timespec="milliseconds")
+            self._t0 -= max(0.0, time.time() - found[1])
         self._job = JsonLines(events_path(spec.job_dir, output)) if output is not None else None
         self._queue = queue_events
         self.record_file: Path | None = None

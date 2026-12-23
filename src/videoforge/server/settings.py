@@ -164,6 +164,30 @@ class SavedSettings:
         return cfg
 
 
+def installed_config(settings: ServerSettings) -> AppConfig:
+    """What this machine's own VideoForge runs with (its tools and plugins), for a node: videoforge.toml, with its
+    Settings page's changes when it has been used. Loads its rule sets and VapourSynth plugins too."""
+    from videoforge.core.config import load_app_config
+    from videoforge.core.video import vs as vsx
+    from videoforge.rule_sets import use_folder
+    from videoforge.server.store import Store
+
+    app, saved = load_app_config(), SavedSettings()
+    if settings.db_path.is_file():
+        store = Store(settings.db_path)
+        try:
+            if base := store.get_setting("configuration_base"):
+                app = from_json(AppConfig, base)
+            saved = SavedSettings.load(store)
+            app = saved.app_config(app, app.rule_set or "", x265_avx512=store.get_global(X265_AVX512) is True)
+        finally:
+            store.close()
+    use_folder(settings.plugins_dir, saved.disabled_plugins)
+    vsx.configure(app.tools.vs_plugins)
+    vsx.ensure_vspipe(app.tools.vspipe)
+    return app
+
+
 def load_naming(value: object) -> dict[str, NamePolicy]:
     """Saved naming policies; a broken one (hand-edited, or from a newer version) is left out."""
     out: dict[str, NamePolicy] = {}

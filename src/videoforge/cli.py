@@ -1,4 +1,4 @@
-"""Command line entry point: videoforge serve | validate | plan | run."""
+"""Command line entry point: videoforge serve | node | validate | plan | run."""
 
 from __future__ import annotations
 
@@ -376,6 +376,60 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_node(args: argparse.Namespace) -> int:
+    """Run jobs for the VideoForge at --hub, until Ctrl+C (or SIGTERM: `docker stop`)."""
+    import logging
+    import signal
+    import threading
+
+    from videoforge import applog
+    from videoforge.instance import InstanceLock
+    from videoforge.node.agent import Agent
+    from videoforge.node.protocol import split_key
+    from videoforge.server.settings import ServerSettings, installed_config
+
+    hub, key = args.hub or "", args.key or ""
+    if not re.fullmatch(r"https?://[^/\s?#@]+/?", hub):
+        console.print("[red]--hub is the address of your VideoForge, e.g. http://192.168.1.10:8765[/]")
+        return 2
+    parts = split_key(key)
+    if parts is None:
+        console.print("[red]--key is the node's key: add a node in VideoForge (Settings, Nodes) to get one[/]")
+        return 2
+    settings = ServerSettings()
+    if args.data_dir:
+        settings.data_dir = args.data_dir
+    folder = settings.data_dir / "node" / parts[0]
+    folder.mkdir(parents=True, exist_ok=True)
+    lock = InstanceLock(folder / "node.lock")
+    if not lock.acquire():
+        console.print("[red]This node is already running[/]")
+        return 1
+    applog.setup(folder)
+    try:
+        app = installed_config(settings)
+        if args.work_dir:
+            args.work_dir.mkdir(parents=True, exist_ok=True)
+        agent = Agent(
+            hub, key, args.name or socket.gethostname(), app, folder, work_root=args.work_dir, cache_dir=args.cache_dir
+        )
+        stop = threading.Event()
+        signal.signal(signal.SIGTERM, lambda *_: stop.set())
+        threading.Thread(target=agent.serve, name="node", daemon=True).start()
+        console.print(f"VideoForge node for [bold]{escape(hub)}[/] (Ctrl+C to stop)")
+        try:
+            while not stop.wait(0.5):
+                pass
+        except KeyboardInterrupt:
+            pass
+        logging.getLogger("videoforge").info("Stopping")
+        agent.close()
+    finally:
+        applog.shutdown()
+        lock.release()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="videoforge", description="VideoForge: encode and mux job queue (`videoforge serve` for the web app)"
@@ -451,6 +505,34 @@ def main(argv: list[str] | None = None) -> int:
         help="where the queue database lives (default: %%APPDATA%%/VideoForge)",
     )
     p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("node", help="run jobs for a VideoForge on another machine (Settings, Nodes has the command)")
+    p.add_argument("--hub", default=_env("HUB"), help="that VideoForge's address, e.g. http://192.168.1.10:8765")
+    p.add_argument(
+        "--key",
+        default=_env("NODE_KEY"),
+        help="this node's key (VIDEOFORGE_NODE_KEY keeps it out of the process list)",
+    )
+    p.add_argument("--name", default=_env("NODE_NAME"), help="its name in this node's log (default: the machine's)")
+    p.add_argument(
+        "--work-dir",
+        type=Path,
+        default=_env("NODE_WORK_DIR"),
+        help="put work files here, not beside the source (a fast local disk, or a share that's read-only)",
+    )
+    p.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=_env("NODE_CACHE_DIR"),
+        help="where a node without shared storage keeps the files it downloads (default: in the data folder)",
+    )
+    p.add_argument(
+        "--data-dir",
+        type=Path,
+        default=_env("DATA_DIR"),
+        help="VideoForge's data folder on this machine: its plugins and its tools' settings are used",
+    )
+    p.set_defaults(func=cmd_node)
 
     args = parser.parse_args(argv)
     return args.func(args)

@@ -15,7 +15,7 @@ input, the output of a transfer. Only the node knows where those are.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 import re
@@ -117,7 +117,8 @@ def job_texts(spec: JobSpec) -> list[tuple[str, str]]:
 
 @dataclass(slots=True)
 class Outgoing:
-    """Writes the paths of one job for a node. spec: the job as it will run there (its work_tag set)."""
+    """Writes the paths of one job for a node. spec: the job as it is here. The files a run makes are in its own
+    folders, which the node has elsewhere: they go by name."""
 
     map: PathMap
     spec: JobSpec
@@ -126,12 +127,18 @@ class Outgoing:
     def __post_init__(self) -> None:
         self.inputs = tuple(dict.fromkeys(self.spec.inputs.files()))
 
+    def job(self, tag: str) -> JobSpec:
+        """The job as a node with this tag runs it: its own work folders, and nothing that's settled here already."""
+        inputs = replace(self.spec.inputs, subtitle_languages={})  # by path, and used by the probe only
+        return replace(self.spec, inputs=inputs, work_tag=tag, work_location=None, command_edits={})
+
     def __call__(self, path: Path) -> str:
+        given = path in self.inputs  # an input in a work folder is still an input
         for name, folder in ((JOB, self.spec.job_dir), (WORK, self.spec.work_dir)):
-            if path.is_relative_to(folder):
+            if not given and path.is_relative_to(folder):
                 return "/".join((name, *path.relative_to(folder).parts))
         if self.map.access is Access.TRANSFER:
-            if path in self.inputs:
+            if given:
                 return f"<in {self.inputs.index(path)}>"
             if self.spec.output_dir is not None and path.is_relative_to(self.spec.output_dir):
                 return "/".join((OUT, *path.relative_to(self.spec.output_dir).parts))

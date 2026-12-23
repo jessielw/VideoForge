@@ -39,6 +39,7 @@ import uuid
 
 from videoforge.core import job_file
 from videoforge.core.config import AppConfig, Tools
+from videoforge.core.custom_audio import CustomAudioEncoder
 from videoforge.core.disks import disks, low_space
 from videoforge.core.events import EventBus, IndexFinished, JobFinished, JobStarted, QueueFinished
 from videoforge.core.execute import process
@@ -78,6 +79,7 @@ from videoforge.core.models import (
 )
 from videoforge.core.naming import NamePolicy
 from videoforge.core.notify import Sender, send as notify_send
+from videoforge.core.path_map import Access, Outgoing, Unreachable
 from videoforge.core.pipeline import claims, crfsearch, edits
 from videoforge.core.pipeline.build import (
     JobSteps,
@@ -96,8 +98,8 @@ from videoforge.core.pipeline.run import PASS1, OutputTarget, missing_inputs, ru
 from videoforge.core.pipeline.sample import PERCENTS, finish, prepare_steps, sample_steps
 from videoforge.core.pipeline.share import Sharing
 from videoforge.core.pipeline.steps import ProgressFn, Step, StepProgress, run_steps
-from videoforge.core.plan_io import to_json
-from videoforge.core.record import JsonLines, RunRecorder, event
+from videoforge.core.plan_io import from_json, to_json
+from videoforge.core.record import JsonLines, RunRecorder, event, used_tools
 from videoforge.core.rule_set import RuleSet
 from videoforge.core.subtitle_order import SortPrefs
 from videoforge.core.template import CropMode, Template, apply_audio, apply_subs, template_choice
@@ -108,6 +110,17 @@ from videoforge.core.video.settings import Crop, EncoderSettings, FilterCategory
 from videoforge.core.workdir import WorkLocation, clean_job_dir, clean_work_dir, plain_work_path
 from videoforge.server.concurrency import Concurrency, RunPaths, encoder_type
 from videoforge.server.events import EventHub
+from videoforge.server.nodes import LOCAL, LOCAL_NAME, Link, Node, Nodes
+from videoforge.server.remote import (
+    Detached,
+    Lost,
+    NotEnded,
+    TakenBack,
+    Told,
+    cleanup,
+    custom_problem,
+    run_remote,
+)
 from videoforge.server.settings import WORK_ROOT
 from videoforge.server.store import Store
 
@@ -162,6 +175,10 @@ def _exists(path: Path) -> bool:
         return path.exists()
     except OSError:  # an unreachable share
         return False
+
+
+DEFAULT_NODE = "default_node"  # the store's: where new jobs run
+MAX_LOST = 3  # runs in a row a node may lose before the job fails: something in it takes the node down
 
 
 class JobView(StrEnum):
@@ -239,6 +256,13 @@ class Entry:
     # The labels of the steps whose command edit (spec.command_edits) was dropped since the user last looked:
     # the job's settings changed their command
     edits_reset: list[str] = field(default_factory=list)
+    node: str = ""  # the machine it's to run on (server/nodes.py), "" for any. A queue matter, like the group
+    # Why this machine can't run it though a node could: the plan is then made without this machine's tools
+    local_problem: str = ""
+    offline: bool = False  # running on a node that's away
+    lost: int = 0  # runs in a row whose node lost them
+    # Per node: what _unable found, and what it was found with (it's asked for each time the queue looks around)
+    able: dict[str, tuple[Any, Any, Any, str]] = field(default_factory=dict)
 
     @property
     def id(self) -> str:
@@ -316,8 +340,11 @@ class ActiveRun:
     kind: str
     paths: RunPaths
     target: OutputTarget | None
+    node: Node
+    plan: Plan | None
     error: str = ""
     status: JobStatus = JobStatus.FAILED
+    ended: NotEnded | None = None  # a run on a node that didn't end here
 
 
 @dataclass
@@ -346,8 +373,12 @@ class JobQueue:
         queue_events: JsonLines | None = None,
         bus: EventBus | None = None,
         records_dir: Path | None = None,
+        nodes: Nodes | None = None,
     ) -> None:
         self.app, self.rule_sets, self.store, self.events = app, rule_sets, store, events
+        self.nodes = nodes or Nodes(store, events)
+        self.nodes.changed = self._queue_changed  # a machine came, went, or was set up otherwise
+        self.custom_audio: list[CustomAudioEncoder] = []  # Settings' own encoders: a node is sent the ones it needs
         self.services = services or Services()
         self.queue_events = queue_events  # every job's events in one stream (core/record.py)
         self.records_dir = records_dir  # where a deleted work folder's records go (app.delete_work_dir)
@@ -444,7 +475,8 @@ class JobQueue:
     def _save(self, e: Entry) -> None:
         try:
             interrupted = self._closing and e.id in self._runs and e.state.status is JobStatus.CANCELLED
-            self.store.save_job(e.spec, e.state, queued=e.queued, running=e.running or interrupted, group=e.group)
+            running = e.running or interrupted
+            self.store.save_job(e.spec, e.state, queued=e.queued, running=running, group=e.group, node=e.node)
         except sqlite3.ProgrammingError:
             # The store closed after a shutdown that stopped waiting for this job: the store keeps it as
             # running, so the next start queues it again, as after a crash.
@@ -485,15 +517,23 @@ class JobQueue:
     # --- loading and adding ----------------------------------------------------------
 
     def load(self) -> None:
-        """Jobs from the store; a job the server stopped in the middle of is queued again, and the index
-        lane goes on where it stopped (a job stopped mid-index is indexed again)."""
+        """Jobs from the store; a job the server stopped in the middle of is queued again, unless it runs on a
+        node (it went on there: _found_again), and the index lane goes on where it stopped (a job stopped
+        mid-index is indexed again)."""
         groups = self.store.load_groups()
         with self._lock:
             self._groups = groups
+        found: list[ActiveRun] = []
         for stored in self.store.load_jobs():
             e = Entry(stored.spec, stored.state, queued=stored.queued or stored.running)
             e.group = stored.group if stored.group in groups else ""
-            if stored.running:
+            e.node = stored.node if self.nodes.find(stored.node) else ""
+            run = self._found_again(e) if stored.running else None
+            if run is not None:
+                e.queued, e.running = False, True
+                found.append(run)
+            elif stored.running:
+                e.state.remote = None
                 e.state.status = None
                 e.state.error = (
                     "Interrupted: the server stopped during this job; it resumes after its last finished step"
@@ -502,7 +542,11 @@ class JobQueue:
                 self._attach(e)
                 self._entries[e.id] = e
                 self._order.append(e.id)
+                if run is not None:
+                    self._runs[e.id] = run
             self._save(e)
+        for run in found:
+            self._launch(run)
         with self._lock:  # repairs a group split up or left empty (an older version, a crash)
             if self._normalize_groups():
                 self.store.reorder(self._order)
@@ -555,6 +599,7 @@ class JobQueue:
         auto_crop: bool | None = None,
         group_name: str | None = None,
         work_location: WorkLocation | None | _Unchanged = _Unchanged.VALUE,
+        node: str | None = None,
     ) -> tuple[list[Entry], list[str]]:
         """One job per matched source, starting from the rule set's video and mux defaults, or the template,
         then the given settings; subs_default (Settings' subtitle rules) for a job its template sets none for
@@ -563,9 +608,11 @@ class JobQueue:
         auto_index / auto_crop override Settings' for this batch (None: the setting).
         group_name: the new jobs go in a queue group of that name, when there are two or more.
         output_beside_source: each job's output folder is its source's folder (output_dir is not used).
+        node: the machine the new jobs run on, "" for any (None: default_node).
         Returns (new jobs, names skipped because they are busy)."""
         if group_name is not None:
             group_name = clean_group_name(group_name)
+        node = self.default_node if node is None else self._machine(node)
         rule_set = self.rule_sets(rule_set_id)
         index_new = self.auto_index if auto_index is None else auto_index
         crop_new = self.auto_crop if auto_crop is None else auto_crop
@@ -611,7 +658,7 @@ class JobQueue:
                     spec.autofield = False  # its Field steps are the given settings'
                 if encoder:
                     spec.encoder = _copy(encoder)
-                e = Entry(spec, JobState(), index_on_probe=index_new and not video and spec.encodes_video)
+                e = Entry(spec, JobState(), index_on_probe=index_new and not video and spec.encodes_video, node=node)
                 with self._lock:
                     self._attach(e)
                     self._entries[e.id] = e
@@ -670,7 +717,7 @@ class JobQueue:
                     if twin is not None:
                         left.append({"path": str(file), "reason": f"{twin.spec.name} is already in the queue"})
                         continue
-                    e = Entry(spec, JobState())
+                    e = Entry(spec, JobState(), node=self.default_node)
                     self._attach(e)
                     self._entries[e.id] = e
                     self._order.append(e.id)
@@ -713,6 +760,7 @@ class JobQueue:
                 }
                 c = Entry(spec, JobState(steps=steps), probed=_copy(e.probed), probing=e.probed is None)
                 c.group = e.group  # right after the job, so in its group
+                c.node = e.node
                 self._attach(c)
                 self._entries[c.id] = c
                 self._order.insert(self._order.index(e.id) + 1, c.id)
@@ -745,7 +793,7 @@ class JobQueue:
         with self._lock:
             for job_id in ids:
                 e = self.get(job_id)
-                if e.running:
+                if e.running and e.plan is not None:  # (one found again on a node after a restart has none yet)
                     continue
                 e.probing, e.probe_error, e.probed, e.plan = True, "", None, None
                 self._changed(e)
@@ -913,12 +961,24 @@ class JobQueue:
             self._save(e)
         try:
             e.plan = plan_spec(e.spec, e.probed, self.rule_set(e), self.app.tools)
+            e.local_problem = ""
+            if e.plan.blocked and e.node != LOCAL and self.nodes.remote:
+                self._plan_for_nodes(e, e.probed)
             if e.spec.overrides.original_language is None:  # pin the guess so it survives edits
                 e.spec.overrides.original_language = e.plan.original_language
         except Exception as ex:  # a rule set bug shouldn't take the queue down
             e.plan, e.probe_error = None, f"Planning failed: {type(ex).__name__}: {ex}"
         self._prune_edits(e)
         self._refresh_outputs([e])
+
+    def _plan_for_nodes(self, e: Entry, probed: ProbedInputs) -> None:
+        """e's plan is blocked here: when only this machine's tools are to blame, a node can still run it."""
+        plan = plan_spec(e.spec, probed, self.rule_set(e))
+        if e.plan is None or plan.blocked:
+            return
+        kept = {i.message for i in plan.issues}
+        missing = [i.message for i in e.plan.issues if i.severity is Severity.BLOCK and i.message not in kept]
+        e.plan, e.local_problem = plan, "; ".join(missing) or "This machine can't run it"
 
     def steps(self, e: Entry, spec: JobSpec | None = None) -> JobSteps:
         """The steps a job would run (with spec in place of its own), its command edits applied: a preview,
@@ -1204,6 +1264,8 @@ class JobQueue:
                 e.crop_pending = e.queue_after_crop = False  # removed while waiting in the lane: claimed again below
                 if e.group not in self._groups:  # ungrouped meanwhile
                     e.group = ""
+                if self.nodes.find(e.node) is None:  # a machine removed meanwhile
+                    e.node = ""
                 position = min(position, len(self._order))
                 if span := [i for i, o in enumerate(self._order) if self._entries[o].group == e.group != ""]:
                     position = min(max(position, span[0]), span[-1] + 1)  # back in its group, wherever it is now
@@ -1445,7 +1507,7 @@ class JobQueue:
 
     def reuse_offers(self, e: Entry) -> list[ReuseOffer]:
         """The finished files e's next run could reuse (core/pipeline/reuse.py); [] when it can't be built."""
-        if e.plan is None or e.running:
+        if e.plan is None or e.running or e.node not in ("", LOCAL):  # the files are here; a node reuses its own
             return []
         try:
             return reuse_offers(e.spec, e.plan, self.rule_set(e), self.app, e.state.steps)
@@ -1654,6 +1716,8 @@ class JobQueue:
                 if on and e.past_pass1:  # on pass 2 already: it would pause after pass 1 of the next run instead
                     continue
                 e.state.pause_after_pass1 = on
+                if e.state.remote is not None:
+                    self.nodes.tell(e.state.remote.run)
                 self._save(e)
                 changed.append(e)
         for e in changed:
@@ -1673,25 +1737,33 @@ class JobQueue:
                 if job_id is None or run.entry.id == job_id:
                     run.token.cancel()
 
-    def _token(self) -> CancelToken:
+    def _held(self, node: Node | None = None) -> bool:
+        """Under the lock: whether the queue is paused on a machine. idle_start pauses this one only: it's the one
+        in use."""
+        return self._paused and (node is None or node.local or not self._idle_paused)
+
+    def _token(self, node: Node | None = None) -> CancelToken:
         """Under the lock: a new run's token, with the Settings' priorities, paused if the queue is."""
         token = CancelToken(encoder_priority=self.app.encoder_priority, tool_priority=self.app.tool_priority)
-        if self._paused:
+        if self._held(node):
             token.pause()
-        if self._closing:  # taken just before shutdown() cancelled (it saw no token yet)
+        if self._closing and (
+            node is None or node.local
+        ):  # taken just before shutdown() cancelled (it saw no token yet)
             token.cancel()
         return token
 
-    def _tokens(self) -> list[CancelToken]:
-        tokens = [run.token for run in self._runs.values()]
+    def _tokens(self, *, local: bool = False) -> list[CancelToken]:
+        """local: only what runs on this machine."""
+        tokens = [run.token for run in self._runs.values() if run.node.local or not local]
         return tokens + ([self._index_cancel] if self._index_cancel is not None else [])
 
     def pause(self, *, auto: bool = False) -> None:
         """Suspend the running job's tools and the index lane's (nothing running: nothing to pause). `auto`:
         idle_start's pause_in_use; a pause by the user takes the run back from it (it won't resume it)."""
         with self._lock:
-            tokens = self._tokens()
-            self._paused = bool(tokens) or self._paused
+            tokens = self._tokens(local=auto)
+            self._paused = bool(tokens or self._runs) or self._paused  # (all on nodes: no job starts here then)
             for token in tokens:
                 token.pause()
             self._idle_paused = auto and self._paused
@@ -1722,7 +1794,7 @@ class JobQueue:
 
     def _settle(self) -> None:
         """Under the lock: with nothing left running, the queue isn't paused."""
-        if not self._active and not self._index_active:
+        if not self._active and not self._index_active and not self._runs:
             self._paused = False
 
     def wait(self, timeout: float | None = None) -> None:
@@ -1731,17 +1803,21 @@ class JobQueue:
 
     def shutdown(self, timeout: float = 10) -> None:
         """Stop for good: the running job is cancelled and waited for (it ends cancelled). One that doesn't
-        stop in time is left as the store has it, running, so the next start queues it again."""
+        stop in time is left as the store has it, running, so the next start queues it again. One on a node goes
+        on there, and the next start finds it."""
         with self._lock:
             self._closing = True
             self._stop_after_current = True
             deadline = time.monotonic() + timeout
-            for token in self._tokens():
+            for token in self._tokens(local=True):
                 token.cancel()
+            self.nodes.detach()
             self._admission.notify_all()
             self._schedule_wake.set()  # the scheduler ends; the store keeps the time for the next launch
         self.stop_indexing()
         self.wait(max(0, deadline - time.monotonic()))
+        with self._admission:  # the runs found again have no worker
+            self._admission.wait_for(lambda: not self._runs, max(0, deadline - time.monotonic()))
         if self._indexer is not None:
             self._indexer.join(max(0, deadline - time.monotonic()))
         self._probes.shutdown(wait=False, cancel_futures=True)
@@ -1757,51 +1833,228 @@ class JobQueue:
             self._admission.notify_all()
             self._index_wake.set()
 
-    def _capacity(self, kind: str) -> str:
-        active = [run.kind for run in self._runs.values()]
+    def _capacity(self, kind: str, node: Node | None = None) -> str:
+        """Under the lock: why a machine (default: this one) can't take a run of this kind now, "" when it can."""
+        if node is not None and not node.local:
+            active = [run.kind for run in self._runs.values() if run.node.id == node.id]
+            return self.nodes.concurrency(node).waiting(kind, active)
+        active = [run.kind for run in self._runs.values() if run.node.local]
         if self.concurrency.limit_samples and self._sample_kind is not None:
             active.append(self._sample_kind)
         return self.concurrency.waiting(kind, active)
 
-    def _candidate(self, e: Entry) -> tuple[ActiveRun | None, str]:
-        if self._paused:
+    # --- which machine takes which job -------------------------------------------------
+
+    def _machine(self, node_id: str) -> str:
+        """A Run on choice: a machine's id, or "" for any. KeyError for one that isn't there."""
+        if node_id and self.nodes.find(node_id) is None:
+            raise KeyError(node_id)
+        return node_id
+
+    @property
+    def default_node(self) -> str:
+        """The machine new jobs run on, "" for any."""
+        node = str(self.store.get_global(DEFAULT_NODE) or "")
+        return node if self.nodes.find(node) else ""
+
+    def set_default_node(self, node_id: str) -> None:
+        self.store.set_global(DEFAULT_NODE, self._machine(node_id))
+
+    def set_node(self, ids: Iterable[str], node_id: str) -> dict[str, Any]:
+        """Which machine the jobs run on ("" for any). A running job stays where it is: {updated, skipped}."""
+        self._machine(node_id)
+        updated, skipped = [], {}
+        with self._lock:
+            for job_id in dict.fromkeys(ids):
+                e = self._entries.get(job_id)
+                if e is None:
+                    continue
+                if e.running:
+                    skipped[job_id] = f"{_variant(e)} is running"
+                    continue
+                e.node = node_id
+                self._replan(e)  # whether this machine's tools matter to it
+                self._save(e)
+                updated.append(job_id)
+        for job_id in updated:
+            self._changed(self.get(job_id))
+        self._queue_changed()
+        return {"updated": updated, "skipped": skipped}
+
+    def nodes_changed(self) -> None:
+        """The machines were set up otherwise: whether this one's missing tools block a job may have changed."""
+        self.replan_all()
+        self._queue_changed()
+
+    def node_removed(self, node_id: str) -> None:
+        with self._lock:
+            for e in self.entries():
+                e.able.pop(node_id, None)
+                known = e.state.node_steps.pop(node_id, None)
+                if e.node == node_id or known is not None:
+                    e.node = "" if e.node == node_id else e.node
+                    self._save(e)
+        self.nodes_changed()
+
+    def take_back(self, job_id: str) -> bool:
+        """Take a running job back from its node, for another machine: it's queued again, for any machine if it was
+        that node's. The node stops it, at once or when it's back. False when it isn't running on one."""
+        with self._lock:
+            run = self._runs.get(job_id)
+            if run is None or run.node.local or run.entry.state.remote is None:
+                return False
+            self.nodes.take_back(run.entry.state.remote.run)
+        return True
+
+    def _encoders(self, plan: Plan) -> list[CustomAudioEncoder]:
+        used = {a.action for a in plan.audio}
+        return [c for c in self.custom_audio if c.action in used]
+
+    def _unable(self, e: Entry, node: Node) -> str:
+        """Under the lock: why a machine that takes jobs can't run this one, "" when it can."""
+        if node.local:
+            return e.local_problem
+        if e.plan is None:
+            return ""
+        if e.spec.command_edits:
+            return f"Its edited commands are for {LOCAL_NAME}"
+        link = self.nodes.link(node.id)
+        known = e.able.get(node.id)
+        if known is None or known[0] is not e.plan or known[1] is not node or known[2] is not link:
+            known = e.able[node.id] = (e.plan, node, link, self._node_problem(e, e.plan, node, link))
+        return known[3]
+
+    def _node_problem(self, e: Entry, plan: Plan, node: Node, link: Link | None) -> str:
+        hello = link.hello if link else {}
+        if e.spec.rule_set not in (hello.get("rule_sets") or []):
+            return f"{node.name} doesn't have the rule set {e.spec.rule_set}"
+        try:
+            rule_set = self.rule_set(e)
+            wanted = used_tools(e.spec, plan, e.spec.container(rule_set))
+            output = job_output(e.spec, plan, rule_set)
+        except Exception as ex:  # the run reports it
+            logger.debug("%s: %s", e.spec.name, ex)
+            return ""
+        # dee_shim: DeeZy does without it
+        if missing := [t for t in wanted if t != "dee_shim" and t not in (hello.get("tools") or [])]:
+            return f"{node.name} doesn't have {', '.join(missing)}"
+        if problem := custom_problem(bool(hello.get("allow_commands")), self._encoders(plan)):
+            return f"{node.name} can't use {problem}"
+        problem = Outgoing(self.nodes.path_map(node), e.spec).problems(output)
+        return f"{node.name}: {problem}" if problem else ""
+
+    @staticmethod
+    def _worked(e: Entry, node: Node) -> bool:
+        """Whether a machine has finished steps of this job that its next run there goes on from."""
+        if node.local:
+            return any(k.startswith(("video", "audio")) for k in e.state.steps)
+        return bool(e.state.node_steps.get(node.id))
+
+    def _better(self, e: Entry, node: Node) -> bool:
+        """Under the lock: whether to leave the job to another machine: this machine, for one whose finished files
+        the user chose to reuse, or one that's free now and has done part of it."""
+        for other in self.nodes.all():
+            if other.id == node.id or e.node or self.nodes.unavailable(other) or self._unable(e, other):
+                continue
+            if e.state.keep:
+                if other.local:
+                    return True
+            elif self._worked(e, other) and not self._worked(e, node):
+                if not self._held(other) and not self._capacity(encoder_type(e.spec), other):
+                    return True
+        return False
+
+    def _choose(self, queued: list[Entry]) -> tuple[ActiveRun | None, dict[str, str]]:
+        """Under the lock: the next run, and why the jobs that could have been it wait. Each machine, in the user's
+        order, takes the first queued job it's allowed and able to run: strictly in queue order, as ever."""
+        waiting: dict[str, str] = {}
+        machines = self.nodes.all()
+        for node in machines:
+            if self.nodes.unavailable(node):
+                continue
+            for e in queued:
+                if e.node not in ("", node.id) or self._unable(e, node) or self._better(e, node):
+                    continue
+                run, reason = self._candidate(e, node)
+                if run is not None:
+                    return run, {}
+                waiting.setdefault(e.id, reason)
+                break
+        for e in queued:
+            if e.id in waiting:
+                continue
+            reasons = []
+            for node in machines:
+                if e.node not in ("", node.id):
+                    continue
+                if not (reason := self.nodes.unavailable(node) or self._unable(e, node)):
+                    break  # it only waits its turn there
+                reasons.append(reason)
+            else:
+                waiting[e.id] = "; ".join(reasons)
+        return None, waiting
+
+    def _found_again(self, e: Entry) -> ActiveRun | None:
+        """The run a job had on a node when VideoForge stopped; None when it had none."""
+        ref = e.state.remote
+        node = self.nodes.find(ref.node) if ref is not None else None
+        if ref is None or node is None or node.local:
+            return None
+        try:
+            plan = from_json(Plan, ref.plan)
+        except (KeyError, TypeError, ValueError):
+            logger.exception("%s: its run on %s can't be read", e.spec.name, node.name)
+            return None
+        self.nodes.open(ref)  # now: the node drops a run nobody knows when it connects
+        target = OutputTarget(ref.target, ref.original) if ref.target is not None else None
+        paths = RunPaths.for_job(self._spec_on(e, node), ref.target)
+        return ActiveRun(e, self._token(node), encoder_type(e.spec), paths, target, node, plan)
+
+    @staticmethod
+    def _spec_on(e: Entry, node: Node) -> JobSpec:
+        """The job with the work folders it has on a machine."""
+        return e.spec if node.local else replace(e.spec, work_tag=node.tag, work_location=None)
+
+    def _candidate(self, e: Entry, node: Node) -> tuple[ActiveRun | None, str]:
+        if self._held(node):
             return None, "Queue paused"
         if e.plan is None:
             return None, "Waiting for the source probe"
         kind = encoder_type(e.spec)
-        if reason := self._capacity(kind):
+        if reason := self._capacity(kind, node):
             return None, reason
+        spec = self._spec_on(e, node)
         target, error = None, ""
         try:
             output = job_output(e.spec, e.plan, self.rule_set(e))
             if output is not None:
                 target = OutputTarget.select(output, e.spec.output_policy, e.state)
-            paths = RunPaths.for_job(e.spec, target.path if target else None)
+            paths = RunPaths.for_job(spec, target.path if target else None)
         except Exception as ex:  # includes a rule set's output naming callback
             # Let the worker record and report this job's failure in the usual order.
-            paths = RunPaths(e.spec.job_dir, e.spec.work_dir, frozenset(), frozenset())
+            paths = RunPaths(spec.job_dir, spec.work_dir, frozenset(), frozenset())
             error = str(ex)
         for run in self._runs.values():
             if paths.conflicts(run.paths):
                 return None, f"Waiting for {_variant(run.entry)} to release its files"
         if self._lane_paths and paths.conflicts(self._lane_paths):
             return None, "The index/sample lane is using this job's files"
-        return ActiveRun(e, self._token(), kind, paths, target, error), ""
+        return ActiveRun(e, self._token(node), kind, paths, target, node, e.plan, error), ""
 
     def _take_next(self) -> ActiveRun | None:
-        """Claim the queue head and its token before launching its thread."""
+        """Claim the next run (_choose) and its token before launching its thread."""
         with self._admission:
             while True:
-                e = None if self._stop_after_current else self._next()
-                run, reason = self._candidate(e) if e else (None, "")
-                waiting = {e.id: reason} if e and reason else {}
+                queued = [] if self._stop_after_current else [e for e in self.entries() if e.queued]
+                run, waiting = self._choose(queued)
                 if waiting != self._waiting:
                     self._waiting = waiting
-                    if reason:
+                    if waiting:
                         self.events.publish("queue", **self.queue_state())
-                if e is None and not self._runs and not any(o.queue_after_crop for o in self.entries()):
+                if not queued and not self._runs and not any(o.queue_after_crop for o in self.entries()):
                     return None  # (a job the lane crops before it's queued: wait for it)
-                if run is not None and e is not None:
+                if run is not None:
+                    e = run.entry
                     self._runs[e.id] = run
                     e.queued, e.running, e.progress = False, True, None
                     e.state.status, e.state.error = None, ""
@@ -1828,15 +2081,18 @@ class JobQueue:
                     self._queue_changed()
                     break
             batch.append(run)
-            try:
-                threading.Thread(target=self._execute, args=(run,), name=f"job-{run.entry.id}", daemon=True).start()
-            except RuntimeError as ex:
-                self._finish_run(run, ex)
+            self._launch(run)
         if batch and not self._closing:
-            statuses = tuple(run.status for run in batch)
+            statuses = tuple(run.status for run in batch if run.ended is None)
             seconds = time.monotonic() - started
             self.bus.emit(QueueFinished(statuses, seconds, left))
             self.events.publish("queue.finished", statuses=[s.value for s in statuses], seconds=seconds, left=left)
+
+    def _launch(self, run: ActiveRun) -> None:
+        try:
+            threading.Thread(target=self._execute, args=(run,), name=f"job-{run.entry.id}", daemon=True).start()
+        except RuntimeError as ex:
+            self._finish_run(run, ex)
 
     def _execute(self, run: ActiveRun) -> None:
         error = None
@@ -1845,6 +2101,8 @@ class JobQueue:
                 raise ToolError(run.error)
             with _open_log(run.entry) or contextlib.nullcontext() as log_file:
                 run.status = self._run(run, log_file)
+        except NotEnded as ex:
+            run.ended = ex
         except Exception as ex:
             logger.exception("%s: job worker failed", run.entry.spec.name)
             error = ex
@@ -1853,46 +2111,127 @@ class JobQueue:
 
     def _finish_run(self, run: ActiveRun, error: Exception | None) -> None:
         e = run.entry
+        ref = e.state.remote
         with self._admission:
             try:
+                if run.ended is not None and not isinstance(run.ended, Detached):
+                    e.lost += isinstance(run.ended, Lost)
+                    if e.lost >= MAX_LOST:
+                        error = ToolError(f"{run.node.name} lost this job {e.lost} times: {run.ended}")
+                    else:
+                        self._requeue(run, run.ended)
+                elif run.ended is None:
+                    e.lost = 0
                 if error is not None:
                     e.state.status, e.state.error = JobStatus.FAILED, str(error)
-                    if not self._closing and e.plan is not None:
-                        result = JobResult(e.plan, JobStatus.FAILED, error=str(error))
+                    if not self._closing and run.plan is not None:
+                        result = JobResult(run.plan, JobStatus.FAILED, error=str(error))
                         self.bus.emit(JobFinished(_copy(e.spec), result, 0, None))
-                e.running, e.progress = False, None
+                if not isinstance(run.ended, Detached):  # (that one stays running: the next start finds it)
+                    e.running, e.state.remote = False, None
+                elif ref is None:  # stopped before the node was told
+                    e.running, e.queued = False, True
+                e.progress, e.offline = None, False
                 self._save(e)
+                if ref is not None and run.ended is None and error is None:
+                    self.nodes.forget(ref.run)  # only now that its end is saved
+                elif ref is not None and not isinstance(run.ended, Detached):
+                    self.nodes.drop(ref.run)
                 self._refresh_outputs([e])
                 self._changed(e)
             finally:
                 self._runs.pop(e.id)
+                self._settle()
                 self._index_wake.set()
                 if self._runs:
                     self._queue_changed()
                 self._admission.notify_all()
 
+    def _requeue(self, run: ActiveRun, why: NotEnded) -> None:
+        """Under the lock: a run on a node came to nothing, and its job goes back in the queue."""
+        e = run.entry
+        taken = isinstance(why, TakenBack)
+        if taken and e.node == run.node.id:
+            e.node = ""
+            e.able.clear()
+        e.queued, e.state.status = True, None
+        e.state.error = "" if taken else f"Interrupted: {why}. It resumes after its last finished step"
+        line = f"Taken back from {run.node.name}" if taken else f"{why}: queued again"
+        self._log(e, line)
+        logger.warning("%s: %s", e.spec.name, line)
+
+    def _run_on(self, run: ActiveRun, told: Told, run_id: str) -> Callable[..., JobResult]:
+        """run_job, or its stand-in for the run's node (server/remote.py)."""
+        e, node = run.entry, run.node
+        if node.local:
+            e.state.ran_on = ""
+            return self.services.run
+
+        def transfer(event: dict[str, Any] | None) -> None:
+            if event is None:
+                e.progress = None
+                return
+            total, speed = event["total"], event["speed"]
+            fraction = event["done"] / total if total else 1.0
+            e.progress = {
+                "step": "Downloading" if event["direction"] == "download" else "Uploading",
+                "index": 0,
+                "total": 0,
+                "fraction": round(fraction, 4),
+                "overall": round(fraction, 4),
+                "reused": False,
+                "fps": None,
+                "eta": round((total - event["done"]) / speed) if speed else None,
+                "elapsed": 0,
+                "left": None,
+                "transfer": {k: event[k] for k in ("direction", "done", "total", "speed")},
+            }
+            self.events.publish("progress", id=e.id, **e.progress)
+
+        def offline(away: bool) -> None:
+            e.offline = away
+            self._changed(e)
+
+        return partial(
+            run_remote,
+            node,
+            self.nodes,
+            save=lambda: self._save(e),
+            transfer=transfer,
+            offline=offline,
+            encoders=self._encoders(run.plan) if run.plan is not None else [],
+            told=told,
+            run_id=run_id,
+        )
+
     def _run(self, run: ActiveRun, log_file) -> JobStatus:
-        e, token = run.entry, run.token
-        if e.plan is None:
+        e, token, plan, node = run.entry, run.token, run.plan, run.node
+        if plan is None:
             raise RuntimeError(f"{e.spec.name}: run without a plan")
-        started = _now()
+        found = e.state.remote  # a run found again on its node: it started before this VideoForge did
+        started = _now() - (max(0.0, time.time() - found.started) if found else 0)
         if self.services.release_preview is not None:
             self.services.release_preview([f"{e.id}:encode"])
-        logger.info("Job %s started (%s)", e.spec.name, e.id)
+        where = "" if node.local else f" on {node.name}"
+        logger.info("Job %s %s%s (%s)", e.spec.name, "found again" if found else "started", where, e.id)
         self.save_job_file(e)
+        told = Told()
         recorder = RunRecorder(
             e.spec,
-            e.plan,
+            plan,
             self.rule_set(e),
             run.target.path if run.target else None,
             queue_events=self.queue_events,
-            versions=self._versions,
+            versions=self._versions if node.local else lambda _names: told.versions,
+            found=(found.run, found.started) if found else None,
         )
-        recorder.started_run()
+        if not found:
+            recorder.started_run()
         if recorder.output is not None:  # the compare's index of the last output: FFMS2 won't open a new one by it
             with contextlib.suppress(OSError):
                 ffms2_index(recorder.output, e.spec.job_dir).unlink(missing_ok=True)
-        self.bus.emit(JobStarted(_copy(e.spec), recorder.output))
+        if not found:
+            self.bus.emit(JobStarted(_copy(e.spec), recorder.output))
 
         def log(line: str) -> None:
             self._log(e, line, log_file)
@@ -1929,20 +2268,24 @@ class JobQueue:
         with self._lock:
             e.step_lines = {}
         log(f"### {_variant(e)} ({datetime.now().isoformat(timespec='seconds')})")
-        if not self.concurrency.enabled:
+        if node.local and not self.concurrency.enabled:
             self._wait_for_siblings(e, token, log)
+        run_job = self._run_on(run, told, recorder.run_id)
         try:
-            paths = [e.spec.work_dir, e.spec.job_dir, *filter(None, [e.spec.output_dir])]
-            if short := low_space(paths, self.app.min_free_gb):
+            # a node looks at its own disks; what it uploads needs room here
+            paths = [e.spec.work_dir, e.spec.job_dir] if node.local else []
+            if node.local or node.access is Access.TRANSFER:
+                paths += filter(None, [e.spec.output_dir])
+            if not found and (short := low_space(paths, self.app.min_free_gb)):
                 # Before any step: a run that would fill the disk hours in fails now (and the next job is tried).
                 log(short)
                 e.state.run = []
-                result = JobResult(e.plan, JobStatus.FAILED, error=short)
+                result = JobResult(plan, JobStatus.FAILED, error=short)
                 e.state.status, e.state.error = result.status, result.error
             else:
-                result = self.services.run(
+                result = run_job(
                     e.spec,
-                    e.plan,
+                    plan,
                     self.rule_set(e),
                     self.app,
                     state=e.state,
@@ -1954,13 +2297,17 @@ class JobQueue:
                     on_step=on_step,
                     step_log=step_log,
                 )
+        except NotEnded:
+            raise
         except Exception as ex:  # a bug must not kill the queue
             logger.exception("%s: the run raised", e.spec.name)
-            result = JobResult(e.plan, JobStatus.FAILED, error=f"{type(ex).__name__}: {ex}")
+            result = JobResult(plan, JobStatus.FAILED, error=f"{type(ex).__name__}: {ex}")
             e.state.status, e.state.error = result.status, result.error
         e.state.status = result.status
         if result.status in (JobStatus.DONE, JobStatus.INVALID) and result.output is not None:
             e.state.made = _made(e, result.output, _now() - started)
+        if not node.local:
+            recorder.ran, recorder.script_text, recorder.node = told.ran, told.script, node.name
         if record := recorder.finished(result, e.state):
             log(f"Job record: {record}")
         if result.status is JobStatus.DONE:
@@ -1985,6 +2332,7 @@ class JobQueue:
             log_file.close()
         if result.status is JobStatus.DONE and self.app.delete_work_dir:
             record = self._clean_up(e, record)
+            self._clean_nodes(e)
         # A shutdown's cancel isn't news (the job resumes on the next start), nor is a pause (no output, not an end).
         if not self._closing and result.status is not JobStatus.PAUSED:
             self.bus.emit(JobFinished(_copy(e.spec), result, _now() - started, record))
@@ -2103,6 +2451,9 @@ class JobQueue:
     def delete_work_dirs(self, entries: Iterable[Entry]) -> tuple[list[str], dict[str, str]]:
         """Clean removed jobs' folders unless another job still needs the folder or cleanup fails."""
         deleted, kept = [], {}
+        entries = list(entries)
+        for e in entries:
+            self._clean_nodes(e)
         folders = {_same_file(e.spec.cleanup_dir): e for e in entries}
         with self._lock:
             for e in folders.values():
@@ -2117,6 +2468,24 @@ class JobQueue:
                 deleted.append(str(folder))
                 logger.info("Work folder deleted: %s", folder)
         return deleted, kept
+
+    def _clean_nodes(self, e: Entry) -> None:
+        """Have the nodes delete the work folders they have for e's source, unless another job there needs them. One
+        that's away does it when it's back."""
+        with self._lock:
+            source = _same_file(e.spec.inputs.source)
+            others = [o for o in self._entries.values() if o is not e and _same_file(o.spec.inputs.source) == source]
+            for node_id in list(e.state.node_steps):
+                node = self.nodes.find(node_id)
+                if any(node_id in o.state.node_steps or _on(o, node_id) for o in others):
+                    continue
+                del e.state.node_steps[node_id]
+                if node is None:
+                    continue
+                try:
+                    self.nodes.clean(node, cleanup(node, e.spec.inputs.source, self.nodes))
+                except Unreachable as ex:
+                    self._log(e, f"Work folder kept on {node.name}: {ex}")
 
     # --- Tools › Batch index ------------------------------------------------------------
 
@@ -2265,7 +2634,7 @@ class JobQueue:
 
     def _encode_disks(self) -> frozenset[str]:
         """Under the lock: the disks the encode queue reads now, or is about to (between two jobs)."""
-        entries = [run.entry for run in self._runs.values()]
+        entries = [run.entry for run in self._runs.values() if run.node.local]
         if not entries and self._active and not self._stop_after_current and (head := self._next()):
             entries.append(head)
         paths = set()
@@ -2286,7 +2655,9 @@ class JobQueue:
             paths = RunPaths.for_job(e.spec, None)
             if any(paths.conflicts(run.paths) for run in self._runs.values()):
                 return "A running job is using these files"
-            if not self.concurrency.enabled and e.sample_percent is None and any(o.running for o in self._siblings(e)):
+            here = {run.entry.id for run in self._runs.values() if run.node.local}
+            alone = not self.concurrency.enabled and e.sample_percent is None
+            if alone and any(o.id in here for o in self._siblings(e)):
                 return "A running job is using this source"
         if e.sample_percent is not None and self.concurrency.limit_samples:
             if reason := self._capacity(encoder_type(e.spec)):
@@ -2652,6 +3023,10 @@ class JobQueue:
             item["partial"] = lines is None and len(run.tail) >= STEP_TAIL
             out.append(item)
         return out
+
+
+def _on(e: Entry, node_id: str) -> bool:
+    return e.running and e.state.remote is not None and e.state.remote.node == node_id
 
 
 def step_json(run: StepRun, *, with_tail: bool = True) -> dict[str, Any]:

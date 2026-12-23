@@ -9,6 +9,8 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from videoforge.server.auth import for_nodes
+
 
 def origin(value: str) -> tuple[str, str, int] | None:
     try:
@@ -41,7 +43,8 @@ class BrowserBoundary:
         self.origins = set(parsed)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] not in {"http", "websocket"}:
+        # A node's requests carry its key, which no browser has: nothing for these checks to add
+        if scope["type"] not in {"http", "websocket"} or for_nodes(scope.get("path", "")):
             await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)

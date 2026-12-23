@@ -1616,6 +1616,7 @@ dependencies = [
     { name = "rich" },
     { name = "uvicorn", extra = ["standard"] },
     { name = "vapoursynth" },
+    { name = "websockets" },
 ]
 
 [package.optional-dependencies]
@@ -1661,6 +1662,7 @@ requires-dist = [
     { name = "vapoursynth", specifier = ">=82" },
     { name = "vs-rekt", marker = "extra == 'filters'", specifier = ">=1.0.0" },
     { name = "vsutil", marker = "extra == 'filters'", specifier = ">=0.8.0" },
+    { name = "websockets", specifier = ">=17.2" },
 ]
 provides-extras = ["desktop", "filters"]
 

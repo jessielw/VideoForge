@@ -116,6 +116,11 @@ def summary(e: Entry, groups: Mapping[str, str] | None = None) -> dict[str, Any]
         "group_name": (groups or {}).get(e.group, "") if e.group else "",
         "source": str(s.inputs.source),
         "rule_set": s.rule_set,
+        "node": e.node,  # the machine it's to run on, "" for any
+        "on_node": e.state.remote.node if e.running and e.state.remote else None,  # the node it runs on now
+        "ran_on": e.state.ran_on,  # the name of the node its last run was on, "" for this machine
+        "offline": e.offline,  # running on a node that's away: it goes on there
+        "local_problem": e.local_problem,  # why only a node can run it
         "status": e.status.value,
         "pause_after_pass1": e.state.pause_after_pass1,
         "two_pass": s.encodes_video and s.encoder.passes == 2,

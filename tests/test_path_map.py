@@ -79,7 +79,7 @@ def test_a_path_in_text(text, found):
     assert PathMap(Access.SAME, (), True, True).mentioned(text) == ""
 
 
-def a_job(folder: Path, tag: str = "abc123") -> tuple[JobSpec, Plan]:
+def a_job(folder: Path, tag: str = "") -> tuple[JobSpec, Plan]:
     src = replace(
         source([audio(AudioCodec.FLAC, "2.0", "ja")], [sub(SubFormat.PGS)], name="Show.S01E01.mkv"),
         path=folder / "in" / "Show.S01E01.mkv",
@@ -97,7 +97,7 @@ def a_job(folder: Path, tag: str = "abc123") -> tuple[JobSpec, Plan]:
 
 
 def travel(spec: JobSpec, plan: Plan, out: Outgoing, into: Incoming) -> tuple[JobSpec, Plan]:
-    doc = json.loads(json.dumps({"spec": to_json(spec, out), "plan": to_json(plan, out)}))
+    doc = json.loads(json.dumps({"spec": to_json(out.job("abc123"), out), "plan": to_json(plan, out)}))
     spec = from_json(JobSpec, doc["spec"], into)
     into.job, into.work = spec.job_dir, spec.work_dir
     return spec, from_json(Plan, doc["plan"], into)
@@ -109,7 +109,7 @@ def test_a_shared_job_arrives_with_every_path_mapped(tmp_path):
     out = Outgoing(mapped((str(here), str(there)), hub_windows=windows, node_windows=windows), a_job(here)[0])
     assert out.problems(here / "out" / "Show.S01E01.mkv") == ""
     spec, plan = travel(*a_job(here), out, Incoming())
-    want_spec, want_plan = a_job(there)
+    want_spec, want_plan = a_job(there, "abc123")
     assert spec == replace(want_spec, id=spec.id)
     assert plan == want_plan
     assert str(here) not in json.dumps(to_json(plan)) + json.dumps(to_json(spec))

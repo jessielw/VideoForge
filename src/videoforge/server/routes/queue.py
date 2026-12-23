@@ -150,6 +150,16 @@ def cancel_job(request: Request, job_id: str) -> dict[str, Any]:
     return q.queue_state()
 
 
+@router.post("/take-back/{job_id}")
+def take_back(request: Request, job_id: str) -> dict[str, Any]:
+    """Take a running job back from its node: it's queued again, and another machine can run it. The node stops it at
+    once, or when it's back. 409 when the job isn't running on a node."""
+    q = queue_of(request)
+    if not q.take_back(job_id):
+        raise HTTPException(409, "The job isn't running on another machine")
+    return q.queue_state()
+
+
 @router.post("/pause")
 def pause(request: Request) -> dict[str, Any]:
     """Suspend the running job's tools and the index lane's."""

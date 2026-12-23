@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     queued INTEGER NOT NULL DEFAULT 0,
     running INTEGER NOT NULL DEFAULT 0,
     updated TEXT NOT NULL,
-    grp TEXT NOT NULL DEFAULT ''
+    grp TEXT NOT NULL DEFAULT '',
+    node TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS queue_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, position REAL NOT NULL);
@@ -66,6 +67,7 @@ class StoredJob:
     queued: bool
     running: bool  # true only if the server stopped mid-run
     group: str = ""  # the queue group it's in (queue_groups), "" for none
+    node: str = ""  # the machine it's to run on (server/nodes.py), "" for any
 
 
 class Store:
@@ -93,6 +95,8 @@ class Store:
         before queue groups get the column for them."""
         if "grp" not in [row[1] for row in self._db.execute("PRAGMA table_info(jobs)")]:
             self._db.execute("ALTER TABLE jobs ADD COLUMN grp TEXT NOT NULL DEFAULT ''")
+        if "node" not in [row[1] for row in self._db.execute("PRAGMA table_info(jobs)")]:
+            self._db.execute("ALTER TABLE jobs ADD COLUMN node TEXT NOT NULL DEFAULT ''")
         columns = [row[1] for row in self._db.execute("PRAGMA table_info(settings)")]
         if not columns or "profile" in columns:
             for sql in PROFILE_TABLES:
@@ -236,14 +240,25 @@ class Store:
 
     def load_jobs(self) -> list[StoredJob]:
         with self._lock:
-            rows = self._db.execute("SELECT spec, state, queued, running, grp FROM jobs ORDER BY position").fetchall()
+            rows = self._db.execute(
+                "SELECT spec, state, queued, running, grp, node FROM jobs ORDER BY position"
+            ).fetchall()
         return [
-            StoredJob(from_json(JobSpec, json.loads(spec)), from_json(JobState, json.loads(state)), bool(q), bool(r), g)
-            for spec, state, q, r, g in rows
+            StoredJob(
+                from_json(JobSpec, json.loads(spec)), from_json(JobState, json.loads(state)), bool(q), bool(r), g, n
+            )
+            for spec, state, q, r, g, n in rows
         ]
 
     def save_job(
-        self, spec: JobSpec, state: JobState, *, queued: bool = False, running: bool = False, group: str = ""
+        self,
+        spec: JobSpec,
+        state: JobState,
+        *,
+        queued: bool = False,
+        running: bool = False,
+        group: str = "",
+        node: str = "",
     ) -> None:
         now = datetime.now().isoformat(timespec="seconds")
         with self._lock:
@@ -252,8 +267,8 @@ class Store:
                 row[0] if row else (self._db.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM jobs").fetchone()[0])
             )
             self._db.execute(
-                "INSERT OR REPLACE INTO jobs (id, position, spec, state, queued, running, updated, grp)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO jobs (id, position, spec, state, queued, running, updated, grp, node)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     spec.id,
                     position,
@@ -263,6 +278,7 @@ class Store:
                     int(running),
                     now,
                     group,
+                    node,
                 ),
             )
 

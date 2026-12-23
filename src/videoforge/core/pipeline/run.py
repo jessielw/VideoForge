@@ -76,6 +76,11 @@ class OutputTarget:
                 number += 1
         return cls(path, original)
 
+    @classmethod
+    def at(cls, path: Path) -> OutputTarget:
+        """The path as it is now, on this machine: another machine's identity of the same file differs."""
+        return cls(path, _identity(path))
+
 
 def existing_output(policy: OutputPolicy, target: OutputTarget, own: StepRecord | None) -> tuple[JobStatus, str] | None:
     """Why a run ends before it starts, by the job's Existing output choice: a file is at the target that isn't the

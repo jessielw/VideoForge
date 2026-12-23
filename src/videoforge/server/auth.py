@@ -27,6 +27,8 @@ from starlette.requests import HTTPConnection
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from videoforge.node.protocol import CONNECT_PATH, RUNS_PATH
+
 logger = logging.getLogger(__name__)
 
 FILE = "auth.json"
@@ -242,6 +244,11 @@ class Auth:
         return when > time.time() and hmac.compare_digest(signature, expected)
 
 
+def for_nodes(path: str) -> bool:
+    """The paths nodes use, not browsers: their connection and their runs' files."""
+    return path == CONNECT_PATH or path.startswith(RUNS_PATH)
+
+
 class AuthGate:
     """Every /api route and the events WebSocket need a login when one is set and this browser needs it.
     The page itself (its HTML and assets) loads either way, to show the login form."""
@@ -257,6 +264,7 @@ class AuthGate:
             or not self.auth.enabled
             or not path.startswith("/api/")
             or path in OPEN_PATHS
+            or for_nodes(path)  # they take a node's key instead (routes/nodes.py)
             or self.auth.allowed(conn := HTTPConnection(scope))
             or self.auth.key_allowed(conn)
         ):

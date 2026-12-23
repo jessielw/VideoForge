@@ -341,6 +341,7 @@ def apply_settings(request: Request, new: SavedSettings) -> None:
     s.actions.allow_commands = s.base_config.allow_commands
     custom_before = dict(ENCODES.custom)
     custom_audio.register(new.custom_audio, allow_commands=s.base_config.allow_commands)
+    s.queue.custom_audio = list(new.custom_audio)
     if frozenset(new.disabled_plugins) != s.plugins_off_at_start:
         s.restart_for.add("plugins")
     else:
