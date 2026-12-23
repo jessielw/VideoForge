@@ -233,6 +233,15 @@ test('each machine shows how busy it is, and a rule set that is not the one here
   await expect(here).toContainText('…')
   await expect(here).not.toContainText('temperature')
   await expect(b.getByRole('meter')).toHaveCount(0)
+  // CPU over RAM in every row, however much room it has
+  for (const row of [here, a]) {
+    const [cpu, ram] = [
+      (await row.getByRole('meter').nth(0).boundingBox())!,
+      (await row.getByRole('meter').nth(1).boundingBox())!,
+    ]
+    expect(ram.x).toBe(cpu.x)
+    expect(ram.y).toBeGreaterThan(cpu.y)
+  }
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
 
   usage.local.cpu = 12

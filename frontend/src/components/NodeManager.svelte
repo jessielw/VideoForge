@@ -288,7 +288,7 @@
 
 {#snippet load(node: Machine, now: MachineUsage)}
   {@const ram = (now.ram_used / now.ram_total) * 100}
-  <div class="readout mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground *:whitespace-nowrap">
+  <div class="readout mt-1 flex flex-col gap-1 text-xs text-muted-foreground *:whitespace-nowrap">
     <span class="flex max-w-full items-center gap-1.5"
       >CPU <meter min="0" max="100" value={now.cpu ?? 0} style="--p:{now.cpu ?? 0}%" aria-label={`${node.name} CPU`}
       ></meter>
