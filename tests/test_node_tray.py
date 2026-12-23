@@ -128,6 +128,7 @@ def switching(registry, tmp_path, monkeypatch):
     monkeypatch.setattr(autostart, "start", lambda *args: did.started.append(args))
     monkeypatch.setattr(setup_window, "ask", lambda *_: did.answer)
     monkeypatch.setattr(tray, "say", did.said.append)
+    monkeypatch.setattr(tray, "unavailable", lambda: "")  # Linux without a desktop, or without pystray
     monkeypatch.setattr(tray, "run_node_tray", lambda agent, **kw: did.tray(agent, **kw))
     did.where = ["--data-dir", str(tmp_path)]
     did.registry = registry
@@ -172,6 +173,23 @@ def test_a_node_started_in_the_tray(switching, tmp_path):
     assert cli.main(node) == 0 and "already running" in switching.said[0]
     lock.release()
     assert len(switching.agents) == 1 and switching.started == []
+
+
+def test_no_tray_without_a_desktop(tmp_path, monkeypatch, capsys):
+    """On Linux without a display the import itself fails, and not with an ImportError."""
+
+    class NoDisplay:
+        def find_spec(self, name, *_):
+            if name == "pystray":
+                raise RuntimeError('Bad display name ""')
+
+    monkeypatch.delitem(sys.modules, "pystray", raising=False)
+    monkeypatch.setattr(sys, "meta_path", [NoDisplay(), *sys.meta_path])
+    assert "needs a desktop" in tray.unavailable()
+    assert cli.main(["node", "--tray", "--data-dir", str(tmp_path)]) == 1
+    assert "without --tray" in " ".join(capsys.readouterr().out.split())
+    monkeypatch.setitem(sys.modules, "pystray", None)
+    assert "pip install" in tray.unavailable()
 
 
 def test_status_and_busy(tmp_path):

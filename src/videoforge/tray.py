@@ -26,6 +26,17 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def unavailable() -> str:
+    """Why there can't be a tray icon here ("" when there can)."""
+    try:
+        import pystray  # noqa: F401
+    except ImportError:
+        return "The tray needs pystray: pip install videoforge[desktop] (or uv sync --extra desktop)"
+    except Exception as ex:  # Linux without a desktop: the import opens the display, and fails with Xlib's own error
+        return f"The tray needs a desktop, and there is none here ({ex}). Start it without --tray"
+    return ""
+
+
 def app_icon(size: int = 256, color: str = "#b39770") -> Image.Image:
     """The favicon (a gold frame with a play triangle), drawn for the tray. A node without its hub has a gray one."""
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -292,11 +303,10 @@ def run_tray(
 ) -> int:
     """Serve `app` with a tray icon until Quit, the page's Shut down or Ctrl+C. Returns the exit code.
     as_node: asks which node to run as; True once it's set, and this ends for it."""
-    try:
-        import pystray
-    except ImportError:
-        print("The tray needs pystray: pip install videoforge[desktop] (or uv sync --extra desktop)")
+    if problem := unavailable():
+        print(problem)
         return 1
+    import pystray
 
     # Open connections get 5 s to close before the app's shutdown runs (it cancels a running job: up to 10 s).
     config = uvicorn.Config(

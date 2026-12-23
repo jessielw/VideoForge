@@ -493,12 +493,10 @@ def _node_tray(settings: ServerSettings, node: NodeSettings | None, *, moved: bo
     from videoforge import autostart
     from videoforge.instance import InstanceLock
     from videoforge.node import saved
-    from videoforge.tray import run_node_tray, say
+    from videoforge.tray import run_node_tray, say, unavailable
 
-    try:
-        import pystray  # noqa: F401
-    except ImportError:
-        console.print("The tray needs pystray: pip install videoforge[desktop] (or uv sync --extra desktop)")
+    if problem := unavailable():
+        console.print(problem, markup=False)
         return 1
     where = ["--data-dir", str(settings.data_dir)] if moved else []
     lock = InstanceLock(settings.data_dir / "videoforge.lock")  # one VideoForge per data folder, whatever it is
