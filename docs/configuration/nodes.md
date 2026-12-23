@@ -105,6 +105,8 @@ A node goes on with its job without the hub. The queue shows it as offline; when
 
 An offline node's job is never given to another machine by itself, since the node may still be encoding. If it won't come back, choose **Take back** on its row: the job is queued again for any machine, and the node stops working on it if it returns. **Cancel job** works on an offline node's job too.
 
+To hear about it when you're not looking at the page, tick **Node offline during a job** on a [notification](../actions.md#notifications). It's sent once the node has been away for 2 minutes, so a short cut or a hub restart says nothing.
+
 If the node itself stops, the job is queued again once the node is back, and it skips the steps it had finished there. After three such losses in a row, the job fails.
 
 ## Update

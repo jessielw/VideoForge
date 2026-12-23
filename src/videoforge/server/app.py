@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from videoforge.core import custom_audio
 from videoforge.core.actions import ActionRunner
 from videoforge.core.config import AppConfig, load_app_config
-from videoforge.core.events import EventBus, JobFinished, QueueFinished
+from videoforge.core.events import EventBus, JobFinished, NodeOffline, QueueFinished
 from videoforge.core.notify import Notifier
 from videoforge.core.plan_io import from_json
 from videoforge.core.record import QUEUE_EVENTS, QUEUE_EVENTS_MAX, JsonLines, event
@@ -118,7 +118,7 @@ def create_app(
     job_queue.sub_sort = saved.sub_sort
     job_queue.custom_audio = list(saved.custom_audio)
     notifier = Notifier(services.send_notification, list(saved.notifications))
-    bus.subscribe(notifier.on_event, JobFinished, QueueFinished, name="notifications")
+    bus.subscribe(notifier.on_event, JobFinished, QueueFinished, NodeOffline, name="notifications")
     actions = ActionRunner(
         list(saved.actions),
         allow_commands=base.allow_commands,

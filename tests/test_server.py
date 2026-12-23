@@ -941,7 +941,7 @@ def test_notifications(tmp_path):
         ]
         saved = client.put("/api/config", json={"notifications": destinations}).json()["notifications"]
         assert [d["name"] for d in saved] == ["Phone", "discord", "Off", "Down"]
-        assert saved[1]["events"] == ["job_done", "job_failed", "queue_finished"]
+        assert saved[1]["events"] == ["job_done", "job_failed", "queue_finished", "node_offline"]
         bad = client.put("/api/config", json={"notifications": [{"url": "nope"}]})
         assert bad.status_code == 422 and "recognize" in bad.json()["detail"]
         assert (

@@ -1253,7 +1253,7 @@ export interface PluginsState {
   failures: { id: string | null; source: string; reason: string }[]
 }
 
-export type NotificationEvent = 'job_done' | 'job_failed' | 'job_cancelled' | 'queue_finished'
+export type NotificationEvent = 'job_done' | 'job_failed' | 'job_cancelled' | 'queue_finished' | 'node_offline'
 
 // Where job and queue news goes: an Apprise URL and the events it wants.
 export interface NotificationDestination {

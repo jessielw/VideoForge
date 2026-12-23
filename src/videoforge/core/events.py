@@ -70,8 +70,19 @@ class IndexFinished:
     error: str | None = None
 
 
-Event = JobStarted | JobFinished | QueueFinished | IndexFinished
-EVENT_TYPES: tuple[type, ...] = (JobStarted, JobFinished, QueueFinished, IndexFinished)
+@dataclass(frozen=True, slots=True)
+class NodeOffline:
+    """A node has been away for a while with jobs running on it: once per time it's away. `reason`: why it can't
+    connect, when it tried ("" when it's just gone)."""
+
+    node: str
+    specs: tuple[JobSpec, ...]
+    seconds: float
+    reason: str = ""
+
+
+Event = JobStarted | JobFinished | QueueFinished | IndexFinished | NodeOffline
+EVENT_TYPES: tuple[type, ...] = (JobStarted, JobFinished, QueueFinished, IndexFinished, NodeOffline)
 Handler = Callable[[Any], object]
 
 

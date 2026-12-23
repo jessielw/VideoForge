@@ -1192,7 +1192,7 @@
                     href="https://github.com/caronc/apprise/wiki"
                     target="_blank"
                     rel="noreferrer">any service Apprise supports</a
-                  > when jobs end.
+                  > when jobs end, or when a node goes offline during one.
                 </span>
               </div>
               <div class="space-y-1 rounded-xl border bg-card px-4 py-3">
@@ -1378,7 +1378,7 @@
                     {@render eventChoices(
                       a.events,
                       (events) => set({ events }),
-                      isFileKind(a.kind) ? ['queue_finished'] : [],
+                      isFileKind(a.kind) ? ['queue_finished', 'node_offline'] : ['node_offline'],
                     )}
                   {/if}
                   {#if isFileKind(a.kind)}

@@ -41,7 +41,7 @@ from videoforge.core import job_file
 from videoforge.core.config import AppConfig, Tools
 from videoforge.core.custom_audio import CustomAudioEncoder
 from videoforge.core.disks import disks, low_space
-from videoforge.core.events import EventBus, IndexFinished, JobFinished, JobStarted, QueueFinished
+from videoforge.core.events import EventBus, IndexFinished, JobFinished, JobStarted, NodeOffline, QueueFinished
 from videoforge.core.execute import process
 from videoforge.core.execute.control import Priority
 from videoforge.core.execute.mux import MuxSettings, extra_container
@@ -395,6 +395,7 @@ class JobQueue:
         self._worker: threading.Thread | None = None
         self._active = False  # a worker owns the queue; cleared (under the lock) when it decides to stop
         self._runs: dict[str, ActiveRun] = {}  # insertion order is admission order
+        self._gone: set[str] = set()  # nodes the user was told are away (_node_gone), until they're back
         self._admission = threading.Condition(self._lock)
         self.concurrency = Concurrency.model_validate(store.get_global("concurrency", {}))
         self._waiting: dict[str, str] = {}
@@ -2167,6 +2168,9 @@ class JobQueue:
             e.state.ran_on = ""
             return self.services.run
 
+        if e.state.remote is None:  # it's given a new run, so it's here
+            self._gone.discard(node.id)
+
         def transfer(event: dict[str, Any] | None) -> None:
             if event is None:
                 e.progress = None
@@ -2190,6 +2194,8 @@ class JobQueue:
 
         def offline(away: bool) -> None:
             e.offline = away
+            if not away:
+                self._gone.discard(node.id)
             self._changed(e)
 
         return partial(
@@ -2199,10 +2205,21 @@ class JobQueue:
             save=lambda: self._save(e),
             transfer=transfer,
             offline=offline,
+            gone=lambda seconds: self._node_gone(node, seconds),
             encoders=self._encoders(run.plan) if run.plan is not None else [],
             told=told,
             run_id=run_id,
         )
+
+    def _node_gone(self, node: Node, seconds: float) -> None:
+        """A run's node has been away for a while: tell the user, once for all its runs."""
+        with self._lock:
+            if node.id in self._gone or self._closing:
+                return
+            self._gone.add(node.id)
+            specs = tuple(_copy(run.entry.spec) for run in self._runs.values() if run.node.id == node.id)
+        logger.warning("%s has been offline for %d s with a job running on it", node.name, seconds)
+        self.bus.emit(NodeOffline(node.name, specs, seconds, self.nodes.refused(node.id)))
 
     def _run(self, run: ActiveRun, log_file) -> JobStatus:
         e, token, plan, node = run.entry, run.token, run.plan, run.node

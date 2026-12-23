@@ -396,6 +396,11 @@ class Nodes:
             return self._problems.get(node.id) or f"{node.name} is offline"
         return ""
 
+    def refused(self, node_id: str) -> str:
+        """Why a node's last try to connect was refused, "" when it wasn't."""
+        with self._lock:
+            return self._problems.get(node_id, "")
+
     def rule_set_problem(self, node: Node, link: Link | None, rule_set: str) -> str:
         """Why a node can't run a rule set's jobs: it isn't there, or isn't the one here (its checks and audio settings
         would be other ones). "" when it can."""

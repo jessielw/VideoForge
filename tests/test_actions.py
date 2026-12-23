@@ -57,6 +57,7 @@ def test_from_json_checks_what_it_can():
         ({"kind": "command", "target": "x {"}, "literal brace"),
         ({"kind": "webhook", "target": "ftp://x"}, "http://"),
         ({"kind": "command", "target": "x", "events": ["nope"]}, "Unknown action event"),
+        ({"kind": "command", "target": "x", "events": ["node_offline"]}, "not when a node goes offline"),
     ]:
         with pytest.raises(ValueError, match=why.replace("{", r"\{").replace("}", r"\}")):
             action(**bad)

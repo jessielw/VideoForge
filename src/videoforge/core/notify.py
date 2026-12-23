@@ -1,5 +1,5 @@
-"""Notifications: tell a chat, push or email service (anything Apprise speaks) when a job ends or the
-queue runs out of jobs.
+"""Notifications: tell a chat, push or email service (anything Apprise speaks) when a job ends, the
+queue runs out of jobs, or a node goes away with a job.
 
 A destination is an Apprise URL (discord://..., ntfy://..., mailtos://..., tgram://...) and the events it
 wants. Messages go out one at a time on a thread of their own, so a slow or unreachable service never
@@ -20,7 +20,7 @@ from typing import Any
 
 import apprise
 
-from videoforge.core.events import JobFinished, QueueFinished
+from videoforge.core.events import JobFinished, NodeOffline, QueueFinished
 from videoforge.core.job import JobResult, JobSpec, JobStatus
 from videoforge.core.models import Severity
 
@@ -42,6 +42,7 @@ class Event(StrEnum):
     JOB_FAILED = "job_failed"  # a tool failed, the output fails validation, or the plan is blocked
     JOB_CANCELLED = "job_cancelled"
     QUEUE_FINISHED = "queue_finished"  # the queue ran out of jobs (or stopped after the current one)
+    NODE_OFFLINE = "node_offline"  # a node with a job on it has been away for a while (no action runs on it)
 
 
 EVENT_LABELS: dict[Event, str] = {
@@ -49,8 +50,9 @@ EVENT_LABELS: dict[Event, str] = {
     Event.JOB_FAILED: "Job failed",
     Event.JOB_CANCELLED: "Job canceled",
     Event.QUEUE_FINISHED: "Queue finished",
+    Event.NODE_OFFLINE: "Node offline during a job",
 }
-DEFAULT_EVENTS = frozenset({Event.JOB_DONE, Event.JOB_FAILED, Event.QUEUE_FINISHED})
+DEFAULT_EVENTS = frozenset({Event.JOB_DONE, Event.JOB_FAILED, Event.QUEUE_FINISHED, Event.NODE_OFFLINE})
 
 _JOB_EVENTS: dict[JobStatus, Event] = {
     JobStatus.DONE: Event.JOB_DONE,
@@ -161,6 +163,23 @@ def queue_message(statuses: Iterable[JobStatus], seconds: float, *, left: int = 
     return Message(Event.QUEUE_FINISHED, title, _body([_fields(fields)]), kind)
 
 
+def node_message(event: NodeOffline) -> Message:
+    """A node that's away with jobs on it: they wait for it until the user takes them back."""
+    names = [_code(s.name) + (f" ({s.label})" if s.label else "") for s in event.specs]
+    shown = names[:_MAX_ISSUES] + ([f"{len(names) - _MAX_ISSUES} more"] if len(names) > _MAX_ISSUES else [])
+    fields = [
+        ("Running there", ", ".join(shown)),
+        ("Away for", duration(event.seconds)),
+        ("Why", event.reason),
+    ]
+    advice = (
+        "A job goes on there while that computer is on, and its result comes in once the node is back. "
+        "If it won't come back, choose Take back in the Queue."
+    )
+    body = _body([_fields(fields), advice])
+    return Message(Event.NODE_OFFLINE, f"Node offline: {event.node}", body, apprise.NotifyType.WARNING)
+
+
 def check_message() -> Message:
     return Message(
         Event.JOB_DONE, "VideoForge test", "Notifications from VideoForge reach this destination.",
@@ -240,10 +259,12 @@ class Notifier:
     def __post_init__(self) -> None:
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="notify")
 
-    def on_event(self, event: JobFinished | QueueFinished) -> None:
-        """The EventBus subscriber: a job's end and the queue's."""
+    def on_event(self, event: JobFinished | QueueFinished | NodeOffline) -> None:
+        """The EventBus subscriber: a job's end, the queue's, and a node that's away."""
         if isinstance(event, JobFinished):
             self.notify(job_message(event.spec, event.result, event.seconds))
+        elif isinstance(event, NodeOffline):
+            self.notify(node_message(event))
         else:
             self.notify(queue_message(event.statuses, event.seconds, left=event.left))
 

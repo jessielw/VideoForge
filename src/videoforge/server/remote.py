@@ -47,6 +47,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 SHARE_LAG = 15.0  # seconds a file the node wrote may take to show here: network shares cache their folders
+GONE = 120.0  # seconds a node may be away during a run before the user is told: a dropped connection is back sooner
 NODE_MADE = "node"  # the fingerprint of an output record whose steps ran on a node: it matches no step here
 
 
@@ -158,12 +159,14 @@ def run_remote(
     save: Callable[[], None],
     transfer: Callable[[dict[str, Any] | None], None],
     offline: Callable[[bool], None],
+    gone: Callable[[float], None],
     encoders: list[custom_audio.CustomAudioEncoder],
     told: Told,
     run_id: str,
 ) -> JobResult:
     """run_job on a node, with the queue's callbacks. transfer: a download's or upload's progress; offline: whether
-    the node is away. Raises Detached, Lost or TakenBack when the run doesn't end here."""
+    the node is away; gone: it has been for a while (seconds), once each time. Raises Detached, Lost or TakenBack when
+    the run doesn't end here."""
     ref = state.remote
     if ref is None:
         ended = _refusal(spec, plan, target, state)
@@ -214,7 +217,7 @@ def run_remote(
     keep_partial = False
     try:
         end = _listen(
-            box, ref, node, nodes, state, cancel, log, progress, on_record, on_step, step_log, transfer, offline
+            box, ref, node, nodes, state, cancel, log, progress, on_record, on_step, step_log, transfer, offline, gone
         )
         if end is None:  # cancelled while the node is away: it stops when it's back
             nodes.drop(ref.run)
@@ -286,20 +289,24 @@ def _listen(
     step_log: Callable[[StepRun, str], None],
     transfer: Callable[[dict[str, Any] | None], None],
     offline: Callable[[bool], None],
+    gone: Callable[[float], None],
 ) -> dict[str, Any] | None:
     """Take in the run's events until its end (returned). None: cancelled while the node is away."""
-    away = False
+    away, since, told = False, 0.0, False
     transferring = False
     while True:
         try:
             event = box.events.get(timeout=0.5)
         except queue.Empty:
             if (now_away := not nodes.online(node.id)) != away:
-                away = now_away
+                away, since, told = now_away, time.monotonic(), False
                 log(f"{node.name} is {'offline. The run goes on there' if away else 'back'}")
                 offline(away)
             if away and cancel.cancelled:
                 return None
+            if away and not told and (seconds := time.monotonic() - since) >= GONE:
+                told = True
+                gone(seconds)
             continue
         kind = event.get("kind")
         if kind == "detach":

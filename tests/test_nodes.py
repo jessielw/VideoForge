@@ -19,6 +19,7 @@ from test_concurrent_jobs import until
 from test_server import APP, add, fake_probe, make_files, wait_for
 import uvicorn
 
+from videoforge.core.events import NodeOffline
 from videoforge.core.execute.control import Priority
 from videoforge.core.job import JobResult, JobStatus, OutputPolicy, StepRecord, StepStatus
 from videoforge.core.models import Issue, Severity
@@ -29,6 +30,7 @@ from videoforge.node.agent import Agent, Services as NodeServices
 from videoforge.node.cache import Cache, safe_name
 from videoforge.node.protocol import split_key
 from videoforge.node.spool import Spool, saved_runs
+from videoforge.server import remote
 from videoforge.server.app import create_app
 from videoforge.server.auth import AuthSettings, hash_password
 from videoforge.server.events import EventHub
@@ -492,6 +494,46 @@ def test_take_back_from_a_node_thats_away(setup):
     m.agent.hub = hub.url
     until(lambda: m.run.calls[0]["cancel"].cancelled)  # it's told once it's back
     until(lambda: not m.agent._runs)
+
+
+def test_a_node_that_stays_away_is_told_once(setup, monkeypatch):
+    hub, node = setup
+    m = node(run=Run(hold=True))
+    limits = hub.nodes.concurrency(hub.nodes.get(m.id)).model_dump()
+    limits["enabled"], limits["encoders"]["x265"]["run_alone"] = True, False
+    for kind in limits["encoders"].values():
+        kind["cap"] = 2
+    assert hub.http.patch(f"/api/nodes/{m.id}", json={"concurrency": limits}).status_code == 200
+    told: list[NodeOffline] = []
+    hub.queue.bus.subscribe(told.append, NodeOffline)
+    jobs = hub.add_jobs("S01E01", "S01E02", node=m.id)
+    hub.go(*jobs)
+    until(lambda: len(m.run.calls) == 2)
+
+    def away() -> None:
+        m.agent.hub = "http://127.0.0.1:9"
+        m.cut()
+        until(lambda: all(hub.job(j)["offline"] for j in jobs))
+
+    def back() -> None:
+        m.agent.hub = hub.url
+        until(lambda: not any(hub.job(j)["offline"] for j in jobs))
+
+    away()
+    back()  # a short one: nothing is said
+    assert told == []
+    monkeypatch.setattr(remote, "GONE", 1.0)
+    away()
+    until(lambda: told)
+    time.sleep(1.2)  # the other job's thread has seen it by now too
+    assert [(t.node, len(t.specs), t.reason) for t in told] == [("encoder-1", 2, "")]
+    back()
+    away()  # another time
+    until(lambda: len(told) == 2)
+    back()
+    m.run.go.set()
+    for j in jobs:
+        hub.wait(j, "done")
 
 
 def test_cancel_while_the_node_is_away(setup):

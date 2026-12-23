@@ -7,6 +7,7 @@ from pathlib import Path
 import apprise
 import pytest
 
+from videoforge.core.events import NodeOffline
 from videoforge.core.job import JobResult, JobSpec, JobStatus
 from videoforge.core.models import Issue, JobInputs, Plan, Severity
 from videoforge.core.notify import (
@@ -17,6 +18,7 @@ from videoforge.core.notify import (
     duration,
     job_message,
     load_destinations,
+    node_message,
     queue_message,
     send,
 )
@@ -69,6 +71,22 @@ def test_queue_message():
     stopped = queue_message([JobStatus.DONE], 4, left=2)
     assert stopped.title == "Queue stopped" and stopped.kind == apprise.NotifyType.SUCCESS
     assert "- **Still queued:** 2" in stopped.body
+
+
+def test_node_message():
+    m = node_message(NodeOffline("encoder-1", (spec("dubbed"), spec()), 120.4))
+    assert (m.event, m.title, m.kind) == (
+        Event.NODE_OFFLINE,
+        "Node offline: encoder-1",
+        apprise.NotifyType.WARNING,
+    )
+    assert m.body.splitlines()[:2] == [
+        "- **Running there:** `Show_S01E01.mkv` (dubbed), `Show_S01E01.mkv`",
+        "- **Away for:** 2m 00s",
+    ]
+    assert "Take back" in m.body and "Why" not in m.body
+    many = node_message(NodeOffline("n", (spec(),) * 7, 120, "It runs VideoForge 1"))
+    assert ", 2 more" in many.body and "- **Why:** It runs VideoForge 1" in many.body
 
 
 def test_duration():
