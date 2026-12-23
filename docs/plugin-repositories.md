@@ -86,6 +86,8 @@ As a manager of the site:
 2. Choose **New release** and pick the ZIP. The version is filled in from its manifest.
 3. Write what changed, which VideoForge shows with the update, and publish.
 
+The site reads the Python version and system of `.pyd` and `.so` files from their names. It can't tell for `.pyc` files, and offers them to everyone; VideoForge refuses them when installing if they are for another Python version.
+
 Members add the address the **Tools** page shows, with a read-only token of their own. If they use NfoForge with the same site, the address is the same there. Revoking a member's token stops their installs and updates; what they already installed keeps working.
 
 ### Anywhere else
@@ -128,7 +130,7 @@ Put `plugins.json` and the ZIPs together on a web server or in a git repository:
   python -c "import hashlib,sys; d=open(sys.argv[1],'rb').read(); print(hashlib.sha256(d).hexdigest(), len(d))" library_scan-1.1.zip
   ```
 
-- For a plugin with compiled modules, list one file per system, each with `python` (such as `"3.13"`) and `platform` (`"win_amd64"` or `"linux_x86_64"`). Leave both out for one that runs anywhere.
+- For a plugin [without source](plugins.md#ship-it-without-source), say what it was built for. Bytecode (`.pyc`) needs `python` only. For compiled modules, list one file per system, each with `python` (such as `"3.13"`) and `platform` (`"win_amd64"` or `"linux_x86_64"`). Leave both out for one that runs anywhere.
 
 To publish an update, add the new ZIP and version beside the old ones. Never replace a published ZIP: a new version is only seen by its number. Keep older versions for people whose VideoForge is too old for the newest.
 

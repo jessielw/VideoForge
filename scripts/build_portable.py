@@ -21,7 +21,7 @@ import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-PYTHON = "3.12"
+PYTHON = "3.13"
 CSC = Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
 
 TOOLS_README = """The free tools and VapourSynth plugins are already included.

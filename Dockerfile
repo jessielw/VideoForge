@@ -8,7 +8,7 @@
 #   docker build -t videoforge .                      (with the published plugins image)
 #   docker build -t videoforge-plugins vsplugins && docker build --build-arg PLUGINS_IMAGE=videoforge-plugins -t videoforge .
 
-ARG PYTHON_IMAGE=python:3.12-slim-trixie
+ARG PYTHON_IMAGE=python:3.13-slim-trixie
 ARG PLUGINS_IMAGE=ghcr.io/jessielw/videoforge-plugins:latest
 # DeeZy 2 (DEE 6.7 only) and dee_shim, which runs the Linux DEE: scripts/tools.toml's versions for Windows
 ARG DEEZY_VERSION=2.0.4

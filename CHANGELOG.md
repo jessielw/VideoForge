@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **[Plugin repositories](https://jessielw.github.io/VideoForge/plugin-repositories/)** (Settings → Plugins): add a web address, with a token if it's private, to install plugins and rule sets from it. VideoForge looks for new versions once a day and shows a notice; **Update…** says what changed and installs it on the next start. The format is NfoForge's, so one address can serve both.
 - **Edit filters on several jobs at once**: the Queue's batch panel has the filter chain, starting as the first selected job's. **Apply filters to N jobs** puts it on every selected job; each keeps its own crop and resize values.
+- Plugins and rule sets can be shipped [without source](https://jessielw.github.io/VideoForge/plugins/#ship-it-without-source): as bytecode (`.pyc`) or compiled (`.pyd`, `.so`). A ZIP built for another Python version or system is refused when you choose it, with the reason.
+
+### Changed
+
+- The portable build and the Docker image run Python 3.13 (3.12 before). A plugin with compiled modules of its own has to be built for it. Source installations still need 3.12 or newer.
 
 ### Removed
 

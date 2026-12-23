@@ -3,13 +3,14 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
-from importlib import metadata
+from importlib import machinery, metadata, util
 import io
 import json
 import logging
 from pathlib import Path, PurePosixPath
 import shutil
 import stat
+import sys
 import tempfile
 import threading
 from typing import Any
@@ -32,6 +33,7 @@ from videoforge.plugins.repositories import RepositoriesFile
 MAX_ZIP_BYTES = 50 * 1024 * 1024
 MAX_EXTRACTED_BYTES = 250 * 1024 * 1024
 MAX_ENTRIES = 5000
+_THIS_PYTHON = f"this VideoForge runs Python {sys.version_info.major}.{sys.version_info.minor}"
 logger = logging.getLogger(__name__)
 
 
@@ -115,13 +117,34 @@ def read_package(raw: bytes) -> Package:
                 raise PluginError("Put the plugin at the ZIP root or inside one enclosing folder")
             manifest = parse_manifest(files[str(manifest_path)].decode("utf-8"), package=True)
             files = {p[len(prefix) :]: data for p, data in files.items()}
-            if f"{manifest.module}.py" not in files and f"{manifest.module}/__init__.py" not in files:
-                raise PluginError(f"No module {manifest.module!r} in the ZIP")
+            _check_module(manifest.module, files)
             if manifest.presets:
                 _check_pack(manifest, files)
             return Package(manifest, files)
     except (zipfile.BadZipFile, UnicodeError, OSError, RuntimeError, NotImplementedError, EOFError, zlib.error) as ex:
         raise PluginError(f"Invalid plugin ZIP: {ex}") from None
+
+
+def _check_module(module: str, files: dict[str, bytes]) -> None:
+    """The module is there in a form this Python imports: source, bytecode without its source (.pyc), or
+    compiled for this system (.pyd, .so). What was built for another one would only fail at the next start."""
+    names = [f"{module}{end}" for end in machinery.all_suffixes()]
+    names += [f"{module}/__init__{end}" for end in machinery.all_suffixes()]
+    if not any(name in files for name in names):
+        compiled = [
+            name
+            for name in files
+            if name.startswith((f"{module}.", f"{module}/__init__.")) and name.endswith((".pyd", ".so"))
+        ]
+        if compiled:
+            raise PluginError(f"{compiled[0]} is compiled for another system or Python version; {_THIS_PYTHON}")
+        raise PluginError(f"No module {module!r} in the ZIP")
+    for name, data in files.items():
+        # with its source beside it, or in __pycache__, bytecode of another version is passed over
+        if not name.endswith(".pyc") or "__pycache__" in name.split("/") or name[:-1] in files:
+            continue
+        if data[:4] != util.MAGIC_NUMBER:
+            raise PluginError(f"{name} is bytecode of another Python version; {_THIS_PYTHON}")
 
 
 def _check_pack(manifest: Manifest, files: dict[str, bytes]) -> None:

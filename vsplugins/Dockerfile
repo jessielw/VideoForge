@@ -6,7 +6,7 @@
 # `--target toolchain` stops before the plugins: a container of it is where to try a new plugin's build
 # (mount this folder at /src/vf, then `python3 /src/vf/build.py NAME`).
 
-ARG PYTHON_IMAGE=python:3.12-slim-trixie
+ARG PYTHON_IMAGE=python:3.13-slim-trixie
 ARG FFMPEG_VERSION=n9.0.2
 # GPAC master: v26.07.0 still reads AVCodec.pix_fmts, which FFmpeg 9 removed. GPAC_TAG is the last tag
 # before it (its version string is `git describe` from there).
@@ -81,7 +81,7 @@ RUN apt-get update \
 ARG MESON_VERSION
 ARG VAPOURSYNTH_VERSION
 RUN pip install --no-cache-dir "meson==${MESON_VERSION}" "vapoursynth==${VAPOURSYNTH_VERSION}" \
-    && vs=/usr/local/lib/python3.12/site-packages/vapoursynth \
+    && vs="$(python3 -c 'import sysconfig; print(sysconfig.get_path("platlib"))')/vapoursynth" \
     && mkdir -p /usr/local/lib/pkgconfig \
     && printf 'prefix=%s\nincludedir=${prefix}/include\nlibdir=${prefix}\n\nName: vapoursynth\nDescription: VapourSynth\nVersion: %s\nCflags: -I${includedir}\n' \
         "$vs" "${VAPOURSYNTH_VERSION}" > /usr/local/lib/pkgconfig/vapoursynth.pc \

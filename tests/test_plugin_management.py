@@ -1,9 +1,11 @@
 """ZIPs remain data until restart; installation transactions survive interrupted renames."""
 
 from dataclasses import replace
+from importlib import machinery
 import io
 import json
 from pathlib import Path
+import py_compile
 import stat
 import sys
 import threading
@@ -528,3 +530,45 @@ def test_zip_with_presets_needs_a_valid_pack():
         read_package(zip_files(base))
     with pytest.raises(PluginError, match="Invalid preset pack"):
         read_package(zip_files({**base, "presets/pack.json": "{}"}))
+
+
+def bytecode(code, tmp_path):
+    source = tmp_path / f"{uuid.uuid4().hex}.py"
+    source.write_text(code, encoding="utf-8")
+    return Path(py_compile.compile(str(source), str(source.with_suffix(".pyc")), doraise=True)).read_bytes()
+
+
+@pytest.mark.parametrize("package", [False, True])
+def test_a_plugin_without_its_source_installs_and_runs(tmp_path, package):
+    module = f"vf_test_{uuid.uuid4().hex}"
+    manifest = f'id = "example"\nmodule = "{module}"\nname = "Example"\nversion = "1.0"\napi_version = 1\n'
+    code = 'from videoforge.plugins import Plugin\nplugin = Plugin("Compiled", version="1.0")\n'
+    name = f"{module}/__init__.pyc" if package else f"{module}.pyc"
+    raw = zip_files({MANIFEST: manifest, name: bytecode(code, tmp_path)})
+    with make_client(tmp_path) as client:
+        assert client.post("/api/plugins/import?revision=absent", content=raw).status_code == 200
+    with make_client(tmp_path) as client:
+        [item] = client.get("/api/plugins").json()["items"]
+        assert item["running"], item["error"]
+
+
+def test_bytecode_of_another_python_is_refused_unless_it_is_never_used(tmp_path):
+    manifest = 'id = "example"\nmodule = "mod"\nname = "Example"\nversion = "1.0"\napi_version = 1\n'
+    good, bad = bytecode("x = 1\n", tmp_path), b"\x00\x00\r\n" + b"\x00" * 12
+    with pytest.raises(PluginError, match=r"mod.pyc is bytecode of another Python version; this VideoForge runs"):
+        read_package(zip_files({MANIFEST: manifest, "mod.pyc": bad}))
+    with pytest.raises(PluginError, match="mod/rules.pyc is bytecode"):
+        read_package(zip_files({MANIFEST: manifest, "mod/__init__.pyc": good, "mod/rules.pyc": bad}))
+    read_package(zip_files({MANIFEST: manifest, "mod.py": "", "mod.pyc": bad, "__pycache__/mod.cpython-39.pyc": bad}))
+
+
+def test_compiled_modules_are_accepted_for_this_system_only():
+    manifest = 'id = "example"\nmodule = "mod"\nname = "Example"\nversion = "1.0"\napi_version = 1\n'
+    for end in machinery.EXTENSION_SUFFIXES:
+        read_package(zip_files({MANIFEST: manifest, f"mod{end}": b"x"}))
+        read_package(zip_files({MANIFEST: manifest, f"mod/__init__{end}": b"x"}))
+    for other in ("mod.cp39-win_arm64.pyd", "mod/__init__.cpython-39-x86_64-linux-gnu.so"):
+        with pytest.raises(PluginError, match="compiled for another system or Python version"):
+            read_package(zip_files({MANIFEST: manifest, other: b"x"}))
+    with pytest.raises(PluginError, match="No module 'mod' in the ZIP"):
+        read_package(zip_files({MANIFEST: manifest, "module.py": ""}))

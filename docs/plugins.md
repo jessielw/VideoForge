@@ -169,9 +169,31 @@ From the plugin's folder, create a ZIP using VideoForge's Python (or any Python 
 python -m zipfile -c library_scan.zip videoforge-plugin.toml library_scan.py
 ```
 
-For a package module, supply its directory instead of the `.py` file; include `vendor/` when needed. Distribute the ZIP directly. Extra dependencies must be bundled; the installer works offline and never modifies VideoForge's Python environment. Compiled dependencies must match the runtime's Python version, OS and CPU architecture. Vendored imports share the process and are not isolated between plugins.
+For a package module, supply its directory instead of the `.py` file; include `vendor/` when needed. Distribute the ZIP directly. Extra dependencies must be bundled; the installer works offline and never modifies VideoForge's Python environment. Compiled dependencies must match the runtime's Python version, OS and CPU architecture (see [below](#ship-it-without-source)). Vendored imports share the process and are not isolated between plugins.
 
 [examples/plugins/event_logger](https://github.com/jessielw/VideoForge/tree/main/examples/plugins/event_logger) is a minimal starting point demonstrating all four slots. ZIP its manifest and `event_logger.py` to try it. To build all repository examples with their READMEs, run `python scripts/build_plugin_examples.py` from the repository root. The resulting ZIPs are written to `build/plugin-examples/`; the release workflow generates them from the same source folders.
+
+## Ship it without source
+
+The module, and any module it imports, can be source or compiled:
+
+| Files | Runs on |
+| --- | --- |
+| `.py` | Any Python VideoForge runs on, any system |
+| `.pyc` without its `.py` | One Python version, any system |
+| `.pyd` (Windows), `.so` (Linux, macOS) | One Python version on one system |
+
+The portable build and the Docker image run **Python 3.13** (3.12 before VideoForge 0.3.5), so build with that. A source installation may run another. The installer refuses a ZIP whose main module or bytecode is for another version, and says which Python this VideoForge runs.
+
+For `.pyc`, put each file where its `.py` was, not in `__pycache__`. This does it for a package, in a copy of the plugin's folder:
+
+```sh
+uv run --no-project --python 3.13 python -OO -m compileall -b -q videoforge_mygroup
+```
+
+Then delete the `.py` files from the copy and ZIP it as above. Bytecode only keeps people from reading the source at a glance: it can be disassembled, text and numbers in it stay readable, and data files such as `.toml` are shipped as they are.
+
+When VideoForge moves to a newer Python, compiled plugins have to be built again. In a [plugin repository](plugin-repositories.md#anywhere-else), give such files their `python` (and `platform`), so they are only offered where they load.
 
 ## What you get
 
