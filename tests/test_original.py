@@ -12,6 +12,7 @@ from typing import Any
 from videoforge.core.job import JobSpec
 from videoforge.core.models import JobInputs
 from videoforge.core.original import find_original
+from videoforge.core.record import JsonLines
 from videoforge.core.workdir import WorkLocation
 
 SUMMARY = ["x265 [INFO]: frame I: 19, Avg QP:23.50", "encoded 48 frames in 15.49s"]
@@ -79,6 +80,19 @@ def test_a_raw_encode_written_since_is_another_one(tmp_path):
     assert find_original(reuse(tmp_path, raw)) is None
 
 
+def test_a_copy_of_the_raw_encode_is_told_by_its_size_and_time(tmp_path):
+    raw, output = made(tmp_path)
+    copy = write(tmp_path / "copies" / "Film.265", b"raw", T0)
+    assert find_original(reuse(tmp_path, copy)) is None  # a record from before it kept them
+    video = {"encoded": True, "encode": str(raw), "encode_size": 3, "encode_modified": stamp(T0)}
+    record(raw.parent, output, video, T0 + 60)
+    assert find_original(reuse(tmp_path, copy)) is not None
+    os.utime(copy, (T0 + 9000, T0 + 9000))
+    assert find_original(reuse(tmp_path, copy)) is None
+    write(raw, b"other", T0)  # the named file, but not the bytes that were muxed
+    assert find_original(reuse(tmp_path, raw)) is None
+
+
 def test_a_muxed_file_is_found_by_size_and_name_or_time(tmp_path):
     _, output = made(tmp_path)
     assert find_original(reuse(tmp_path, output)) is not None
@@ -104,6 +118,34 @@ def test_the_kept_records_and_the_global_work_folder_are_searched(tmp_path):
         _, output = made(tmp_path / depth, root / depth / "Show.mkv-0123_tmp" / "main")
         assert find_original(reuse(tmp_path / "x", output, WorkLocation(root, "Other"))) is not None
         shutil.rmtree(root)
+
+
+def test_the_queues_events_lead_to_an_output_saved_elsewhere(tmp_path):
+    _, output = made(tmp_path / "source")
+    moved = tmp_path / "library" / "Show.mkv"
+    moved.parent.mkdir()
+    output.rename(moved)
+    made_by = tmp_path / "source" / "Show.mkv_tmp" / "main" / "Show.mkv.videoforge.json"
+    events = tmp_path / "logs" / "events.jsonl"
+    events.parent.mkdir()
+
+    def told(name: str, **sizes: int) -> str:
+        return json.dumps({"event": "run.finished", "output": name, "record": str(made_by), **sizes}) + "\n"
+
+    job = reuse(tmp_path / "x", moved)
+    assert find_original(job, None, JsonLines(events)) is None  # no stream yet
+    events.write_text('{"event": "run.finished", half a line\n' + told("D:\\out\\Other.mkv"), encoding="utf-8")
+    assert find_original(job, None, JsonLines(events)) is None
+    events.with_name("events.jsonl.1").write_text(told("D:\\out\\Show.mkv"), encoding="utf-8")  # rolled over
+    assert find_original(job, None, JsonLines(events)) is not None
+
+    renamed = moved.rename(moved.with_name("Release.mkv"))
+    job = reuse(tmp_path / "x", renamed)
+    assert find_original(job, None, JsonLines(events)) is None
+    events.write_text(told("D:\\out\\Show.mkv", output_size=renamed.stat().st_size), encoding="utf-8")
+    assert find_original(job, None, JsonLines(events)) is not None
+    made_by.unlink()
+    assert find_original(job, None, JsonLines(events)) is None
 
 
 def test_a_video_reused_again_keeps_its_first_history(tmp_path):

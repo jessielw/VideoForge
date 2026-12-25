@@ -2253,7 +2253,7 @@ class JobQueue:
             queue_events=self.queue_events,
             versions=self._versions if node.local else lambda _names: told.versions,
             found=(found.run, found.started) if found else None,
-            original=find_original(e.spec, self.records_dir),
+            original=find_original(e.spec, self.records_dir, self.queue_events),
         )
         if not found:
             recorder.started_run()

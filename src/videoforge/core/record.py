@@ -121,6 +121,20 @@ class JsonLines:
         os.replace(self.path, self.path.with_name(f"{self.path.name}.1"))
         self._file = open(self.path, "a", encoding="utf-8")
 
+    def lines(self, having: str) -> list[str]:
+        """The lines with this text in them, the rolled over files' too. Under the lock: Windows can't roll a file
+        over while it is being read."""
+        found: list[str] = []
+        with self._lock:
+            older = [self.path.with_name(f"{self.path.name}.{n}") for n in range(self.backups, 0, -1)]
+            for path in (*older, self.path):
+                try:
+                    with path.open(encoding="utf-8", errors="replace") as file:
+                        found += [line for line in file if having in line]
+                except OSError:
+                    continue
+        return found
+
     def close(self) -> None:
         with self._lock:
             if self._file is not None:
@@ -157,6 +171,12 @@ def _file(path: Path | None) -> dict[str, Any] | None:
     except OSError:
         pass
     return out
+
+
+def _encode_stamp(path: Path | None) -> dict[str, Any]:
+    """What tells the video file again once it was copied elsewhere (original.find_original)."""
+    found = _file(path) or {}
+    return {"encode_size": found.get("size"), "encode_modified": found.get("modified")}
 
 
 def _flags(t: Any) -> dict[str, bool]:
@@ -218,6 +238,7 @@ def _video(
         return {
             "encoded": False,
             "encode": str(spec.inputs.encode),
+            **_encode_stamp(spec.inputs.encode),
             "language": _video_language(plan),
             "original": original,
         }
@@ -234,6 +255,7 @@ def _video(
     return {
         "encoded": True,
         "encode": str(ran.video_output),
+        **_encode_stamp(ran.video_output),
         "width": planned.width if planned else None,
         "height": planned.height if planned else None,
         "language": _video_language(plan),
@@ -548,6 +570,7 @@ class RunRecorder:
         """The record (when the run wrote the output), then run.finished. Returns the record's path."""
         seconds = time.monotonic() - self._t0
         finished = now()
+        made: dict[str, Any] = {}
         if result.output is not None:
             try:
                 container = self.spec.container(self.rule_set)
@@ -573,6 +596,7 @@ class RunRecorder:
                 )
                 write_json(path, doc)
                 self.record_file = path
+                made = {"output_size": doc["output"].get("size"), "encode_size": doc["video"]["encode_size"]}
             except Exception:  # a bug here must not fail the job
                 logger.exception("%s: the job record could not be written", self.spec.name)
         self.emit(
@@ -582,6 +606,7 @@ class RunRecorder:
             error=result.error or None,
             seconds=round(seconds, 1),
             record=str(self.record_file) if self.record_file else None,
+            **made,
             issues=[_issue("output", i) for i in result.issues],
         )
         if self._job is not None:

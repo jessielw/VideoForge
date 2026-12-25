@@ -102,9 +102,11 @@ def test_a_finished_run_writes_its_record_and_events(rule_set, tmp_path):
     }
     assert doc["source"]["path"] == str(tmp_path / "Show.S01E01.mkv") and doc["source"]["size"] == 1
     assert doc["output"]["path"] == str(output) and doc["output"]["container"] == "mkv"
+    assert doc["video"].pop("encode_modified")
     assert doc["video"] == {
         "encoded": False,
         "encode": str(tmp_path / "Show.S01E01_job.h264"),
+        "encode_size": 1,
         "language": "und",
         "original": None,
     }
