@@ -212,9 +212,15 @@ def _video(
     summary: list[str] | None = None,
     ran: JobSpec | None = None,
     script_text: str | None = None,
+    original: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not spec.encodes_video:
-        return {"encoded": False, "encode": str(spec.inputs.encode), "language": _video_language(plan)}
+        return {
+            "encoded": False,
+            "encode": str(spec.inputs.encode),
+            "language": _video_language(plan),
+            "original": original,
+        }
     ran = ran or spec
     script = ran.job_dir / "video.vpy"
     text = script_text
@@ -422,9 +428,11 @@ def build_record(
     ran: JobSpec | None = None,
     script_text: str | None = None,
     node: str = "",
+    original: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """previous: the record this one replaces (what it says of an encode this run reused). A run on a node: ran is
-    the job as it ran there (its own work folder), script_text its script, node the machine's name."""
+    the job as it ran there (its own work folder), script_text its script, node the machine's name. original: how a
+    reused video was made (original.find_original)."""
     container = spec.container(rule_set)
     commands = _commands(state)
     home = spec.job_dir
@@ -454,7 +462,7 @@ def build_record(
         "job_dir": str(home),
         "log": str(home / "videoforge.log"),
         "events": str(events_path(home, output)),
-        "video": _video(spec, plan, commands, encoder_summary(state, previous), ran, script_text),
+        "video": _video(spec, plan, commands, encoder_summary(state, previous), ran, script_text, original),
         "audio": _audio(plan, result, commands),
         "subtitles": _subs(plan, container),
         "chapters": _chapters(ran or spec, plan),
@@ -482,8 +490,11 @@ class RunRecorder:
         queue_events: JsonLines | None = None,
         versions: VersionsFn | None = None,
         found: tuple[str, float] | None = None,
+        original: dict[str, Any] | None = None,
     ) -> None:
-        """found: the id and start (epoch seconds) of a run that went on, on a node, while VideoForge restarted."""
+        """found: the id and start (epoch seconds) of a run that went on, on a node, while VideoForge restarted.
+        original: how a reused video was made, looked up before the run, which may replace that file or its record."""
+        self.original = original
         self.spec, self.plan, self.rule_set, self.output = spec, plan, rule_set, output
         self.run_id = uuid.uuid4().hex[:12]
         self.versions = versions
@@ -558,6 +569,7 @@ class RunRecorder:
                     ran=self.ran,
                     script_text=self.script_text,
                     node=self.node,
+                    original=self.original,
                 )
                 write_json(path, doc)
                 self.record_file = path

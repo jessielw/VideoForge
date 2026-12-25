@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **A reused video keeps its history.** When a job reuses a video that VideoForge encoded, its [job record](https://jessielw.github.io/VideoForge/job-record/) now says how that video was made (`video.original`): the encoder's closing statistics, settings, commands, script and HDR, and the source it came from. It's found from the raw encode or the finished MKV or MP4, also when the work folder was deleted but its record was kept, and it stays when the video is reused again.
+
 ### Changed
 
 - Update the bundled dovi_tool to 2.3.5 (libdovi 3.5.0), with improvements to its parsing and validation. The Docker image's SVT-AV1-HDR is built with the same libdovi.

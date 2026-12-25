@@ -149,7 +149,26 @@ When VideoForge encoded the video:
 }
 ```
 
-When the job reused an existing encode: `{ "encoded": false, "encode": "<that file>", "language": "en" }`.
+When the job reused an existing encode:
+
+```jsonc
+{
+  "encoded": false,
+  "encode": "<that file>",
+  "language": "en",
+  "original": {
+    // how VideoForge made that video: the `video` of the job that encoded it, as above, and
+    "encoded": true,
+    "encoder_summary": ["..."],
+    "...": "...",
+    "source": { "path": "...", "name": "...", "size": 123, "modified": "..." }, // what it was encoded from
+    "record": "...", // the record this was copied from (it may be gone since)
+    "finished": "...", // when that run finished
+  },
+}
+```
+
+`original` is `null` when no record of that video was found, and missing in records from before the field was added. VideoForge looks in the file's own folder, the work folders beside it and on the job's source, the global work folder and the kept records. The file must be the encode a record names, unchanged since, or a record's output by its size and its name or time. Records that disagree count as none. A video reused again keeps the same `original`. Paths in it are from the machine and time of that run, so prefer `script.text` to the file at `script.path`.
 
 ### `audio[]` and `subtitles[]`
 
