@@ -79,6 +79,7 @@ from videoforge.core.models import (
 )
 from videoforge.core.naming import NamePolicy
 from videoforge.core.notify import Sender, send as notify_send
+from videoforge.core.original import find_original
 from videoforge.core.path_map import Access, Outgoing, Unreachable
 from videoforge.core.pipeline import claims, crfsearch, edits
 from videoforge.core.pipeline.build import (
@@ -2252,6 +2253,7 @@ class JobQueue:
             queue_events=self.queue_events,
             versions=self._versions if node.local else lambda _names: told.versions,
             found=(found.run, found.started) if found else None,
+            original=find_original(e.spec, self.records_dir, self.queue_events),
         )
         if not found:
             recorder.started_run()

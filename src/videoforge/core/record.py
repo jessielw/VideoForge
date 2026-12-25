@@ -121,6 +121,20 @@ class JsonLines:
         os.replace(self.path, self.path.with_name(f"{self.path.name}.1"))
         self._file = open(self.path, "a", encoding="utf-8")
 
+    def lines(self, having: str) -> list[str]:
+        """The lines with this text in them, the rolled over files' too. Under the lock: Windows can't roll a file
+        over while it is being read."""
+        found: list[str] = []
+        with self._lock:
+            older = [self.path.with_name(f"{self.path.name}.{n}") for n in range(self.backups, 0, -1)]
+            for path in (*older, self.path):
+                try:
+                    with path.open(encoding="utf-8", errors="replace") as file:
+                        found += [line for line in file if having in line]
+                except OSError:
+                    continue
+        return found
+
     def close(self) -> None:
         with self._lock:
             if self._file is not None:
@@ -157,6 +171,12 @@ def _file(path: Path | None) -> dict[str, Any] | None:
     except OSError:
         pass
     return out
+
+
+def _encode_stamp(path: Path | None) -> dict[str, Any]:
+    """What tells the video file again once it was copied elsewhere (original.find_original)."""
+    found = _file(path) or {}
+    return {"encode_size": found.get("size"), "encode_modified": found.get("modified")}
 
 
 def _flags(t: Any) -> dict[str, bool]:
@@ -212,9 +232,16 @@ def _video(
     summary: list[str] | None = None,
     ran: JobSpec | None = None,
     script_text: str | None = None,
+    original: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not spec.encodes_video:
-        return {"encoded": False, "encode": str(spec.inputs.encode), "language": _video_language(plan)}
+        return {
+            "encoded": False,
+            "encode": str(spec.inputs.encode),
+            **_encode_stamp(spec.inputs.encode),
+            "language": _video_language(plan),
+            "original": original,
+        }
     ran = ran or spec
     script = ran.job_dir / "video.vpy"
     text = script_text
@@ -228,6 +255,7 @@ def _video(
     return {
         "encoded": True,
         "encode": str(ran.video_output),
+        **_encode_stamp(ran.video_output),
         "width": planned.width if planned else None,
         "height": planned.height if planned else None,
         "language": _video_language(plan),
@@ -422,9 +450,11 @@ def build_record(
     ran: JobSpec | None = None,
     script_text: str | None = None,
     node: str = "",
+    original: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """previous: the record this one replaces (what it says of an encode this run reused). A run on a node: ran is
-    the job as it ran there (its own work folder), script_text its script, node the machine's name."""
+    the job as it ran there (its own work folder), script_text its script, node the machine's name. original: how a
+    reused video was made (original.find_original)."""
     container = spec.container(rule_set)
     commands = _commands(state)
     home = spec.job_dir
@@ -454,7 +484,7 @@ def build_record(
         "job_dir": str(home),
         "log": str(home / "videoforge.log"),
         "events": str(events_path(home, output)),
-        "video": _video(spec, plan, commands, encoder_summary(state, previous), ran, script_text),
+        "video": _video(spec, plan, commands, encoder_summary(state, previous), ran, script_text, original),
         "audio": _audio(plan, result, commands),
         "subtitles": _subs(plan, container),
         "chapters": _chapters(ran or spec, plan),
@@ -482,8 +512,11 @@ class RunRecorder:
         queue_events: JsonLines | None = None,
         versions: VersionsFn | None = None,
         found: tuple[str, float] | None = None,
+        original: dict[str, Any] | None = None,
     ) -> None:
-        """found: the id and start (epoch seconds) of a run that went on, on a node, while VideoForge restarted."""
+        """found: the id and start (epoch seconds) of a run that went on, on a node, while VideoForge restarted.
+        original: how a reused video was made, looked up before the run, which may replace that file or its record."""
+        self.original = original
         self.spec, self.plan, self.rule_set, self.output = spec, plan, rule_set, output
         self.run_id = uuid.uuid4().hex[:12]
         self.versions = versions
@@ -537,6 +570,7 @@ class RunRecorder:
         """The record (when the run wrote the output), then run.finished. Returns the record's path."""
         seconds = time.monotonic() - self._t0
         finished = now()
+        made: dict[str, Any] = {}
         if result.output is not None:
             try:
                 container = self.spec.container(self.rule_set)
@@ -558,9 +592,11 @@ class RunRecorder:
                     ran=self.ran,
                     script_text=self.script_text,
                     node=self.node,
+                    original=self.original,
                 )
                 write_json(path, doc)
                 self.record_file = path
+                made = {"output_size": doc["output"].get("size"), "encode_size": doc["video"]["encode_size"]}
             except Exception:  # a bug here must not fail the job
                 logger.exception("%s: the job record could not be written", self.spec.name)
         self.emit(
@@ -570,6 +606,7 @@ class RunRecorder:
             error=result.error or None,
             seconds=round(seconds, 1),
             record=str(self.record_file) if self.record_file else None,
+            **made,
             issues=[_issue("output", i) for i in result.issues],
         )
         if self._job is not None:

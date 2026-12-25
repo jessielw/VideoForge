@@ -73,6 +73,8 @@ When VideoForge encoded the video:
 {
   "encoded": true,
   "encode": ".../video.264", // the raw encode in the work folder
+  "encode_size": 123, // its size and time, which tell it again when it is copied (null: not readable from here)
+  "encode_modified": "...",
   "width": 1920,
   "height": 800, // after crop / resize
   "language": "en",
@@ -149,7 +151,28 @@ When VideoForge encoded the video:
 }
 ```
 
-When the job reused an existing encode: `{ "encoded": false, "encode": "<that file>", "language": "en" }`.
+When the job reused an existing encode:
+
+```jsonc
+{
+  "encoded": false,
+  "encode": "<that file>",
+  "encode_size": 123,
+  "encode_modified": "...",
+  "language": "en",
+  "original": {
+    // how VideoForge made that video: the `video` of the job that encoded it, as above, and
+    "encoded": true,
+    "encoder_summary": ["..."],
+    "...": "...",
+    "source": { "path": "...", "name": "...", "size": 123, "modified": "..." }, // what it was encoded from
+    "record": "...", // the record this was copied from (it may be gone since)
+    "finished": "...", // when that run finished
+  },
+}
+```
+
+`original` is `null` when no record of that video was found, and missing in records from before the field was added. VideoForge looks in the file's own folder, the work folders beside it and on the job's source, the global work folder, the kept records, and the records of finished runs in the queue-wide events. The file must be the encode a record names, unchanged since, a copy of it by its size and time, or a record's output by its size and its name or time. Records that disagree count as none. A video reused again keeps the same `original`. Paths in it are from the machine and time of that run, so prefer `script.text` to the file at `script.path`.
 
 ### `audio[]` and `subtitles[]`
 
@@ -232,7 +255,7 @@ Each line of a `.videoforge.jsonl` (and of the queue-wide `events.jsonl`) is one
 | `run.started` | `name`, `label`, `rule_set` (also as `profile`, its old name), `source`, `output` (planned path, or null), `container`, `work_dir`, `job_dir`, `issues` (the plan's) |
 | `step.started` | `step` (id), `label`, `n` (1-based), `total`, `command`. Not sent for a reused step |
 | `step.finished` | `step`, `label`, `n`, `total`, `status` (`done`, `reused`, `failed`, `cancelled`), `seconds`, `exit_code`, `command`, `error` |
-| `run.finished` | `status` (`done`, `invalid`, `failed`, `skipped`, `cancelled`), `output`, `error`, `seconds`, `record` (its path, or null), `issues` (the output check's) |
+| `run.finished` | `status` (`done`, `invalid`, `failed`, `skipped`, `cancelled`), `output`, `error`, `seconds`, `record` (its path, or null), `issues` (the output check's); with a record, `output_size` and `encode_size` (bytes) |
 | `index.started` | `name` (queue-wide stream only: the index lane, which has no output yet) |
 | `index.finished` | `name`, `error` (null when it worked; `"Cancelled"` when stopped) |
 | `sample.started` | `name`, `percent` (queue-wide stream only: a test encode in the index lane) |

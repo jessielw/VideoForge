@@ -262,20 +262,20 @@ sha256 = "ef1d7d9b16c7017851fac1e812113d0ddf50f98ba86916b994be433d90b8d187"
 
 [[tool]]
 name = "dovi_tool"
-version = "2.3.4"
+version = "2.3.5"
 license = "MIT"
-source = "https://github.com/quietvoid/dovi_tool/tree/2.3.4"
+source = "https://github.com/quietvoid/dovi_tool/tree/2.3.5"
 purpose = "Dolby Vision metadata"
 [tool.windows]
-url = "https://github.com/quietvoid/dovi_tool/releases/download/2.3.4/dovi_tool-2.3.4-x86_64-pc-windows-msvc.zip"
-sha256 = "0d9733d311dfe49f9dca0c350f7e6d978182673d333c6f07f7365daf9e6c81eb"
+url = "https://github.com/quietvoid/dovi_tool/releases/download/2.3.5/dovi_tool-2.3.5-x86_64-pc-windows-msvc.zip"
+sha256 = "244b71cb4cbb589e35afb153828549b5e8b4092f1164a44eda703e1d8db54c87"
 directory = "dovi_tool"
 prefix = ""
 include = ["dovi_tool.exe"]
 executables = { dovi_tool = "dovi_tool.exe" }
 [[tool.notice]]
 file = "LICENSE"
-url = "https://raw.githubusercontent.com/quietvoid/dovi_tool/2.3.4/LICENSE"
+url = "https://raw.githubusercontent.com/quietvoid/dovi_tool/2.3.5/LICENSE"
 sha256 = "e9d76c149b1176de4aa0202cfb6a4a266a0c4cb71959f429d670c3a857f95e52"
 
 [[tool]]
