@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Matched files** no longer says "No subtitles" for a source whose subtitles are inside it. The flag and its header now say "subtitle files", and hovering the flag says that tracks inside a source aren't counted.
 - With two or more sources, a subtitle named shortly, such as `Heat.1995.en.srt`, now matches its movie even when the source has a long release name. It matched with that source alone, but not in a batch.
 
 ## [0.5.0] - 2026-12-24

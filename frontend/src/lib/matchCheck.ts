@@ -66,8 +66,8 @@ export function oddSummary(odd: ReadonlyMap<string, OddSubtitles>): string {
   const without = [...odd.values()].filter((o) => o.count === 0).length
   const other = odd.size - without
   return [
-    without ? `${without} without subtitles` : '',
-    other ? `${other} with ${other === 1 ? 'a different number' : 'different numbers'} of subtitles` : '',
+    without ? `${without} without subtitle files` : '',
+    other ? `${other} with ${other === 1 ? 'a different number' : 'different numbers'} of subtitle files` : '',
   ]
     .filter(Boolean)
     .join(' · ')

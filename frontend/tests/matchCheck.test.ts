@@ -14,7 +14,7 @@ test('flags the jobs whose subtitle count differs from most', () => {
       ['e4', { count: 2, usual: 1 }],
     ],
   )
-  assert.equal(oddSummary(odd), '1 without subtitles · 1 with a different number of subtitles')
+  assert.equal(oddSummary(odd), '1 without subtitle files · 1 with a different number of subtitle files')
 })
 
 test('unticked subtitles count as gone', () => {
