@@ -206,13 +206,13 @@ def _read_try(
     out = where.home / output_name(try_spec(spec, crf).encoder)
     size = out.stat().st_size
     record = records.get(f"{where.prefix}.video")
-    kbps = size * 8 / 1000 / (sel_frames / fps) if fps and sel_frames else None
+    kbps = float(size * 8 / 1000 / (sel_frames / fps)) if fps and sel_frames else None
     return Try(
         crf=crf,
         bytes=size,
         seconds=record.seconds if record else 0.0,
         kbps=kbps,
-        estimate_mb=kbps * (total / fps) / 8 / 1000 if kbps is not None and fps else None,
+        estimate_mb=float(kbps * (total / fps) / 8 / 1000) if kbps is not None and fps else None,
         ssimulacra2=scores.ssimulacra2,
         ssimulacra2_p5=scores.ssimulacra2_p5,
         xpsnr=scores.xpsnr,

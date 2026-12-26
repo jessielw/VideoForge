@@ -14,6 +14,7 @@ from functools import lru_cache
 import os
 from pathlib import Path
 import shutil
+import sys
 
 GB = 1024**3
 
@@ -66,6 +67,8 @@ def _disks(path: str) -> frozenset[str]:
 
 
 def _volume_root(path: str) -> str:
+    if sys.platform != "win32":
+        return ""
     import ctypes
 
     buf = ctypes.create_unicode_buffer(1024)
@@ -77,6 +80,8 @@ def _volume_root(path: str) -> str:
 
 @lru_cache(maxsize=64)
 def _windows_disks(root: str) -> frozenset[str]:
+    if sys.platform != "win32":
+        return frozenset()
     import ctypes
     from ctypes import wintypes
 
@@ -98,6 +103,8 @@ def _windows_disks(root: str) -> frozenset[str]:
 
 
 def _disk_numbers(volume: str) -> list[int]:
+    if sys.platform != "win32":
+        return []
     import ctypes
     from ctypes import wintypes
 

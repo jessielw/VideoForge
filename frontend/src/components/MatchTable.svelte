@@ -242,9 +242,11 @@
           {:else}—{/if}
           {#if flag}
             <div class="mt-1 flex items-center gap-1 text-xs text-warning">
-              <TriangleAlertIcon class="size-3 shrink-0" />{flag.count === 0
-                ? 'No subtitles'
-                : `${flag.count} subtitle${flag.count === 1 ? '' : 's'}`}; most have {flag.usual}
+              <TriangleAlertIcon class="size-3 shrink-0" /><Tip
+                text="Only separate subtitle files are listed here. Tracks inside a source aren't counted."
+                >{flag.count === 0 ? 'No subtitle files' : `${flag.count} subtitle file${flag.count === 1 ? '' : 's'}`};
+                most have {flag.usual}</Tip
+              >
             </div>
           {/if}
           {#each alike as group (group[0])}

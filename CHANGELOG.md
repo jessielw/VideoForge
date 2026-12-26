@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-26
+
+### Changed
+
+- Update the bundled qaac to 3.09.
+- Updated fastapi, niquests, and websockets.
+- Type checking is now done with ty instead of basedpyright. `uv run poe typecheck` still runs it.
+
+### Fixed
+
+- **Matched files** no longer says "No subtitles" for a source whose subtitles are inside it. The flag and its header now say "subtitle files", and hovering the flag says that tracks inside a source aren't counted.
+- With two or more sources, a subtitle named shortly, such as `Heat.1995.en.srt`, now matches its movie even when the source has a long release name. It matched with that source alone, but not in a batch.
+
 ## [0.5.0] - 2026-12-24
 
 ### Added

@@ -24,6 +24,7 @@ from uuid import uuid4
 from videoforge.core.job import JobSpec, JobState
 from videoforge.core.plan_io import from_json, to_json
 from videoforge.server import managed_presets
+from videoforge.server.managed_presets import Pack
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -87,7 +88,7 @@ class Store:
         row = self._db.execute("SELECT value FROM app_settings WHERE key = ?", (ACTIVE,)).fetchone()
         self._profile = json.loads(row[0]) if row and json.loads(row[0]) in ids else ids[0]
         self._lock = threading.Lock()
-        self._packs: list[managed_presets.Pack] = []
+        self._packs: list[Pack] = []
         self._reserved: dict[str, tuple[str, ...]] = {}
 
     def _migrate(self) -> None:
@@ -378,7 +379,7 @@ class Store:
 
     # --- presets a plugin ships (server/managed_presets.py) ------------------------------------
 
-    def use_packs(self, packs: list[managed_presets.Pack], reserved: dict[str, tuple[str, ...]]) -> list[dict]:
+    def use_packs(self, packs: list[Pack], reserved: dict[str, tuple[str, ...]]) -> list[dict]:
         """Keep every profile's presets in line with the installed plugins' packs; what changed."""
         with self._lock:
             self._packs, self._reserved = packs, reserved

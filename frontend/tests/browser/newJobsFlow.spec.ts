@@ -983,9 +983,9 @@ test('Matched files tags each subtitle, flags odd rows, lists unmatched files fi
   const card = page.locator('[data-slot=card]').filter({ has: page.getByRole('heading', { name: 'Matched files' }) })
   const rows = card.locator('tbody tr')
   await expect(rows.first()).toContainText('Not matched to any source: Stray.srt')
-  await expect(card).toContainText('1 without subtitles · 1 with a different number of subtitles')
-  await expect(rows.nth(1)).toContainText('2 subtitles; most have 1')
-  await expect(rows.nth(4)).toContainText('No subtitles; most have 1')
+  await expect(card).toContainText('1 without subtitle files · 1 with a different number of subtitle files')
+  await expect(rows.nth(1)).toContainText('2 subtitle files; most have 1')
+  await expect(rows.nth(4)).toContainText('No subtitle files; most have 1')
 
   const ass = card.getByRole('button', { name: 'en · ass · track 7: Show.S01E01_track7_[eng].ass' })
   await expect(card.getByRole('button', { name: /^en · srt · synced: Show\.S01E0\d\.en\.synced\.srt$/ })).toHaveCount(3)
@@ -995,7 +995,7 @@ test('Matched files tags each subtitle, flags odd rows, lists unmatched files fi
   await ass.click()
   await expect(ass).toHaveAttribute('aria-pressed', 'false')
   await expect(rows.nth(1)).not.toContainText('most have') // E01 is back to one subtitle
-  await expect(card).toContainText('1 without subtitles')
+  await expect(card).toContainText('1 without subtitle files')
   await expect(card).not.toContainText('different number')
   await expect(card).not.toContainText('named for another episode') // unticked, so no longer counted
 

@@ -143,7 +143,7 @@ def _name(proc: subprocess.Popen) -> object:
 
 def _join(proc: subprocess.Popen) -> None:
     job = _get_job()
-    if job is not None and not _kernel32.AssignProcessToJobObject(job, int(proc._handle)):  # type: ignore[attr-defined]
+    if job is not None and not _kernel32.AssignProcessToJobObject(job, int(proc._handle)):  # ty: ignore[missing-attribute]
         log.warning(
             "Couldn't add %s to the job object (error %d); it may outlive VideoForge",
             _name(proc),
@@ -152,7 +152,7 @@ def _join(proc: subprocess.Popen) -> None:
 
 
 def _resume(proc: subprocess.Popen) -> None:
-    status = _ntdll.NtResumeProcess(int(proc._handle))  # type: ignore[attr-defined]
+    status = _ntdll.NtResumeProcess(int(proc._handle))  # ty: ignore[missing-attribute]
     if status < 0:
         proc.kill()
         raise OSError(f"Couldn't resume {proc.args!r} (NTSTATUS {status & 0xFFFFFFFF:#x})")
@@ -181,7 +181,7 @@ class ToolJob:
         try:
             _join(proc)
             job = _kernel32.CreateJobObjectW(None, None)
-            if job and _kernel32.AssignProcessToJobObject(job, int(proc._handle)):  # type: ignore[attr-defined]
+            if job and _kernel32.AssignProcessToJobObject(job, int(proc._handle)):  # ty: ignore[missing-attribute]
                 self._job = job
             else:
                 log.warning("Couldn't give %s a job of its own (error %d)", _name(proc), ctypes.get_last_error())

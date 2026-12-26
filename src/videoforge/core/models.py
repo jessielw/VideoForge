@@ -305,7 +305,7 @@ class AudioAction(StrEnum):
         member = str.__new__(cls, value)
         member._name_ = value
         member._value_ = value
-        return cls._value2member_map_.setdefault(value, member)  # pyright: ignore[reportReturnType]
+        return cls._value2member_map_.setdefault(value, member)  # ty: ignore[invalid-explicit-return]
 
     @classmethod
     def custom(cls, encoder_id: str) -> AudioAction:

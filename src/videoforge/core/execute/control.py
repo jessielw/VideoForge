@@ -96,6 +96,6 @@ class ToolGroup:
 
     def _signal(self, sig: int) -> None:
         try:
-            os.killpg(self.proc.pid, sig)
+            os.killpg(self.proc.pid, sig)  # ty: ignore[missing-attribute]
         except ProcessLookupError:
             pass

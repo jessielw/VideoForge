@@ -16,12 +16,12 @@ a job never starts reading a whole remux.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager, nullcontext
 from fractions import Fraction
 import logging
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
@@ -64,7 +64,7 @@ def _entry(request: Request, job_id: str) -> Entry:
 
 
 @contextmanager
-def _loading(e: Entry, preview: Preview, script: str, slot: str, q: JobQueue) -> Iterator[None]:
+def _loading(e: Entry, preview: Preview, script: str, slot: str, q: JobQueue) -> Generator[None]:
     cached = preview.has(script, slot)
     if not cached:
         _indexed(e, q)
@@ -117,7 +117,7 @@ def script_for(e: Entry, stage: Stage) -> str:
             409, "The job has no filters to compare, because none are on or it uses a custom script body"
         )
     burn_in.prepare(e.burn, e.spec.work_dir, e.spec.video.crop, e.source_video)
-    return _script(e.spec, cast(BuiltStage, stage), baked_el(e.spec, e.source_video), e.burn)
+    return _script(e.spec, stage, baked_el(e.spec, e.source_video), e.burn)
 
 
 def _script(spec: JobSpec, stage: BuiltStage, el: Path | None = None, burn: SubTrack | None = None) -> str:

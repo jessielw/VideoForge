@@ -108,9 +108,9 @@ def measure(reference: vs.VideoNode, encoded: vs.VideoNode, out: TextIO = sys.st
     ssim: list[float] = []
     xp: list[float] = []
     for n, frame in enumerate(node.frames(close=True)):
-        ssim.append(float(frame.props["SSIMULACRA2"]))  # pyright: ignore[reportArgumentType]
+        ssim.append(float(frame.props["SSIMULACRA2"]))
         if "XPSNR_Y" in frame.props:
-            xp.append(float(frame.props["XPSNR_Y"]))  # pyright: ignore[reportArgumentType]
+            xp.append(float(frame.props["XPSNR_Y"]))
         pct = (n + 1) * 100 // total
         if pct != last:
             last = pct

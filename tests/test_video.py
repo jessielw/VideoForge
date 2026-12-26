@@ -915,7 +915,7 @@ def test_pulldown_gives_ivtc_telecined_frames(soft_telecined, tmp_path, source_f
 
     def combed_as_decoded(c: vs.VideoNode) -> int:
         matched = vs.core.vivtc.VFM(vs.core.std.SetFieldBased(c, 2), order=1, micout=1)
-        return sum(f.props["VFMMics"][1] > 80 for f in matched.frames())  # pyright: ignore[reportOperatorIssue]
+        return sum(f.props["VFMMics"][1] > 80 for f in matched.frames())
 
     off = clip(False, [])
     index = {p.name: p.stat().st_mtime_ns for p in tmp_path.iterdir()}

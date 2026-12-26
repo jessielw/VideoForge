@@ -49,6 +49,8 @@ def app_icon(size: int = 256, color: str = "#b39770") -> Image.Image:
 
 def _message_box(title: str, text: str, *, confirm: bool = False) -> bool:
     """A Windows message box shown in front of other windows after a tray click."""
+    if sys.platform != "win32":
+        return False
     import ctypes
 
     mb_okcancel, mb_iconwarning, mb_iconinformation = 0x1, 0x30, 0x40
@@ -68,6 +70,8 @@ _dialog_title = ""
 
 def _bring_forward(title: str) -> None:
     """Puts the open message box titled `title` in front of other windows."""
+    if sys.platform != "win32":
+        return
     import ctypes
 
     user32 = ctypes.windll.user32

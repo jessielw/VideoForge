@@ -205,7 +205,7 @@ class _Worker:
             rid = self._next
             self._pending[rid] = fut
             try:
-                _send(self.proc.stdin, {"id": rid, **req})  # type: ignore[arg-type]
+                _send(self.proc.stdin, {"id": rid, **req})  # ty: ignore[invalid-argument-type]
             except OSError:
                 self._pending.pop(rid, None)
                 raise PreviewError("The preview process has stopped") from None
@@ -240,7 +240,7 @@ class _Worker:
             return True
 
     def _read_replies(self) -> None:
-        while (msg := _recv(self.proc.stdout)) is not None:  # type: ignore[arg-type]
+        while (msg := _recv(self.proc.stdout)) is not None:  # ty: ignore[invalid-argument-type]
             with self._lock:
                 fut = self._pending.pop(msg[0].get("id", -1), None)
                 self.last_used = time.monotonic()
@@ -255,7 +255,7 @@ class _Worker:
 
     def _read_stderr(self) -> None:
         def lines() -> Iterator[str]:
-            for raw in self.proc.stderr:  # type: ignore[union-attr]
+            for raw in self.proc.stderr:  # ty: ignore[not-iterable]
                 line = raw.decode("utf-8", "replace").rstrip()
                 if line:
                     self._stderr.append(line)

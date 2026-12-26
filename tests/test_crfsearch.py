@@ -105,7 +105,7 @@ class FakeSearcher:
             self.calls.append(f"encode {crf}")
             Path(argv[argv.index("--output") + 1]).write_bytes(b"\0" * (100_000 - crf * 1000))
         elif "videoforge.core.video.metrics" in argv:
-            crf = int(re.search(r"crf-(\d+)", argv[-1]).group(1))  # pyright: ignore[reportOptionalMemberAccess]
+            crf = int(re.search(r"crf-(\d+)", argv[-1]).group(1))
             s = _score(crf)
             scores = {"frames": 144, "ssimulacra2": s, "ssimulacra2_p5": s - 8, "xpsnr": 50 - crf / 2}
             Path(argv[-1]).write_text(json.dumps(scores))

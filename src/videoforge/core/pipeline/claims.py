@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Hashable, Iterable, Iterator
+from collections.abc import Generator, Hashable, Iterable
 from contextlib import contextmanager
 from pathlib import Path
 import threading
@@ -20,7 +20,7 @@ class Claims:
     @contextmanager
     def hold(
         self, reads: Iterable[Hashable] = (), writes: Iterable[Hashable] = (), cancel: CancelToken | None = None
-    ) -> Iterator[None]:
+    ) -> Generator[None]:
         def keys(items: Iterable[Hashable]) -> set[Hashable]:
             return {item.resolve() if isinstance(item, Path) else item for item in set(items)}
 

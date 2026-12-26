@@ -222,9 +222,9 @@ def _measure(clip: vs.VideoNode, progress: _Progress) -> _Frames:
     ]
     got = _Frames()
     for n, (m, tff, bff) in enumerate(zip(*(node.frames(close=True) for node in nodes), strict=True)):
-        got.moving.append(float(m.props["PlaneStatsDiff"]) > _MOVING)  # pyright: ignore[reportArgumentType]
+        got.moving.append(float(m.props["PlaneStatsDiff"]) > _MOVING)
         # The c match's mic, -1 where that order's VFM didn't weigh it
-        scored = [int(f.props["VFMMics"][1]) for f in (tff, bff)]  # pyright: ignore[reportIndexIssue, reportArgumentType]
+        scored = [int(f.props["VFMMics"][1]) for f in (tff, bff)]
         known = [mic for mic in scored if mic >= 0]
         got.combed.append(any(mic > _MI for mic in known) if known else True)
         got.left["tff"].append(bool(tff.props["_Combed"]))
@@ -287,7 +287,7 @@ def _jitter(clip: vs.VideoNode, got: _Frames) -> float | None:
             part = core.std.SetFieldBased(clip[start : min(start + _BOB_WINDOW, n)], _ORDERS[order])
             bob = core.bwdif.Bwdif(part, field=fieldarg)
             diff = core.std.PlaneStats(bob[:-1], bob[1:], plane=0)
-            total += sum(float(f.props["PlaneStatsDiff"]) for f in diff.frames(close=True))  # pyright: ignore[reportArgumentType]
+            total += sum(float(f.props["PlaneStatsDiff"]) for f in diff.frames(close=True))
         sums[order] = total
     return sums["bff"] / sums["tff"] if sums["tff"] > 0 else None
 

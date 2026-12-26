@@ -8,7 +8,7 @@ and fake services.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from functools import partial
 import logging
@@ -145,7 +145,7 @@ def create_app(
     )
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         events.bind(asyncio.get_running_loop())
         if setup_vapoursynth:
             vsx.configure(cfg.tools.vs_plugins)

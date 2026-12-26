@@ -87,7 +87,7 @@ def test_place_file_moves_copies_and_wont_overwrite(tmp_path):
     assert again.error and "A file is already there" in again.error
     src.write_bytes(b"2")
     moved = place_file(src, tmp_path / "lib", move=True, overwrite=True)
-    assert moved.output == tmp_path / "lib" / "f.mkv" and moved.output.read_bytes() == b"2"  # pyright: ignore[reportOptionalMemberAccess]
+    assert moved.output == tmp_path / "lib" / "f.mkv" and moved.output.read_bytes() == b"2"
     assert not src.exists()
     assert not list((tmp_path / "lib").glob("*.partial"))
     assert place_file(src, tmp_path / "lib", move=True, overwrite=True).error
