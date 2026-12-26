@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import os
 from pathlib import Path
 import re
@@ -275,11 +275,30 @@ def rank_sources(path: Path, sources: list[Path]) -> list[tuple[Path, float]]:
 
 
 def _closest(path: Path, sources: list[Path]) -> _Rank | None:
-    """The one source a file is clearly named for: at least half its telling words, and more than any other."""
+    """The one source a file is clearly named for: at least half its telling words, and more than any other; or
+    else the only one that has every word of the file's title ("Heat.1995.en.srt" for a long release name)."""
     ranked = _rank(path, sources)
-    if not ranked or ranked[0].score < 0.5 or (len(ranked) > 1 and ranked[1].score >= ranked[0].score):
+    if ranked and ranked[0].score >= 0.5 and (len(ranked) == 1 or ranked[1].score < ranked[0].score):
+        return ranked[0]
+    title = _title_words(path.stem)
+    if all(w.isdigit() for w in title):  # "english.srt", "2.srt": nothing to go on
         return None
-    return ranked[0]
+    having = [r for r in ranked if set(title) <= names_.words(r.source.stem)]
+    return replace(having[0], shared=tuple(title)) if len(having) == 1 else None
+
+
+def _title_words(stem: str) -> list[str]:
+    """A subtitle or chapter file's words without what follows the title: track number, tags, one language."""
+    words = [w for w in re.split(r"[\W_]+", stem.casefold()) if w]
+    language = False
+    while words:
+        last = words[-1]
+        if not (last in _TAG_ALIASES or last in _NOISE_WORDS or re.fullmatch(r"track\d+|chapters?|qpf", last)):
+            if language or name_language(last) is None:
+                break
+            language = True
+        words.pop()
+    return [str(int(w)) if w.isdigit() else w for w in words]
 
 
 class _Numbered:

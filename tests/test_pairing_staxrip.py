@@ -394,3 +394,12 @@ def test_a_set_matched_by_hand_is_remembered_for_the_next_batch(tmp_path):
     assert [j.subtitles for j in found.jobs] == [[], [subs[0]], [subs[1]], [subs[2]]]
     assert set(found.how.values()) == {"learned"}
     assert found.detail[subs[0]] == "Named like t1_c2.srt, which you matched before"
+
+
+def test_a_short_subtitle_name_finds_its_movie_among_long_release_names():
+    heat = Path("Heat.1995.1080p.BluRay.REMUX.VC-1.TrueHD.5.1-GRP.mkv")
+    alien = Path("Alien.1979.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-OTHER.mkv")
+    subs = [Path("Heat.1995.en.srt"), Path("english.srt"), Path("Ronin.1998.en.srt")]
+    result = match_files(FileSets(sources=[heat, alien], subtitles=subs), MatchRules(scan_source_folder=False))
+    assert {j.source: j.subtitles for j in result.jobs} == {alien: [], heat: [subs[0]]}
+    assert sorted(result.unmatched.subtitles) == sorted(subs[1:])
