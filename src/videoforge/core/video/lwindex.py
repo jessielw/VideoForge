@@ -39,7 +39,7 @@ def make_index(media: Path, cachefile: Path, out=sys.stdout) -> None:
 
     partial = cachefile.with_name(cachefile.name + ".partial")
     partial.unlink(missing_ok=True)
-    clip = vs.core.lsmas.LWLibavSource(str(media), cachefile=str(partial))  # pyright: ignore[reportAttributeAccessIssue]
+    clip = vs.core.lsmas.LWLibavSource(str(media), cachefile=str(partial))  # ty: ignore[missing-attribute]
     frames = clip.num_frames
     del clip
     os.replace(partial, cachefile)

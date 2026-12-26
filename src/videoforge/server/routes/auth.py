@@ -110,7 +110,7 @@ async def save_settings(request: Request, response: Response, body: dict = Body(
     trust_cgnat = body.get("trust_cgnat", old.trust_cgnat if old else False)
     if not isinstance(trust_cgnat, bool):
         raise HTTPException(422, "trust_cgnat: expected true or false")
-    hashed = await asyncio.to_thread(hash_password, password) if password else old.password  # type: ignore[union-attr]
+    hashed = await asyncio.to_thread(hash_password, password) if password else old.password  # ty: ignore[missing-union-attribute]
     auth.save(
         AuthSettings(
             username.strip(),

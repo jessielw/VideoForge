@@ -241,7 +241,7 @@ class MatroskaFile:
         if not refs:
             raise NoCues(f"track {number} has no cue points")
         # A cue without a relative position (files before 2013) means scanning its cluster, once per cluster.
-        jobs = [(ref.cluster, ref.relative) for ref in refs if ref.relative is not None]
+        jobs: list[tuple[int, int | None]] = [(ref.cluster, ref.relative) for ref in refs if ref.relative is not None]
         jobs += [(cluster, None) for cluster in dict.fromkeys(r.cluster for r in refs if r.relative is None)]
 
         def fetch(job: tuple[int, int | None]) -> list[tuple[int, int, bytes, int | None]]:

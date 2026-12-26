@@ -94,7 +94,7 @@ uv run videoforge serve                  # the backend
 cd frontend && npm run dev               # http://localhost:5173, proxies /api
 uv run pytest -q                         # Python tests
 cd frontend && npm run check             # frontend checks
-uv run poe typecheck                     # basedpyright
+uv run poe typecheck                     # ty
 uv run poe lint                          # ruff
 uv run poe format                        # ruff fixes, then format
 ```

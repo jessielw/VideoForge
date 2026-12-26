@@ -24,6 +24,7 @@ import platform
 import queue
 import sys
 import threading
+from types import TracebackType
 from typing import TextIO
 
 from videoforge import version
@@ -125,8 +126,8 @@ def _watch_crashes(log_path: Path | None) -> None:
     global _crash_file
     log = logging.getLogger("videoforge")
 
-    def main_hook(kind: type[BaseException], value: BaseException, tb: object) -> None:
-        log.critical("Uncaught exception", exc_info=(kind, value, tb))  # type: ignore[arg-type]
+    def main_hook(kind: type[BaseException], value: BaseException, tb: TracebackType | None) -> None:
+        log.critical("Uncaught exception", exc_info=(kind, value, tb))
 
     def thread_hook(args: threading.ExceptHookArgs) -> None:
         if args.exc_type is not SystemExit and args.exc_value is not None:

@@ -67,6 +67,8 @@ def idle_seconds() -> float | None:
 
 
 def _windows() -> float | None:
+    if sys.platform != "win32":
+        return None
     import ctypes
     from ctypes import wintypes
 

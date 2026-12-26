@@ -26,7 +26,7 @@ def test_bus_delivers_by_type_in_order_and_survives_a_bad_subscriber(caplog):
     got.clear()
     stop()
     stop()  # twice is harmless
-    bus.emit(IndexFinished(spec=None, error="x"))  # pyright: ignore[reportArgumentType]
+    bus.emit(IndexFinished(spec=None, error="x"))
     assert got == []
 
 

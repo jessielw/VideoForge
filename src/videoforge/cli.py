@@ -413,7 +413,7 @@ def cmd_node(args: argparse.Namespace) -> int:
         "cache_dir": str(args.cache_dir.resolve()) if args.cache_dir else "",
     }
     known = None if said["hub"] or said["key"] else saved.load(settings.data_dir)
-    node = replace(known, **{k: v for k, v in said.items() if v}) if known else saved.NodeSettings(**said)
+    node = replace(known, **{k: v for k, v in said.items() if v}) if known else saved.NodeSettings(**said)  # ty: ignore[invalid-argument-type]
     problem = node.problem()
     if args.tray:
         if (said["hub"] or said["key"]) and problem:

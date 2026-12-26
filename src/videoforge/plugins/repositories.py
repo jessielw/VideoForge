@@ -6,7 +6,7 @@ credential. None is there until somebody adds one, since adding one is trusting 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
@@ -77,7 +77,7 @@ class RepositoriesFile:
             raise IndexProblem(f"{self.path} can't be read: {type(ex).__name__}") from None
 
     @contextmanager
-    def change(self) -> Iterator[RepositorySettings]:
+    def change(self) -> Generator[RepositorySettings]:
         """The settings to change; written when the block ends without an error."""
         with self._lock:
             settings = self.read()

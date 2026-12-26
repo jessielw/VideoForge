@@ -163,7 +163,7 @@ def _combed(clip) -> int:
     import vapoursynth as vs
 
     matched = vs.core.vivtc.VFM(vs.core.std.SetFieldBased(clip, 2), order=1, micout=1)
-    return sum(int(f.props["VFMMics"][1]) > fs._MI for f in matched.frames())  # pyright: ignore[reportIndexIssue, reportArgumentType]
+    return sum(int(f.props["VFMMics"][1]) > fs._MI for f in matched.frames())
 
 
 @needs_vs

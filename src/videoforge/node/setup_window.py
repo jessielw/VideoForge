@@ -86,7 +86,7 @@ def window(command: str, autostart: bool) -> Window:
     ctk.CTkLabel(head, text="", image=ctk.CTkImage(app_icon(), size=(36, 36))).grid(row=0, column=0, padx=(0, 12))
     title = ctk.CTkFont("Segoe UI", 18, "bold")
     ctk.CTkLabel(head, text="Run as a node", font=title, text_color=_TEXT).grid(row=0, column=1)
-    about = {"font": normal, "justify": "left", "wraplength": 540}
+    about: dict[str, Any] = {"font": normal, "justify": "left", "wraplength": 540}
     ctk.CTkLabel(
         frame,
         text="This computer runs jobs for another VideoForge, the hub. Its own page and queue are off meanwhile.",
@@ -107,7 +107,7 @@ def window(command: str, autostart: bool) -> Window:
         undo=True,
         font=ctk.CTkFont("Consolas", 13),
         fg_color=_CARD,
-        text_color=_TEXT,  # pyright: ignore[reportArgumentType] (its default is None, so it's taken for str | None)
+        text_color=_TEXT,  # ty: ignore[invalid-argument-type] (its default is None, so it's taken for str | None)
         border_color=_BORDER,
         border_width=1,
         corner_radius=8,
@@ -151,7 +151,7 @@ def window(command: str, autostart: bool) -> Window:
         shown.answer.update(node=asdict(node), autostart=login.get())
         root.destroy()
 
-    look = {"font": normal, "height": 34, "corner_radius": 8}
+    look: dict[str, Any] = {"font": normal, "height": 34, "corner_radius": 8}
     button = ctk.CTkButton(
         buttons,
         text="Run as a node",

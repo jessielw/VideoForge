@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Update the bundled qaac to 3.09.
 - Updated fastapi, niquests, and websockets.
+- Type checking is now done with ty instead of basedpyright. `uv run poe typecheck` still runs it.
 
 ### Fixed
 

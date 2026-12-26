@@ -89,7 +89,7 @@ def test_load_and_run(tmp_path, caplog):
         job_log=lambda job, line: lines.append((job, line)),
     )
     caller = threading.current_thread()
-    bus.emit(IndexFinished(spec=None))  # pyright: ignore[reportArgumentType]
+    bus.emit(IndexFinished(spec=None))
     bus.emit(QueueFinished((JobStatus.DONE,), 1.0, left=2))
     host.wait()
     assert (tmp_path / "data" / "good" / "ready").read_text() == "hi"

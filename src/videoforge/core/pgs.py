@@ -346,7 +346,7 @@ def _ycrcb(r: int, g: int, b: int, hd: bool) -> tuple[int, int, int]:
     y = kr * rn + (1 - kr - kb) * gn + kb * bn
     cr = (rn - y) / (2 * (1 - kr))
     cb = (bn - y) / (2 * (1 - kb))
-    return tuple(max(0, min(255, round(v))) for v in (16 + 219 * y, 128 + 224 * cr, 128 + 224 * cb))  # type: ignore[return-value]
+    return tuple(max(0, min(255, round(v))) for v in (16 + 219 * y, 128 + 224 * cr, 128 + 224 * cb))  # ty: ignore[invalid-explicit-return]
 
 
 def _scale(

@@ -2,6 +2,7 @@
 
 from dataclasses import replace as replace_settings
 import json
+from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
@@ -59,7 +60,7 @@ def _allowed(request: Request) -> None:
 def _inventory(request: Request) -> dict:
     s = request.app.state
     try:
-        result = s.plugin_manager.inventory(
+        result: dict[str, Any] = s.plugin_manager.inventory(
             s.plugins, s.saved.disabled_plugins, s.base_config.plugins, s.saved.plugin_settings
         )
     except (PluginError, OSError) as ex:
