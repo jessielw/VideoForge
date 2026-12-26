@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Update the bundled qaac to 3.09.
+
 ### Fixed
 
 - **Matched files** no longer says "No subtitles" for a source whose subtitles are inside it. The flag and its header now say "subtitle files", and hovering the flag says that tracks inside a source aren't counted.

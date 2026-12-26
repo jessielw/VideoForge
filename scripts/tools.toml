@@ -243,21 +243,21 @@ executables = { dee_shim = "dee_shim.exe" }
 
 [[tool]]
 name = "qaac"
-version = "v3.07"
+version = "v3.09"
 license = "Public domain and dependency licenses; see COPYING"
-source = "https://github.com/nu774/qaac/tree/v3.07"
+source = "https://github.com/nu774/qaac/tree/v3.09"
 purpose = "Apple AAC frontend; CoreAudioToolbox remains user supplied"
 [tool.windows]
-url = "https://github.com/nu774/qaac/releases/download/v3.07/qaac_3.07.zip"
-sha256 = "1fb3ab4aa81725e2607ac1b31afa0e13d2617ee6eb5900f5070c092f5271cbb3"
+url = "https://github.com/nu774/qaac/releases/download/v3.09/qaac_3.09.zip"
+sha256 = "54f6ce51d41e212fb6c70d94d507d2029082f6423a3f8f9b7b4873dca7d871f1"
 directory = "qaac"
-prefix = "qaac_3.07/x64"
+prefix = "qaac_3.09/x64"
 include = ["qaac64.exe", "libsoxr64.dll"]
 executables = { qaac = "qaac64.exe" }
 args = ["--help"] # --check needs the user-supplied Apple runtime.
 [[tool.notice]]
 file = "COPYING"
-url = "https://raw.githubusercontent.com/nu774/qaac/v3.07/COPYING"
+url = "https://raw.githubusercontent.com/nu774/qaac/v3.09/COPYING"
 sha256 = "ef1d7d9b16c7017851fac1e812113d0ddf50f98ba86916b994be433d90b8d187"
 
 [[tool]]
