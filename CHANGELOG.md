@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Update the bundled qaac to 3.09.
+- Updated fastapi, niquests, and websockets.
 
 ### Fixed
 
