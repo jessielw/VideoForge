@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Update VapourSynth to R83, with its GPU resize, `bob` and resize fixes. A field-based frame of odd height is now an error when resized, where R82 dropped its last row.
+
 ## [0.5.1] - 2026-12-26
 
 ### Changed
