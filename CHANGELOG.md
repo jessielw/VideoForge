@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.2] - 2026-12-29
 
 ### Added
 
@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Use VideoForge on this computer** in a node's tray keeps **Start when I log in** on if it was, and starts VideoForge at login instead of the node. It used to turn it off.
 - Update VapourSynth to R83, with its GPU resize, `bob` and resize fixes. A field-based frame of odd height is now an error when resized, where R82 dropped its last row.
+- Updated a few other backend deps.
 
 ### Fixed
 
