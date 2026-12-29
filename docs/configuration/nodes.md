@@ -49,7 +49,7 @@ The icon is gold while the node is connected and gray while it isn't. Its menu s
 - **Open the hub**: the hub's page in your browser.
 - **Start when I log in**: on if you left it ticked in the window. After an update, start the new version's VideoForge.exe once, and it's the one that starts from then on.
 - **Change hub or key…**: paste another command, such as after **New key…** on the hub. You can add `--work-dir` or `--cache-dir` to it here too.
-- **Use VideoForge on this computer**: stops being a node and opens the computer's own page and queue again.
+- **Use VideoForge on this computer**: stops being a node and starts the computer's own VideoForge again. If **Start when I log in** is on, that's what starts from then on.
 
 The node starts when you log in to Windows, not before. `videoforge node --tray` is the same thing from a terminal.
 

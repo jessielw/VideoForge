@@ -548,7 +548,7 @@ def _node_tray(settings: ServerSettings, node: NodeSettings | None, *, moved: bo
             autostart.turn(True, "node", "--tray", *where)  # from here: an update is in another folder
 
         def leave() -> None:
-            autostart.turn(False)
+            autostart.turn(autostart.current() is not None, "serve", "--tray", *where)  # still at login, if it was
             saved.save(settings.data_dir, replace(node, on=False))
 
         def ask(agent: Agent) -> bool:

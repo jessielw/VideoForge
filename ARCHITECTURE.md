@@ -161,6 +161,7 @@ src/videoforge/
   applog.py              The app log (stdlib logging under "videoforge"): <data dir>/logs, a file per session
   cli.py                 `videoforge serve` (prints its address), plus node/validate/plan/run
   usage.py               How busy this computer is (psutil): CPU, memory, the CPU's temperature where it's told
+  windowed.py            `python -m videoforge` without a console: errors at the start are shown in a box
   autostart.py           Start VideoForge or a node at login (Windows' Run key), and start VideoForge again as something else
   tray.py                `serve --tray`: a tray icon (pystray; the `desktop` extra) that opens the browser tab and
                          quits; uvicorn on the main thread

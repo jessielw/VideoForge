@@ -154,9 +154,17 @@ def test_the_tray_becomes_a_node_and_goes_back(switching, tmp_path, monkeypatch)
     assert cli.main(serve) == 0
     assert switching.agents == [(HUB, "encoder 1")]
     assert switching.started[1:] == [("serve", "--tray", *switching.where)]
-    assert saved.load(tmp_path) == replace(NODE, on=False) and switching.registry == {}
+    assert saved.load(tmp_path) == replace(NODE, on=False)
+    assert " serve --tray " in switching.registry[autostart.NAME]  # it started at login, and still does
     switching.answer = None  # the window closed: it stays VideoForge
     assert cli.main(serve) == 1 and len(switching.started) == 2
+
+
+def test_leaving_a_node_that_does_not_start_at_login(switching, tmp_path):
+    saved.save(tmp_path, NODE)
+    switching.tray = lambda _agent, *, leave, **_: leave() or True
+    assert cli.main(["node", "--tray", *switching.where]) == 0
+    assert switching.started and switching.registry == {}
 
 
 def test_a_node_started_in_the_tray(switching, tmp_path):

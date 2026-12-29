@@ -74,7 +74,7 @@ def test_the_menu_offers_plugin_changes_only_on_the_network(tmp_path, monkeypatc
     monkeypatch.setattr(tray, "_message_box", lambda *args, **kwargs: True)
     monkeypatch.setattr(tray, "_in_dialog_thread", lambda _title, action: action())
     monkeypatch.setattr(uvicorn.Server, "run", lambda _: None)
-    item, login = "Allow plugin changes from the page", [False]
+    item, login = "Allow plugin changes", [False]
 
     def shown(host, preference):
         settings = ServerSettings(host=host)

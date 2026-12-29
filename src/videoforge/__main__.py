@@ -1,6 +1,6 @@
 """`python -m videoforge`: the same as the `videoforge` command (the portable build's launcher runs this)."""
 
-from videoforge import main
+from videoforge.windowed import run
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run())

@@ -394,7 +394,7 @@ def run_tray(
 
         menu.append(
             pystray.MenuItem(
-                "Allow plugin changes from the page",
+                "Allow plugin changes",
                 lambda: ask(_PLUGINS_TITLE, plugin_changes),
                 checked=lambda _: settings.can_manage_plugins,
                 enabled=plugin_preference is not None,

@@ -141,9 +141,7 @@
   {#if inventory}
     <p class="break-all text-xs text-muted-foreground">Plugin folder: <code>{inventory.folder}</code></p>
     {#if !inventory.management_enabled}<p class="text-xs text-muted-foreground">
-        Installing and removing plugins is off on this server. To turn it on, tick <b
-          >Allow plugin changes from the page</b
-        >
+        Installing and removing plugins is off on this server. To turn it on, tick <b>Allow plugin changes</b>
         in the Windows tray, or start VideoForge with <code>--plugin-management</code>.
       </p>{/if}
     <div class="divide-y divide-border/60 rounded-xl border bg-card">
