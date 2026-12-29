@@ -1,5 +1,5 @@
 // VideoForge.exe, the portable build's launcher: runs its own Python on `videoforge serve --tray`
-// (or on the arguments given), with VIDEOFORGE_ROOT set to its folder so videoforge.toml, tools/ and
+// (with the options given, or another command given), with VIDEOFORGE_ROOT set to its folder so videoforge.toml, tools/ and
 // the frontend are found there. Built by scripts/build_portable.py with the csc.exe Windows ships.
 using System;
 using System.Diagnostics;
@@ -20,7 +20,7 @@ static class Launcher
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
-        string[] command = args.Length > 0 ? args : new[] { "serve", "--tray" };
+        string[] command = Command(args);
         var info = new ProcessStartInfo(python)
         {
             Arguments = "-m videoforge " + string.Join(" ", command.Select(Quote)),
@@ -39,6 +39,14 @@ static class Launcher
                 MessageBoxIcon.Error);
             return 1;
         }
+    }
+
+    // Options alone are serve's. serve always gets the tray: without a console, nothing else shows it runs.
+    static string[] Command(string[] args)
+    {
+        if (args.Length > 0 && args[0] != "serve" && !args[0].StartsWith("-")) return args;
+        var options = args.Where((arg, i) => arg != "--tray" && !(i == 0 && arg == "serve"));
+        return new[] { "serve", "--tray" }.Concat(options).ToArray();
     }
 
     static string Quote(string arg)

@@ -53,7 +53,7 @@ def _allowed(request: Request) -> None:
         raise HTTPException(
             403,
             "Installing and removing plugins is off on this server. "
-            "Start VideoForge with --plugin-management to turn it on",
+            "Tick Allow plugin changes from the page in the Windows tray, or start VideoForge with --plugin-management",
         )
 
 

@@ -40,15 +40,27 @@ def current() -> str | None:
         return None
 
 
+def follow_update() -> None:
+    """Start this VideoForge's app at login when another one's is set (an update is in another folder), with the
+    options it had: this run's own may be meant for once."""
+    _, serve, options = (current() or "").partition(" serve --tray")
+    if serve:
+        _set(subprocess.list2cmdline(command()) + serve + options)
+
+
 def turn(on: bool, *args: str) -> None:
     """Start VideoForge with these arguments at login, or don't."""
+    _set(subprocess.list2cmdline(command(*args)) if on else None)
+
+
+def _set(line: str | None) -> None:
     if sys.platform != "win32":
         return
     import winreg
 
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
-        if on:
-            winreg.SetValueEx(key, NAME, 0, winreg.REG_SZ, subprocess.list2cmdline(command(*args)))
+        if line is not None:
+            winreg.SetValueEx(key, NAME, 0, winreg.REG_SZ, line)
         else:
             try:
                 winreg.DeleteValue(key, NAME)

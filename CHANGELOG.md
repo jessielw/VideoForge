@@ -6,9 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The Windows tray has two more options, so they no longer need the command line:
+  - **Allow plugin changes from the page**, shown while network access is on. It applies at once and is remembered. `--plugin-management` and `VIDEOFORGE_PLUGIN_MANAGEMENT` still win over it.
+  - **Start when I log in**, which a node's tray already had. It starts VideoForge with the options it's running with.
+
 ### Changed
 
 - Update VapourSynth to R83, with its GPU resize, `bob` and resize fixes. A field-based frame of odd height is now an error when resized, where R82 dropped its last row.
+
+### Fixed
+
+- VideoForge.exe keeps its tray icon when started with options. `VideoForge.exe serve --plugin-management` ran without an icon, and `VideoForge.exe --plugin-management` didn't start at all.
+- The tray's **Enable network access…** changes to **Disable network access…** as soon as you confirm it, not after another click.
 
 ## [0.5.1] - 2026-12-26
 

@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import sys
+from types import SimpleNamespace
+
 from test_server import make_client
+import uvicorn
 
 from videoforge import tray
+from videoforge.server.settings import ServerSettings
 
 
 def test_app_icon_is_the_favicon_shape():
@@ -27,6 +32,68 @@ def test_network_access_preference_requires_confirmation_to_enable(tmp_path, mon
 
     tray._toggle_network_access(preference)
     assert not preference.exists()
+
+
+def test_plugin_changes_need_confirmation_and_apply_at_once(tmp_path, monkeypatch):
+    preference, settings = tmp_path / "tray-plugin-changes", ServerSettings(host="0.0.0.0")  # noqa: S104
+    monkeypatch.setattr(tray, "_message_box", lambda *args, **kwargs: False)
+    tray._toggle_plugin_changes(preference, settings)
+    assert not preference.exists() and not settings.can_manage_plugins
+
+    monkeypatch.setattr(tray, "_message_box", lambda *args, **kwargs: True)
+    tray._toggle_plugin_changes(preference, settings)
+    assert preference.is_file() and settings.can_manage_plugins
+
+    tray._toggle_plugin_changes(preference, settings)
+    assert not preference.exists() and not settings.can_manage_plugins
+
+
+def test_the_menu_offers_plugin_changes_only_on_the_network(tmp_path, monkeypatch):
+    icons = []
+
+    class Icon:
+        def __init__(self, _name, _icon, _title, menu):
+            self.menu = {item[0]: SimpleNamespace(click=item[1], **item[2]) for item in menu if item}
+            self.redrawn = 0
+            icons.append(self)
+
+        def update_menu(self):
+            self.redrawn += 1
+
+        def run_detached(self):
+            pass
+
+        def stop(self):
+            pass
+
+    menu = type("Menu", (), {"__new__": lambda _cls, *items: items, "SEPARATOR": None})
+    fake = SimpleNamespace(Icon=Icon, Menu=menu, MenuItem=lambda text, action, **kw: (text, action, kw))
+    monkeypatch.setitem(sys.modules, "pystray", fake)
+    monkeypatch.setattr(tray, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(tray, "_steady_tray_menu", lambda _: None)
+    monkeypatch.setattr(tray, "_message_box", lambda *args, **kwargs: True)
+    monkeypatch.setattr(tray, "_in_dialog_thread", lambda _title, action: action())
+    monkeypatch.setattr(uvicorn.Server, "run", lambda _: None)
+    item, login = "Allow plugin changes from the page", [False]
+
+    def shown(host, preference):
+        settings = ServerSettings(host=host)
+        app = SimpleNamespace(state=SimpleNamespace(settings=settings))
+        starts = (lambda: login[0], lambda on: login.__setitem__(0, on))
+        assert tray.run_tray(app, host, 0, "", plugin_preference=preference, autostart=starts) == 0
+        return icons[-1]
+
+    local = shown("127.0.0.1", tmp_path / "kept").menu
+    assert item not in local
+    local["Start when I log in"].click()
+    assert login == [True] and local["Start when I log in"].checked(None)
+
+    everywhere = "0.0.0.0"  # noqa: S104 (a setting, not a bind)
+    assert not shown(everywhere, None).menu[item].enabled  # an option says
+    icon = shown(everywhere, tmp_path / "kept")
+    assert icon.menu[item].enabled and not icon.menu[item].checked(None)
+    icon.menu[item].click()
+    assert icon.menu[item].checked(None) and icon.redrawn == 1  # its tick shows the next time it's opened
 
 
 def test_one_tray_dialog_at_a_time(monkeypatch):

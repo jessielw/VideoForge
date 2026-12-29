@@ -263,12 +263,39 @@ def _machine_hostnames() -> list[str]:
     return [labels[0], name] if len(labels) > 1 else [name]
 
 
-def _serve_tray(settings: ServerSettings, url: str, *, lan_preference: Path | None, where: list[str]) -> int:
+def _serve_options(args: argparse.Namespace) -> list[str]:
+    """serve's options as given, to start it the same way at login. Its variables are there then too, except that a
+    folder has to be a full path."""
+    out: list[str] = []
+    if args.host != _env("HOST"):
+        out += ["--host", args.host]
+    if args.port != int(_env("PORT", "8765") or 0):
+        out += ["--port", str(args.port)]
+    for host in args.allow_host:
+        out += ["--allow-host", host]
+    for origin in args.allow_origin:
+        out += ["--allow-origin", origin]
+    if args.plugin_management is not None:
+        out.append("--plugin-management" if args.plugin_management else "--no-plugin-management")
+    if args.data_dir:
+        out += ["--data-dir", str(args.data_dir.resolve())]
+    return out
+
+
+def _serve_tray(
+    settings: ServerSettings,
+    url: str,
+    *,
+    lan_preference: Path | None,
+    plugin_preference: Path | None,
+    where: list[str],
+    options: list[str],
+) -> int:
     """The tray: one per data folder (a second launch prints the first one's address), on the next free port when
-    the default is taken by something else."""
+    the default is taken by something else. options: what it's started with at login."""
     import time
 
-    from videoforge import applog
+    from videoforge import applog, autostart
     from videoforge.instance import InstanceLock, find_free_port
     from videoforge.server.app import create_app
     from videoforge.tray import run_tray
@@ -292,6 +319,9 @@ def _serve_tray(settings: ServerSettings, url: str, *, lan_preference: Path | No
     try:
         port = find_free_port(settings.host, settings.port)
         applog.setup(settings.data_dir)
+        windows = sys.platform == "win32"
+        if windows:
+            autostart.follow_update()
         if port != settings.port:
             import logging
 
@@ -314,14 +344,19 @@ def _serve_tray(settings: ServerSettings, url: str, *, lan_preference: Path | No
             port,
             url,
             lan_preference=lan_preference,
+            plugin_preference=plugin_preference,
             network_url=network_url,
-            as_node=as_node if sys.platform == "win32" else None,
+            as_node=as_node if windows else None,
+            autostart=(
+                lambda: autostart.current() is not None,
+                lambda on: autostart.turn(on, "serve", "--tray", *options),
+            )
+            if windows
+            else None,
         )
     finally:
         lock.release()
     if switched:
-        from videoforge import autostart
-
         autostart.start("node", "--tray", *where)
     return code
 
@@ -358,6 +393,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
         lan_preference = settings.data_dir / "tray-lan-enabled"
         if lan_preference.is_file():
             settings.host = "0.0.0.0"  # noqa: S104 (explicitly enabled in the tray)
+    plugin_preference = None
+    if args.tray and sys.platform == "win32" and plugin_management is None:
+        plugin_preference = settings.data_dir / "tray-plugin-changes"
+        if plugin_preference.is_file():
+            settings.plugin_management = True
     url = _server_url(_WILDCARD_HOSTS.get(settings.host, settings.host), settings.port)
     if _already_running(url):
         return 0
@@ -366,7 +406,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
             settings,
             url,
             lan_preference=lan_preference,
+            plugin_preference=plugin_preference,
             where=["--data-dir", str(settings.data_dir)] if args.data_dir else [],
+            options=_serve_options(args),
         )
     from videoforge import applog
 
