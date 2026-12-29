@@ -23,7 +23,7 @@ Get the address from the repository's maker. It usually looks like one of these:
 | Gitea | `https://HOST/OWNER/REPOSITORY/raw/branch/main/plugins/plugins.json` | If private: one with **repository: Read** |
 | A web server | Where `plugins.json` is | None |
 
-On a server that other devices reach, including Docker, plugins can't be changed from the page until you allow it: start VideoForge with `--plugin-management`, or set `VIDEOFORGE_PLUGIN_MANAGEMENT=true`. Set up a [login](configuration/login.md) first.
+On a server that other devices reach, including Docker, plugins can't be changed from the page until you allow it. Set up a [login](configuration/login.md) first. Then tick **Allow plugin changes** in the [Windows tray](getting-started/windows.md#plugin-changes), start VideoForge with `--plugin-management`, or set `VIDEOFORGE_PLUGIN_MANAGEMENT=true`.
 
 ## Update
 

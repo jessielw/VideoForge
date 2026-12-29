@@ -24,6 +24,10 @@ The release builder runs indexing, preview, video/audio encoding and MKV/MP4 mux
 
 VideoForge.exe starts VideoForge in the tray. Choose **Open VideoForge** from the tray icon to open the page in your default browser, or **Quit** to stop it. Closing the browser tab leaves it running, including its active encodes. Starting VideoForge.exe again changes nothing: use the icon that's already in the tray.
 
+Tick **Start when I log in** in the tray menu to have VideoForge start with Windows. It starts with the options it had when you ticked it. After an update, start the new version's VideoForge.exe once, and it's the one that starts from then on.
+
+VideoForge.exe takes the [options of `serve`](../reference/cli.md#serve), such as `VideoForge.exe --port 9000`, and always runs in the tray. If it can't start, it shows why.
+
 A browser does not reveal a dropped file's path. In Explorer select the files, press **Ctrl+Shift+C** (Copy as path), then **Ctrl+V** in a path field.
 
 For a console session, open a terminal in the extracted folder:
@@ -49,6 +53,12 @@ VideoForge starts with access limited to this PC. To share it on a trusted netwo
 The [login](../configuration/login.md) is off by default: anyone who can reach the port can control VideoForge and browse the files available to it. Turn it on under Settings › Access, keep VideoForge on a trusted network, and avoid forwarding its port through your router. To return to access from this PC only, choose **Disable network access…** and restart VideoForge.
 
 The tray remembers your choice as an empty file named `tray-lan-enabled` in the VideoForge data folder (`%APPDATA%\VideoForge` unless you moved it with `--data-dir`). Creating or deleting that file while VideoForge is closed does the same as the menu. If you already set `VIDEOFORGE_HOST` or launch with `--host`, that setting controls the listening address. The network-enabled tray accepts the PC's hostname automatically. For other names such as a custom DNS alias, use `VIDEOFORGE_ALLOW_HOST` or `--allow-host`.
+
+### Plugin changes
+
+While VideoForge listens on the network, plugins can't be installed, removed or configured from the page, on this PC either. To allow it, turn on the [login](../configuration/login.md), then tick **Allow plugin changes** in the tray menu and reload the page. Plugins run their own code on this PC, so without the login anyone who can reach the port could install one.
+
+It applies at once and is remembered, as an empty file named `tray-plugin-changes` in the data folder, also when you turn network access off and on again. The item is greyed out when `--plugin-management`, `--no-plugin-management` or `VIDEOFORGE_PLUGIN_MANAGEMENT` decides it.
 
 ## Run as a node
 

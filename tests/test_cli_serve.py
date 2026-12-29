@@ -10,7 +10,16 @@ from fastapi.testclient import TestClient
 import pytest
 import uvicorn
 
-from videoforge import cli
+from videoforge import autostart, cli
+
+
+@pytest.fixture(autouse=True)
+def run_key(monkeypatch):
+    """What starts at login, without touching this computer's."""
+    lines: list[str | None] = [None]
+    monkeypatch.setattr(autostart, "current", lambda: lines[-1])
+    monkeypatch.setattr(autostart, "_set", lines.append)
+    return lines
 
 
 @pytest.mark.parametrize("interrupt", [True, False], ids=["ctrl-c", "api-shutdown"])
@@ -151,7 +160,7 @@ def test_windows_tray_network_access(tmp_path, monkeypatch, mode):
     network = mode in {"enabled", "legacy-env"}
     seen = []
 
-    def run_tray(app, host, port, url, *, lan_preference, network_url, as_node):
+    def run_tray(app, host, port, url, *, lan_preference, network_url, **_):
         seen.append(host)
         assert port == 8766 and url == "http://127.0.0.1:8766"
         assert lan_preference == (None if mode in {"host-override", "legacy-env"} else preference)
@@ -179,3 +188,46 @@ def test_windows_tray_network_access(tmp_path, monkeypatch, mode):
         argv.extend(["--host", "127.0.0.1"])
     assert cli.main(argv) == 0
     assert seen == (["0.0.0.0"] if network else ["127.0.0.1"])  # noqa: S104
+
+
+@pytest.fixture
+def tray_run(tmp_path, monkeypatch):
+    """`serve --tray` on Windows with these options: its settings, and what the tray was given."""
+    monkeypatch.setattr(cli, "sys", SimpleNamespace(platform="win32"))
+    for name in ("HOST", "PORT", "DATA_DIR", "PLUGIN_MANAGEMENT"):
+        monkeypatch.delenv(f"VIDEOFORGE_{name}", raising=False)
+    monkeypatch.setattr("videoforge.instance.find_free_port", lambda host, port: port)
+    given = {}
+    monkeypatch.setattr("videoforge.tray.run_tray", lambda *_, **kw: given.update(kw) or 0)
+
+    def run(*options):
+        return _serve_settings(monkeypatch, ["--tray", "--data-dir", str(tmp_path), *options]), given
+
+    return run
+
+
+def test_the_tray_keeps_allowing_plugin_changes_on_the_network(tray_run, tmp_path):
+    network = ("--host", "0.0.0.0")  # noqa: S104 (a setting, not a bind)
+    preference = tmp_path / "tray-plugin-changes"
+    settings, given = tray_run(*network)
+    assert not settings.can_manage_plugins and given["plugin_preference"] == preference
+    preference.touch()
+    assert tray_run(*network)[0].can_manage_plugins
+    settings, given = tray_run(*network, "--no-plugin-management")  # an option wins, and the tray can't change it
+    assert not settings.can_manage_plugins and given["plugin_preference"] is None
+
+
+def test_the_tray_starts_at_login_with_its_options(tray_run, tmp_path, run_key):
+    is_on, turn = tray_run("--port", "9001", "--allow-host", "tower.local", "--plugin-management")[1]["autostart"]
+    assert not is_on()
+    turn(True)
+    options = f"--port 9001 --allow-host tower.local --plugin-management --data-dir {tmp_path}"
+    assert is_on() and run_key[-1].endswith(f" serve --tray {options}")
+
+    # An update is in another folder: its first start takes over, and keeps the options
+    run_key.append(f'"C:\\Old one\\VideoForge.exe" serve --tray {options}')
+    tray_run()
+    assert "Old one" not in run_key[-1] and run_key[-1].endswith(f" serve --tray {options}")
+    turn(False)
+    tray_run()
+    assert run_key[-1] is None

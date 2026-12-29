@@ -26,7 +26,6 @@ from videoforge.core.video.settings import FilterCategory, FilterStep, SourceFil
 TOOLS = PROJECT_ROOT / "tools"
 PLUGINS = TOOLS / "vs-plugins"
 FFMPEG = shutil.which("ffmpeg")
-vsx.configure(PLUGINS)
 
 needs_vs = pytest.mark.skipif(
     FFMPEG is None or not (PLUGINS / "vivtc.dll").exists(), reason="needs ffmpeg and tools/vs-plugins"

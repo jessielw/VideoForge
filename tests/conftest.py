@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
 
+from videoforge.core.config import PROJECT_ROOT
 from videoforge.core.jobs import ProbedInputs
 from videoforge.core.models import (
     AudioCodec,
@@ -17,7 +19,22 @@ from videoforge.core.models import (
     SubTrack,
     VideoInfo,
 )
+from videoforge.core.video.vs import PLUGIN_ENV, configure
 from videoforge.rule_sets.manual import ManualRuleSet
+
+configure(PROJECT_ROOT / "tools" / "vs-plugins")  # before any test file: one may load VapourSynth as it's imported
+
+
+@pytest.fixture(autouse=True)
+def vs_plugin_folder():
+    """An app a test starts sets VapourSynth's plugin folder for the whole process, and VapourSynth reads it once:
+    left at a test's own folder, whichever test loads the first clip after it finds no plugins."""
+    before = os.environ.get(PLUGIN_ENV)
+    yield
+    if before is None:
+        os.environ.pop(PLUGIN_ENV, None)
+    else:
+        os.environ[PLUGIN_ENV] = before
 
 
 @pytest.fixture(scope="session")

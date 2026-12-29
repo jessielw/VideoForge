@@ -17,7 +17,7 @@ To install from a web address and be told about new versions, add a [plugin repo
 
 ZIP previews and installation never import Python or install packages. Code executes when the app next starts, with the same file and network access as VideoForge. The installer accepts a manifest at the ZIP root or in one enclosing folder, up to 50 MiB compressed, 250 MiB extracted and 5,000 entries. Invalid paths, links, encrypted files, duplicate names and Windows case collisions are rejected.
 
-Web management defaults to enabled for loopback bindings and disabled for non-loopback bindings, including Docker's `0.0.0.0`. Use `serve --plugin-management` to enable it explicitly, or `--no-plugin-management` to disable it. This startup permission is not included in configuration backups. Folder plugins can still be installed manually when web management is disabled.
+Web management defaults to enabled for loopback bindings and disabled for non-loopback bindings, including Docker's `0.0.0.0`. Tick **Allow plugin changes** in the [Windows tray](getting-started/windows.md#plugin-changes) or use `serve --plugin-management` to enable it explicitly, or `--no-plugin-management` to disable it. This permission is not included in configuration backups. Folder plugins can still be installed manually when web management is disabled.
 
 ## A plugin
 

@@ -2,7 +2,7 @@
 extra, pystray). The way Reclaimerr runs: uvicorn on the main thread, the icon detached.
 
 The icon opens the browser page and, on Windows, can save a choice to allow network access at the next launch,
-or make this computer a node of another VideoForge. `run_node_tray` is the icon a node has.
+allow plugin changes while on the network, start VideoForge at login, or make this computer a node of another one. `run_node_tray` is the icon a node has.
 Quit, the page's Shut down and Ctrl+C stop everything; the server's shutdown runs to the end (it cancels a
 running job, which stays cancelled).
 """
@@ -22,6 +22,7 @@ import uvicorn
 
 if TYPE_CHECKING:
     from videoforge.node.agent import Agent
+    from videoforge.server.settings import ServerSettings
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +141,31 @@ def _toggle_network_access(preference: Path) -> None:
     except OSError as exc:
         logger.warning("Could not save the network access setting: %s", exc)
         _message_box(title, f"Could not save the network access setting.\n\n{exc}")
+
+
+_PLUGINS_TITLE = "VideoForge plugin changes"
+
+
+def _toggle_plugin_changes(preference: Path, settings: ServerSettings) -> None:
+    """Kept for the next start, and at once: the server asks its settings at each request."""
+    title = _PLUGINS_TITLE
+    try:
+        if settings.can_manage_plugins:
+            settings.plugin_management = None  # off while on the network; first, whatever becomes of the file
+            preference.unlink(missing_ok=True)
+        elif _message_box(
+            title,
+            "Allow plugins to be installed, removed and configured from the page while network access is on?\n\n"
+            "Plugins run their own code on this computer. Unless you turn on the login (Settings > Access), anyone "
+            "who can reach VideoForge's port can install one.\n\n"
+            "OK allows it now and the next time you start VideoForge. Reload the page to see it.",
+            confirm=True,
+        ):
+            preference.touch()
+            settings.plugin_management = True
+    except OSError as exc:
+        logger.warning("Could not save the plugin changes setting: %s", exc)
+        _message_box(title, f"Could not save the plugin changes setting.\n\n{exc}")
 
 
 NODE_TITLE = "Run VideoForge as a node"  # setup_window's too: a second click finds it by this
@@ -301,11 +327,15 @@ def run_tray(
     url: str,
     *,
     lan_preference: Path | None = None,
+    plugin_preference: Path | None = None,
     network_url: str | None = None,
     as_node: Callable[[], bool] | None = None,
+    autostart: tuple[Callable[[], bool], Callable[[bool], None]] | None = None,
 ) -> int:
     """Serve `app` with a tray icon until Quit, the page's Shut down or Ctrl+C. Returns the exit code.
-    as_node: asks which node to run as; True once it's set, and this ends for it."""
+    plugin_preference: where allowing plugin changes on the network is kept; None when an option or variable says.
+    as_node: asks which node to run as; True once it's set, and this ends for it.
+    autostart: whether it starts at login, and to set that."""
     if problem := unavailable():
         print(problem)
         return 1
@@ -335,6 +365,16 @@ def run_tray(
 
         _in_dialog_thread("Quit VideoForge", confirm)
 
+    def ask(title: str, action: Callable[[], None]) -> None:
+        """A dialog's change, then the menu again: pystray only redraws it as the click returns."""
+
+        def run() -> None:
+            action()
+            if tray is not None:
+                tray.update_menu()
+
+        _in_dialog_thread(title, run)
+
     menu = [pystray.MenuItem("Open VideoForge", open_page, default=True)]
     if network_url and network_url != url:
         menu.append(pystray.MenuItem(f"Open {network_url}", lambda: webbrowser.open(network_url)))
@@ -342,7 +382,29 @@ def run_tray(
         menu.append(
             pystray.MenuItem(
                 lambda _: "Disable network access…" if lan_preference.is_file() else "Enable network access…",
-                lambda: _in_dialog_thread(_NETWORK_TITLE, lambda: _toggle_network_access(lan_preference)),
+                lambda: ask(_NETWORK_TITLE, lambda: _toggle_network_access(lan_preference)),
+            )
+        )
+    if sys.platform == "win32" and not app.state.settings.is_loopback:  # always allowed on this computer only
+        settings = app.state.settings
+
+        def plugin_changes() -> None:
+            if plugin_preference is not None:
+                _toggle_plugin_changes(plugin_preference, settings)
+
+        menu.append(
+            pystray.MenuItem(
+                "Allow plugin changes",
+                lambda: ask(_PLUGINS_TITLE, plugin_changes),
+                checked=lambda _: settings.can_manage_plugins,
+                enabled=plugin_preference is not None,
+            )
+        )
+    if autostart is not None:
+        is_on, turn = autostart
+        menu.append(
+            pystray.MenuItem(
+                "Start when I log in", lambda: _told(lambda: turn(not is_on()))(), checked=lambda _: is_on()
             )
         )
     if as_node is not None:

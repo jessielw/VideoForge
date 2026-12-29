@@ -53,7 +53,6 @@ from videoforge.core.video.settings import (
 TOOLS = PROJECT_ROOT / "tools"
 PLUGINS = TOOLS / "vs-plugins"
 FFMPEG = shutil.which("ffmpeg")
-vsx.configure(PLUGINS)  # before any clip loads in this test process
 INVERT = FilterStep(FilterCategory.CUSTOM, "Invert", "clip = clip.std.Invert()")
 
 
