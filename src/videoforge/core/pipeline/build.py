@@ -634,6 +634,7 @@ def video_steps(
         dolby_vision = home / hdr.DV_RPU  # edited for the job's crop and resize
         rpu, width, height = dolby_vision, v.width, v.height
         order = [s.category.value for s in spec.video.filters if s.category.value in ("crop", "resize")]
+        resize_args = f" {r.args}" if (r := spec.video.resize) is not None and r.args else ""  # not in its repr
 
         def edit_rpu(log: LogFn) -> None:
             hdr.edit_rpu(app.tools.dovi_tool, dv_source, rpu, spec.video, width, height, log, dv_profile)
@@ -649,7 +650,7 @@ def video_steps(
                 call=edit_rpu,
                 outputs=(rpu,),
                 inputs=(dv_source,),
-                key=f"{width}x{height} {spec.video.crop} {spec.video.resize} {order} {dv_profile}",
+                key=f"{width}x{height} {spec.video.crop} {spec.video.resize} {order} {dv_profile}{resize_args}",
                 weight=0.2,
             ),
             Step(

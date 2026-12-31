@@ -48,6 +48,7 @@ from videoforge.core.video.settings import (
     ar_error,
     fit_height,
     fit_width,
+    resize_args,
 )
 
 TOOLS = PROJECT_ROOT / "tools"
@@ -648,6 +649,46 @@ def test_keep_ar_resize_follows_the_crop():
     assert not fixed.fit_resize(1920, 1080) and fixed.resize.height == 720
     old = from_json(Resize, {"width": 1280, "height": 544, "kernel": "Spline36"})  # saved before keep_ar
     assert not old.keep_ar and old.mod == 2
+
+
+def test_resize_arguments_go_in_the_call():
+    """Extra arguments follow the width and height; the src_ ones are the picture the aspect ratio is taken from."""
+    s = VideoSettings(crop=Crop(0, 276, 0, 276), resize=Resize(1920, 804, args=" src_top=1,src_height = 1606, "))
+    assert script_parts(s, Path("a.mkv"), Path("w"))[1][-1] == (
+        "clip = core.resize.Spline36(clip, width=1920, height=804, src_top=1, src_height=1606)"
+    )
+    assert s.output_size(3840, 2160) == (1920, 804) and s.resize_input(3840, 2160) == (3840, 1606)
+    assert s.output_sar(3840, 2160) == 1
+    s.resize = Resize(1920, 0, keep_ar=True, args="src_height=1500.5")
+    assert s.fit_resize(3840, 2160) and s.resize.height == 750
+    s.resize = Resize(1920, 804, args="src_width=1920")  # half the width stretched to all of it
+    assert s.output_sar(3840, 2160) == Fraction(1920 * 804, 1608 * 1920)
+    text = Resize(1280, 720, "Bicubic", args="filter_param_a=-.5, dither_type='a, b'")
+    assert resize_args(text.args) == {"filter_param_a": "-.5", "dither_type": "'a, b'"}
+    assert "args" not in repr(text)  # an older job's Dolby Vision step keeps its key
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        "src_top",
+        "1",
+        "src_top=1 src_left=2",
+        "src_top=1,,src_left=2",
+        "src_top=01",
+        "src_top=vs.RGB24",
+        "src_top=1)",
+        "dither_type='a\\'",
+        "width=1280",
+        "src_top=1, src_top=2",
+        "src_top='1'",
+        "src_height=0",
+        "src_width=-2",
+    ],
+)
+def test_bad_resize_arguments_are_refused(args):
+    with pytest.raises(ValueError, match="Resize argument"):
+        from_json(Resize, {"width": 1280, "height": 720, "args": args})
 
 
 def test_old_filters_text_becomes_a_custom_step():

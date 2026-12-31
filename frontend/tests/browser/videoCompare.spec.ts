@@ -646,3 +646,26 @@ test('queueing a job keeps the preview on screen, and it waits for a click the n
   await expect(frame).toBeVisible()
   expect(errors).toEqual([])
 })
+
+test('the resize takes extra arguments, and saves only ones it can use', async ({ page }) => {
+  const { errors } = await fixture(page)
+  const saved: (string | undefined)[] = []
+  page.on('request', (r) => {
+    if (r.method() !== 'GET' && r.url().endsWith('/api/jobs/job-0')) saved.push(r.postDataJSON().video?.resize?.args)
+  })
+  const section = page.locator('[data-filter-section="resize"]')
+  await section.getByRole('checkbox', { name: 'Resize', exact: true }).click()
+  const args = section.getByRole('textbox', { name: 'Extra arguments', exact: true })
+  await args.fill('width=2')
+  await args.press('Enter')
+  await expect(section.getByText('width is already in the call. Not saved yet.')).toBeVisible()
+  await expect(args).toHaveAttribute('aria-invalid', 'true')
+  await args.fill('src_top=1, src_height=1606')
+  await expect(args).toHaveAttribute('aria-invalid', 'false')
+  await args.press('Enter')
+  await expect.poll(() => saved.at(-1)).toBe('src_top=1, src_height=1606')
+  await expect(args).toHaveValue('src_top=1, src_height=1606')
+  expect(saved).not.toContain('width=2')
+  if (process.env.RESIZE_SHOT) await section.screenshot({ path: process.env.RESIZE_SHOT })
+  expect(errors).toEqual([])
+})

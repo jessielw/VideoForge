@@ -85,7 +85,7 @@ When VideoForge encoded the video:
   "source_filter": "ffms2", // "ffms2" | "lsmash" | "bestsource"
   "pulldown": false, // the source's pulldown flags applied (BestSource or L-SMASH)
   "crop": { "left": 0, "top": 140, "right": 0, "bottom": 140 },
-  "resize": null, // or { "width", "height", "kernel" }
+  "resize": null, // or { "width", "height", "kernel", "keep_ar", "mod", "args" }
   "filters": [
     // enabled steps, in processing order
     { "category": "crop", "name": "Crop", "script": "", "enabled": true },

@@ -36,6 +36,14 @@ For a Dolby Vision source the job carries, auto crop takes the bars from the RPU
 
 Resize supports kernels such as Spline36, Bicubic, Lanczos, and Point. Aspect-ratio fitting accounts for the cropped picture and the source's pixel aspect ratio; the output dimensions follow the selected modulus. A custom script can change the picture independently of these controls.
 
+**Extra arguments** go into the resize call after its width and height, as `name=value` pairs with commas between. With Spline36 at 1920×804, `src_top=1, src_height=1606` makes this line:
+
+```python
+clip = core.resize.Spline36(clip, width=1920, height=804, src_top=1, src_height=1606)
+```
+
+`src_left`, `src_top`, `src_width` and `src_height` pick the part of the cropped picture to resize, in its pixels, and can have decimals. Set the height with the top: `src_top=1` alone moves the picture up a row and repeats its last one. **Keep aspect ratio** and Dolby Vision's active area follow them. Other [arguments of VapourSynth's resize](https://www.vapoursynth.com/doc/functions/video/resize.html) work too, such as `filter_param_a` and `filter_param_b`. Values are plain numbers or quoted text. The crop view leaves the resize out, so check the result in the output view.
+
 ## Filter chain
 
 The chain contains crop and resize steps plus the filters you add. Order affects the picture. VideoForge places new filters by category, with field matching and deinterlacing before crop. Review the chain when combining restoration, denoising, resizing, debanding, and grain.

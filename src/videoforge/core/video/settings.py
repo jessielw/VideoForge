@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
 import math
+import re
 from typing import Any
 
 
@@ -38,6 +39,40 @@ class Crop:
 
 KERNELS = ("Spline36", "Spline64", "Lanczos", "Bicubic", "Bilinear", "Point")  # frontend/src/lib/resize.ts
 DEFAULT_KERNEL = "Spline36"
+# One extra argument of a resize and the comma after it: name=number or name='text'. frontend/src/lib/resize.ts has the
+# same rules.
+_RESIZE_ARG = re.compile(
+    r"""\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(-?(?:(?:0|[1-9][0-9]*)(?:[.][0-9]+)?|[.][0-9]+)"""
+    r"""|'[^'"\\\r\n]*'|"[^'"\\\r\n]*")\s*(,|$)"""
+)
+_RESIZE_WINDOW = ("src_left", "src_top", "src_width", "src_height")
+
+
+def resize_args(text: str) -> dict[str, str]:
+    """A resize's extra arguments ("src_top=1, src_height=1606") by name, each value as Python source. Only plain
+    numbers and text, so stored or imported settings can't put other code in the call. ValueError says what's wrong;
+    a name core.resize doesn't know is VapourSynth's to refuse."""
+    out: dict[str, str] = {}
+    at = 0
+    text = text.strip()
+    while at < len(text):
+        m = _RESIZE_ARG.match(text, at)
+        if m is None:
+            raise ValueError(
+                "Resize arguments are name=value pairs with commas between, such as src_top=1, src_height=1606"
+            )
+        name, value = m[1], m[2]
+        if name in ("clip", "width", "height"):
+            raise ValueError(f"Resize arguments can't set {name}: it's already in the call")
+        if name in out:
+            raise ValueError(f"Resize arguments set {name} twice")
+        if name in _RESIZE_WINDOW and value[0] in "'\"":
+            raise ValueError(f"Resize argument {name} must be a number")
+        if name in ("src_width", "src_height") and Fraction(value) <= 0:
+            raise ValueError(f"Resize argument {name} must be more than 0")
+        out[name] = value
+        at = m.end()
+    return out
 
 
 @dataclass(slots=True)
@@ -49,11 +84,22 @@ class Resize:
     # ratio of the picture going in (the cropped source, an anamorphic one's pixel aspect included).
     keep_ar: bool = False
     mod: int = 2  # both sides are a multiple of this
+    # More arguments for the core.resize call (resize_args), such as "src_top=1, src_height=1606". Not in the repr:
+    # the Dolby Vision step's key has that, and a job from before this field must keep its key.
+    args: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
+        resize_args(self.args)  # ValueError: refused, not dropped, so the picture is never silently another one
         # Imported or stored data can't put code in the script: anything else falls back to the default.
         if self.kernel not in KERNELS:
             self.kernel = DEFAULT_KERNEL
+
+    def window(self, width: int, height: int) -> tuple[Fraction, Fraction, Fraction, Fraction]:
+        """The part of a width x height picture the resize reads: left, top, width, height (its src_ arguments).
+        As in VapourSynth, src_top alone moves the window without making it smaller."""
+        a = resize_args(self.args)
+        left, top = Fraction(a.get("src_left", 0)), Fraction(a.get("src_top", 0))
+        return left, top, Fraction(a.get("src_width", width)), Fraction(a.get("src_height", height))
 
 
 SQUARE_ENOUGH = Fraction(1, 100)  # a pixel this close to square is written as square
@@ -64,7 +110,9 @@ def round_mod(value: Fraction | float, mod: int) -> int:
     return max(mod, math.floor(Fraction(value) / mod + Fraction(1, 2)) * mod)
 
 
-def fit_height(width: int, src_width: int, src_height: int, sar: Fraction = Fraction(1), mod: int = 2) -> int:
+def fit_height(
+    width: int, src_width: int | Fraction, src_height: int | Fraction, sar: Fraction = Fraction(1), mod: int = 2
+) -> int:
     """The height of a width-wide, square-pixel picture with the display aspect ratio of src_width x
     src_height pixels shaped sar (width / height of one pixel)."""
     return round_mod(Fraction(width * src_height) / (src_width * sar), mod)
@@ -164,15 +212,18 @@ class VideoSettings:
                 width, height = self.resize.width, self.resize.height
         return width, height
 
-    def resize_input(self, width: int, height: int) -> tuple[int, int]:
-        """The size going into the resize step: the source's, less the crop when it comes first."""
+    def resize_input(self, width: int, height: int) -> tuple[Fraction, Fraction]:
+        """The size going into the resize step: the source's, less the crop when it comes first, or the part of
+        that its src_width and src_height arguments take."""
         for s in self.filters:
             if s.category is FilterCategory.RESIZE:
                 break
             if s.category is FilterCategory.CROP:
                 c = self.crop
                 width, height = width - c.left - c.right, height - c.top - c.bottom
-        return width, height
+        if self.resize is None:
+            return Fraction(width), Fraction(height)
+        return self.resize.window(width, height)[2:]
 
     def fit_resize(self, width: int, height: int, sar: Fraction = Fraction(1)) -> bool:
         """A keep_ar resize fitted to a width x height source (sar-shaped pixels) and the crop: the width

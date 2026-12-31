@@ -34,6 +34,7 @@ export interface Resize {
   kernel: string
   keep_ar: boolean // the height follows the width, keeping the display aspect ratio
   mod: number // both sides a multiple of it
+  args?: string // more arguments for the core.resize call: "src_top=1, src_height=1606" (resizeArgs)
 }
 
 export type SourceFilter = 'bestsource' | 'lsmash' | 'ffms2'

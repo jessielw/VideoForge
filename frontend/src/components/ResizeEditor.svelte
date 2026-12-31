@@ -6,6 +6,7 @@
   // keep-AR height is each job's: the server fits it once the source is known (and on every crop change).
   // The encode is told its pixels' shape (--sar): an anamorphic source unresized keeps its own, and a
   // fixed size that stretches the picture gets the shape that undoes it, so it plays at the source's shape.
+  // Extra arguments go into the core.resize call as typed; src_width / src_height change the picture going in.
   import {
     arError,
     displayAspect,
@@ -15,6 +16,8 @@
     KERNELS,
     MODS,
     outputShape,
+    resizeArgs,
+    sampled,
     snap,
     WIDTHS,
     type Geometry,
@@ -46,19 +49,36 @@
   // A width typed or picked: a keep-AR height follows; a fixed one is fitted once if the source is known.
   function setWidth(r: Resize, value: number) {
     const width = snap(value, r.mod)
-    const height = input ? fitHeight(width, input, r.mod) : r.keep_ar ? r.height : snap((width * 9) / 16, r.mod)
+    const height = input
+      ? fitHeight(width, sampled(r, input), r.mod)
+      : r.keep_ar
+        ? r.height
+        : snap((width * 9) / 16, r.mod)
     set({ ...r, width, height })
   }
 
   function setHeight(r: Resize, value: number) {
-    if (r.keep_ar && input) set(fitted({ ...r, width: fitWidth(snap(value, r.mod), input, r.mod) }, input))
+    if (r.keep_ar && input) set(fitted({ ...r, width: fitWidth(snap(value, r.mod), sampled(r, input), r.mod) }, input))
     else set({ ...r, height: snap(value, r.mod) })
   }
 
+  // Arguments being typed: kept here while they're wrong, so only ones the server takes are saved.
+  let typed = $state<string | null>(null)
+  const argsError = $derived(typed === null ? '' : resizeArgs(typed).error)
+  function setArgs(r: Resize) {
+    if (typed === null || argsError) return
+    const args = typed.trim()
+    typed = null
+    if (args !== (r.args ?? '')) set(fitted({ ...r, args }, input))
+  }
+
+  const picture = $derived(input && sampled(resize, input)) // the part of it the resize reads
   const ratio = (x: number) => `${x.toFixed(x < 10 ? 3 : 2).replace(/\.?0+$/, '')}:1`
   const anamorphic = $derived(!!input && input.sarNum !== input.sarDen)
-  const error = $derived(resize && input && resize.height > 0 ? arError(resize.width, resize.height, input) : null)
-  const upscale = $derived(!!resize && !!input && (resize.width > input.width || resize.height > input.height))
+  const error = $derived(
+    resize && input && resize.height > 0 ? arError(resize.width, resize.height, sampled(resize, input)) : null,
+  )
+  const upscale = $derived(!!resize && !!picture && (resize.width > picture.width || resize.height > picture.height))
   const auto = $derived(!!resize?.keep_ar && !input) // the height is each job's
   const shape = $derived(input ? outputShape(resize, input) : 1) // the encode's pixels
 </script>
@@ -156,20 +176,40 @@
       <Checkbox checked={r.keep_ar} {disabled} onCheckedChange={(on) => set(fitted({ ...r, keep_ar: on }, input))} />
       Keep aspect ratio
     </label>
-    {#if input && shape !== 1}
+    <label class="block space-y-1 text-sm">
+      <Tip
+        text={'Added to the core.resize call after width and height. src_left, src_top, src_width and src_height pick the part of the picture to resize; filter_param_a and filter_param_b tune the kernel.'}
+      >
+        <span>Extra arguments</span>
+      </Tip>
+      <Input
+        class="font-mono text-xs"
+        placeholder="src_top=1, src_height=1606"
+        spellcheck="false"
+        autocomplete="off"
+        aria-invalid={!!argsError}
+        aria-describedby={argsError ? 'resize-args-error' : undefined}
+        {disabled}
+        value={typed ?? r.args ?? ''}
+        oninput={(e) => (typed = (e.target as HTMLInputElement).value)}
+        onchange={() => setArgs(r)}
+      />
+    </label>
+    {#if argsError}<p id="resize-args-error" class="text-xs text-warning">{argsError} Not saved yet.</p>{/if}
+    {#if picture && shape !== 1}
       <p class="text-xs text-muted-foreground tabular-nums">
-        In {input.width}×{input.height}{anamorphic ? ` (pixels ${input.sarNum}:${input.sarDen})` : ''} · {ratio(
-          displayAspect(input),
+        In {picture.width}×{picture.height}{anamorphic ? ` (pixels ${picture.sarNum}:${picture.sarDen})` : ''} · {ratio(
+          displayAspect(picture),
         )}
         → {r.width}×{r.height} with {ratio(shape)} pixels (anamorphic), playing at {ratio((r.width / r.height) * shape)}
       </p>
       {#if upscale}<p class="text-xs text-warning">
-          The output is bigger than the {input.width}×{input.height} cropped picture, so this upscales.
+          The output is bigger than the {picture.width}×{picture.height} cropped picture, so this upscales.
         </p>{/if}
-    {:else if input}
+    {:else if picture}
       <p class="text-xs text-muted-foreground tabular-nums">
-        In {input.width}×{input.height}{anamorphic ? ` (pixels ${input.sarNum}:${input.sarDen})` : ''} · {ratio(
-          displayAspect(input),
+        In {picture.width}×{picture.height}{anamorphic ? ` (pixels ${picture.sarNum}:${picture.sarDen})` : ''} · {ratio(
+          displayAspect(picture),
         )}
         → {ratio(r.width / r.height)}
         {#if error !== null}
@@ -178,7 +218,7 @@
         {/if}
       </p>
       {#if upscale}<p class="text-xs text-warning">
-          The output is bigger than the {input.width}×{input.height} cropped picture, so this upscales.
+          The output is bigger than the {picture.width}×{picture.height} cropped picture, so this upscales.
         </p>{/if}
     {:else if r.keep_ar}
       <p class="text-xs text-muted-foreground">The height is fitted to each job's source and crop.</p>
