@@ -150,10 +150,10 @@ def sample_steps(
     percent: int,
     quality: bool = False,
     where: Place | None = None,
-    cvvdp: bool = False,
+    cvvdp: metrics.Gpu = metrics.NO_GPU,
 ) -> list[Step]:
     """The sample's script, encode and MKV, then with quality its scores against the script (with cvvdp, CVVDP
-    too: metrics.find_gpu found a GPU); the script info step (prepare_steps) has run. where: the test encode's
+    too, on that GPU); the script info step (prepare_steps) has run. where: the test encode's
     place by default. Scores whose CVVDP failed are deleted, so they're measured again."""
     found = info.read(spec.job_dir / info.SCRIPT_INFO)
     if found is None:
@@ -226,6 +226,7 @@ def sample_steps(
             "-m",
             "videoforge.core.video.metrics",
             *(("--cvvdp", str(sel.length)) if cvvdp else ()),
+            *(("--on", str(cvvdp.id)) if cvvdp.id else ()),
         )
         steps.append(
             Step(

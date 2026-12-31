@@ -255,6 +255,7 @@ async function fixture(page: Page, empty = false) {
     index_waits_for_disk: true,
     index_during_video: true,
     sample_quality: false,
+    cvvdp_gpu: '',
     auto_index: true,
     auto_crop: true,
     naming: {},
@@ -287,6 +288,7 @@ async function fixture(page: Page, empty = false) {
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname
     const responses: Record<string, unknown> = {
+      '/api/config/cvvdp': { gpu: '', error: 'No GPU', gpus: [] },
       '/api/auth/status': authStatus,
       '/api/preset-packs/managed': { presets: [], problems: [] },
       '/api/jobs': [job],

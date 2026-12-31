@@ -68,6 +68,7 @@ test('Settings: profiles are created, renamed, switched to and deleted', async (
     index_waits_for_disk: true,
     index_during_video: true,
     sample_quality: false,
+    cvvdp_gpu: '',
     auto_index: true,
     auto_crop: true,
     naming: {},
@@ -132,6 +133,7 @@ test('Settings: profiles are created, renamed, switched to and deleted', async (
       return route.fulfill({ json: reply })
     }
     const responses: Record<string, unknown> = {
+      '/api/config/cvvdp': { gpu: '', error: 'No GPU', gpus: [] },
       '/api/auth/status': authStatus,
       '/api/preset-packs/managed': { presets: [], problems: [] },
       '/api/jobs': [],

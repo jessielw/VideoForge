@@ -16,6 +16,7 @@ import type {
   PluginInventory,
   PluginPreview,
   Crop,
+  CvvdpGpus,
   DirListing,
   EncoderName,
   EncoderSettings,
@@ -281,6 +282,7 @@ export const api = {
     index_waits_for_disk?: boolean
     index_during_video?: boolean
     sample_quality?: boolean
+    cvvdp_gpu?: string
     auto_index?: boolean
     auto_crop?: boolean
     naming?: Record<string, NamePolicy>
@@ -304,8 +306,7 @@ export const api = {
   // a video encoder's option names from its own help ([] when it isn't found)
   videoOptions: (encoder: EncoderName) =>
     get<{ dashes: string; options: { name: string; help: string }[] }>(`/api/config/video-options/${encoder}`),
-  // the GPU quality scores measure CVVDP on, or "" and why not
-  cvvdp: () => get<{ gpu: string; error: string }>('/api/config/cvvdp'),
+  cvvdp: () => get<CvvdpGpus>('/api/config/cvvdp'),
   encoders: () => get<AudioEncodeInfo[]>('/api/config/encoders'),
   checkTool: (name: string, path: string) => post<ToolCheck>('/api/config/tools/check', { name, path }),
   settings: () => get<Settings>('/api/settings'),

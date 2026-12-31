@@ -34,6 +34,7 @@
   import { Checkbox } from '$lib/components/ui/checkbox'
   import * as Dialog from '$lib/components/ui/dialog'
   import { Input } from '$lib/components/ui/input'
+  import CvvdpGpu from '../components/CvvdpGpu.svelte'
   import { NativeSelect } from '$lib/components/ui/native-select'
   import { api } from '../lib/api'
   import { appearance } from '../lib/appearance.svelte'
@@ -610,6 +611,7 @@
                   </span>
                 </span>
               </label>
+              <CvvdpGpu value={config.cvvdp_gpu} onchange={(cvvdp_gpu) => change({ cvvdp_gpu })} />
             </section>
 
             <section class="col-span-full min-w-0 space-y-3" aria-labelledby="output-names">

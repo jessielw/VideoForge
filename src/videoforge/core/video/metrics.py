@@ -2,9 +2,10 @@
 encoder, written as JSON; with --cvvdp, CVVDP (Vship, on the GPU) too. Run out of the server process (the server
 never imports VapourSynth):
 
-    python -m videoforge.core.video.metrics [--cvvdp <block>] <reference.vpy> <encode.mkv> <out.json>
-    python -m videoforge.core.video.metrics --cvvdp-only <block> <reference.vpy> <encode.mkv>   (--cvvdp starts it)
-    python -m videoforge.core.video.metrics --gpu                                               (find_gpu() does)
+    python -m videoforge.core.video.metrics [--cvvdp <block> [--on <gpu>]] <reference.vpy> <encode.mkv> <out.json>
+    python -m videoforge.core.video.metrics --cvvdp-only <block> <gpu> <reference.vpy> <encode.mkv>  (--cvvdp starts it)
+    python -m videoforge.core.video.metrics --gpus                                                   (list_gpus() does)
+    python -m videoforge.core.video.metrics --speed <gpu>                                            (find_gpu() does)
 
 The reference is the script the encoder got (the sample's); the encode is opened with FFMS2 as the preview opens
 it (script.encoded_script, its index next to it), so frame n of one is frame n of the other. SSIMULACRA2 gets both
@@ -17,8 +18,9 @@ that is all of them has none (None).
 CVVDP (ColorVideoVDP) models a display and its viewer, HDR ones too, and compares the frames over time, in JOD (10
 is identical). It gives one score for a clip, so each of the sample's blocks (<block> frames each) is scored alone:
 a cut between two blocks isn't seen as motion, and a bad scene isn't lost in the average. Their mean and the worst
-go out. It runs in a process of its own, so a GPU driver that crashes
-costs only this score: the others are kept, with the reason in cvvdp_error. Vship's DLL isn't loaded with the
+go out. It runs in a process of its own, so a GPU driver that crashes costs only this score: the others are kept,
+with the reason in cvvdp_error. With several GPUs the fastest is taken (find_gpu), unless the user picked one; a
+software one (Mesa's llvmpipe: the CPU, same scores, some 35 times slower) only when it's picked. Vship's DLL isn't loaded with the
 other plugins on Windows (it's named so VapourSynth passes it over): it needs vulkan-1.dll, which comes with a GPU
 driver, and without it every vspipe run would warn.
 """
@@ -32,8 +34,10 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
+import time
 from typing import TYPE_CHECKING, Any, TextIO
 
 if TYPE_CHECKING:
@@ -46,6 +50,9 @@ _BT2020 = (9, 10)  # _Matrix
 _VSHIP = "vship/libvship.gpu"  # in the plugin folder (vsplugins/manifest.toml)
 _CVVDP_FROM = 70  # the step's percent where CVVDP starts, when it's asked for
 _GPU_TIMEOUT = 60  # seconds
+_SPEED_FRAMES = 12  # that time a GPU, at 1920x1080
+_FASTER = 1.25  # a later GPU is taken over an earlier one from here on: a near tie goes the same way every time
+_SOFTWARE = ("llvmpipe", "lavapipe", "swiftshader", "basic render")  # in the name of one that's the CPU
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -66,9 +73,17 @@ class Gpu:
 
     name: str = ""
     error: str = ""
+    id: int = 0  # Vship's number for it
+
+    @property
+    def software(self) -> bool:
+        return any(word in self.name.lower() for word in _SOFTWARE)
 
     def __bool__(self) -> bool:
         return bool(self.name)
+
+
+NO_GPU = Gpu()
 
 
 def _matrix(clip: vs.VideoNode, said: int) -> int:
@@ -227,7 +242,7 @@ def blocks(frames: int, block: int) -> list[tuple[int, int]]:
 
 
 def measure_cvvdp(
-    reference: vs.VideoNode, encoded: vs.VideoNode, block: int, out: TextIO = sys.stdout
+    reference: vs.VideoNode, encoded: vs.VideoNode, block: int, out: TextIO = sys.stdout, gpu: int = 0
 ) -> tuple[float, float]:
     """The CVVDP of the clips' blocks: their mean and the worst. Each frame's _CVVDP is its block's score so far, so
     the last is the block's. The frames are asked for one by one: Vship takes them as they come, and its score
@@ -254,7 +269,7 @@ def measure_cvvdp(
     progress = _Progress(out, total, first=_CVVDP_FROM)
     scores: list[float] = []
     for a, b in parts:
-        node = vship.CVVDP(source[a:b], encode[a:b], model_name=model)  # a new one starts its score over
+        node = vship.CVVDP(source[a:b], encode[a:b], model_name=model, gpu_id=gpu)  # a new one starts its score over
         score = math.nan
         for n in range(b - a):
             with node.get_frame(n) as frame:
@@ -268,15 +283,32 @@ def measure_cvvdp(
     return mean, min(scores)
 
 
-def _gpu_name() -> str:
-    """The GPU Vship uses (its first); RuntimeError without one, or with only a software one."""
-    lines = _load_vship().GpuInfo().splitlines()
-    name = lines[0].partition(":")[2].strip() if lines else ""
-    if not name:
-        raise RuntimeError("Vship found no GPU")
-    if "llvmpipe" in name.lower():
-        raise RuntimeError(f"There's no Vulkan GPU, only a software one ({name}), which is too slow")
-    return name
+def _names(info: str) -> dict[int, str]:
+    """Vship's GPUs by number, from its list ("GPU 0: name" lines)."""
+    found = re.findall(r"^GPU (\d+):[ \t]*(\S.*?)[ \t]*$", info, re.MULTILINE)
+    return {int(number): name for number, name in found}
+
+
+def _speed(gpu: int) -> float:
+    """The frames a second CVVDP runs at on a GPU, at 1920x1080; the first, which also sets it up, isn't counted."""
+    import vapoursynth as vs
+
+    core, vship = _core(), _load_vship()
+
+    def stripes(add: int) -> vs.VideoNode:
+        sizes = {"format": vs.YUV420P10, "width": 48, "height": 1080, "length": _SPEED_FRAMES, "fpsnum": 24}
+        pair = [core.std.BlankClip(color=[400 + n, 512, 512], keep=True, **sizes) for n in (0, add)]
+        return core.std.SetFrameProps(core.std.StackHorizontal(pair * 20), _Matrix=1, _Transfer=1, _Primaries=1)
+
+    node = vship.CVVDP(stripes(0), stripes(20), model_name="standard_fhd", gpu_id=gpu)
+    node.get_frame(0).close()
+    start = time.perf_counter()
+    for n in range(1, _SPEED_FRAMES):
+        with node.get_frame(n) as frame:
+            score = float(frame.props["_CVVDP"])
+    if not math.isfinite(score):
+        raise RuntimeError("Vship gave no score")
+    return (_SPEED_FRAMES - 1) / max(time.perf_counter() - start, 1e-6)
 
 
 def _answer(lines: list[str], returncode: int) -> dict[str, Any]:
@@ -290,15 +322,14 @@ def _answer(lines: list[str], returncode: int) -> dict[str, Any]:
     return {"error": f"Vship stopped without an answer (exit code {returncode})"}
 
 
-@lru_cache(maxsize=8)
-def find_gpu(plugin_dir: str) -> Gpu:
-    """Whether CVVDP can run here, with the plugin folder: asked once per folder, in a process of its own."""
+def _ask(plugin_dir: str, *args: str) -> dict[str, Any]:
+    """A child's answer (_child), with the plugin folder; one that doesn't start or end has an error."""
     from videoforge.core.video.vs import PLUGIN_ENV
 
     env = dict(os.environ) | ({PLUGIN_ENV: plugin_dir} if plugin_dir else {})
     try:
         done = subprocess.run(
-            [sys.executable, "-m", "videoforge.core.video.metrics", "--gpu"],
+            [sys.executable, "-m", "videoforge.core.video.metrics", *args],
             capture_output=True,
             stdin=subprocess.DEVNULL,
             timeout=_GPU_TIMEOUT,
@@ -307,15 +338,58 @@ def find_gpu(plugin_dir: str) -> Gpu:
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as e:
-        return Gpu(error=f"Vship didn't start: {e}")
-    data = _answer(done.stdout.decode("utf-8", "replace").splitlines(), done.returncode)
-    return Gpu(str(data.get("gpu", "")), str(data.get("error", "")))
+        return {"error": f"Vship didn't start: {e}"}
+    return _answer(done.stdout.decode("utf-8", "replace").splitlines(), done.returncode)
 
 
-def _cvvdp_apart(scores: Scores, script: Path, mkv: Path, block: int) -> Scores:
+@lru_cache(maxsize=8)
+def list_gpus(plugin_dir: str) -> tuple[tuple[Gpu, ...], str]:
+    """The GPUs Vship finds, with the plugin folder, or none and why: asked once per folder. Of several with the
+    same name, the first."""
+    data = _ask(plugin_dir, "--gpus")
+    names: dict[str, int] = {}
+    for number, name in (data.get("gpus") or {}).items():
+        names.setdefault(str(name), int(number))
+    gpus = tuple(Gpu(name, id=number) for name, number in names.items())
+    return gpus, "" if gpus else str(data.get("error") or "Vship found no GPU")
+
+
+@lru_cache(maxsize=8)
+def _fastest(plugin_dir: str) -> Gpu:
+    """The fastest GPU that isn't a software one, each timed once per folder, in a process of its own (a driver that
+    crashes loses only its GPU). One alone isn't timed."""
+    gpus, error = list_gpus(plugin_dir)
+    real = [g for g in gpus if not g.software]
+    if not real:
+        if gpus:
+            error = f"There's no Vulkan GPU, only a software one ({gpus[0].name}), which is used only when it's picked"
+        return Gpu(error=error)
+    if len(real) == 1:
+        return real[0]
+    best, speed = NO_GPU, 0.0
+    for gpu in real:
+        data = _ask(plugin_dir, "--speed", str(gpu.id))
+        error = str(data.get("error") or error)
+        if (fps := float(data.get("fps") or 0)) > speed * (_FASTER if best else 1):
+            best, speed = gpu, fps
+    return best or Gpu(error=f"No GPU could measure CVVDP: {error}")
+
+
+def find_gpu(plugin_dir: str, wanted: str = "") -> Gpu:
+    """The GPU CVVDP runs on, with the plugin folder: the one with the wanted name, or the fastest without one, or
+    when it's gone."""
+    if wanted:
+        for gpu in list_gpus(plugin_dir)[0]:
+            if gpu.name == wanted:
+                return gpu
+    return _fastest(plugin_dir)
+
+
+def _cvvdp_apart(scores: Scores, script: Path, mkv: Path, block: int, gpu: int) -> Scores:
     """scores with CVVDP's, or why there's none: measure_cvvdp in a process of its own, its progress passed on."""
+    args = ("--cvvdp-only", str(block), str(gpu), str(script), str(mkv))
     with subprocess.Popen(
-        [sys.executable, "-m", "videoforge.core.video.metrics", "--cvvdp-only", str(block), str(script), str(mkv)],
+        [sys.executable, "-m", "videoforge.core.video.metrics", *args],
         stdout=subprocess.PIPE,
         stdin=subprocess.DEVNULL,
         creationflags=_NO_WINDOW,
@@ -352,17 +426,20 @@ def read(path: Path) -> Scores | None:
 
 
 def _child(argv: list[str]) -> None:
-    """--gpu, --cvvdp-only: the answer or the error is the last line, as JSON."""
+    """--gpus, --speed, --cvvdp-only: the answer or the error is the last line, as JSON."""
     try:
-        if argv[0] == "--gpu":
-            answer: dict[str, Any] = {"gpu": _gpu_name()}
+        if argv[0] == "--gpus":
+            answer: dict[str, Any] = {"gpus": _names(_load_vship().GpuInfo())}
+        elif argv[0] == "--speed":
+            answer = {"fps": _speed(int(argv[1]))}
         else:
             from videoforge.core.video.script import encoded_script
             from videoforge.core.video.vs import load_clip
 
-            block, script, mkv = int(argv[1]), Path(argv[2]), Path(argv[3])
+            block, gpu, script, mkv = int(argv[1]), int(argv[2]), Path(argv[3]), Path(argv[4])
             reference = load_clip(script.read_text(encoding="utf-8"))
-            mean, worst = measure_cvvdp(reference, load_clip(encoded_script(mkv, mkv.parent)), block)
+            encoded = load_clip(encoded_script(mkv, mkv.parent))
+            mean, worst = measure_cvvdp(reference, encoded, block, gpu=gpu)
             answer = {"cvvdp": mean, "worst": worst}
     except Exception as e:
         answer = {"error": _plain(e)}
@@ -371,15 +448,18 @@ def _child(argv: list[str]) -> None:
 
 def main() -> None:
     argv = sys.argv[1:]
-    if argv == ["--gpu"] or (len(argv) == 4 and argv[0] == "--cvvdp-only"):
+    if (argv[:1], len(argv)) in ((["--gpus"], 1), (["--speed"], 2), (["--cvvdp-only"], 5)):
         _child(argv)
         return
-    block = 0  # frames; 0: no CVVDP
+    block = gpu = 0  # block: frames; 0: no CVVDP
     if argv[:1] == ["--cvvdp"] and len(argv) > 1 and argv[1].isdigit():
         block, argv = int(argv[1]), argv[2:]
+        if argv[:1] == ["--on"] and len(argv) > 1 and argv[1].isdigit():
+            gpu, argv = int(argv[1]), argv[2:]
     if len(argv) != 3:
         sys.exit(
-            "usage: python -m videoforge.core.video.metrics [--cvvdp <block>] <reference.vpy> <encode.mkv> <out.json>"
+            "usage: python -m videoforge.core.video.metrics [--cvvdp <block> [--on <gpu>]]"
+            " <reference.vpy> <encode.mkv> <out.json>"
         )
     from videoforge.core.video.script import encoded_script
     from videoforge.core.video.vs import load_clip
@@ -390,7 +470,7 @@ def main() -> None:
         until = _CVVDP_FROM if block else 100
         scores = measure(reference, load_clip(encoded_script(mkv, mkv.parent)), until=until)
         if block:
-            scores = _cvvdp_apart(scores, script, mkv, block)
+            scores = _cvvdp_apart(scores, script, mkv, block, gpu)
         partial = result.with_name(result.name + ".partial")
         partial.write_text(json.dumps(asdict(scores), indent=2), encoding="utf-8")
         os.replace(partial, result)

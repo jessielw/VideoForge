@@ -106,7 +106,7 @@ from videoforge.core.subtitle_order import SortPrefs
 from videoforge.core.template import CropMode, Template, apply_audio, apply_subs, template_choice
 from videoforge.core.tools import versions as tool_versions
 from videoforge.core.video import burn as burn_in
-from videoforge.core.video.metrics import Gpu
+from videoforge.core.video.metrics import NO_GPU, Gpu
 from videoforge.core.video.script import ffms2_index
 from videoforge.core.video.settings import Crop, EncoderSettings, FilterCategory, FilterStep, VideoSettings
 from videoforge.core.workdir import WorkLocation, clean_job_dir, clean_work_dir, plain_work_path
@@ -362,7 +362,8 @@ class Services:
     versions: Callable[[Tools, Sequence[str]], dict[str, str]] | None = tool_versions  # for job records
     send_notification: Sender = notify_send  # one message to one Apprise URL
     idle_seconds: Callable[[], float | None] = idle_seconds  # since the last input; None where unreadable
-    find_gpu: Callable[[str], Gpu] | None = None  # for CVVDP, by the plugin folder (metrics.find_gpu); None: no CVVDP
+    find_gpu: Callable[[str, str], Gpu] | None = None  # for CVVDP: metrics.find_gpu; None: no CVVDP
+    list_gpus: Callable[[str], tuple[tuple[Gpu, ...], str]] | None = None  # to pick from: metrics.list_gpus
 
 
 class JobQueue:
@@ -424,6 +425,7 @@ class JobQueue:
         self._index_wake = threading.Event()
         self.index_waits_for_disk = True  # the lane holds a job back while an encode reads its disk
         self.index_during_video = True  # ... but not while the encode only encodes video (a slow, light read)
+        self.cvvdp_choice = ""  # the GPU quality scores measure CVVDP on, by name; "": the fastest
         self.sample_quality = False  # a test encode measures its quality (SSIMULACRA2, XPSNR, CVVDP) after it
         self.auto_index = True  # a new job goes in the index lane once probed
         burn_in.in_use = self._placed_in_use  # pruning placed subtitles keeps this queue's (one queue per app)
@@ -2628,10 +2630,14 @@ class JobQueue:
             return False
 
     def cvvdp_gpu(self) -> Gpu:
-        """The GPU quality scores measure CVVDP on, or why they don't. The first call starts VapourSynth (a second
-        or so), so not under the lock."""
+        """The GPU quality scores measure CVVDP on, or why they don't. The first call starts VapourSynth, and times
+        the GPUs when there are several (seconds), so not under the lock."""
         find = self.services.find_gpu
-        return find(self.app.tools.vs_plugins) if find is not None else Gpu(error="Vship isn't set up")
+        return find(self.app.tools.vs_plugins, self.cvvdp_choice) if find else Gpu(error="Vship isn't set up")
+
+    def cvvdp_gpus(self) -> tuple[Gpu, ...]:
+        """The GPUs CVVDP could run on, software ones too."""
+        return self.services.list_gpus(self.app.tools.vs_plugins)[0] if self.services.list_gpus else ()
 
     def set_sample_quality(self, on: bool) -> None:
         self.sample_quality = on  # the next test encode's
@@ -2935,7 +2941,7 @@ class JobQueue:
                 runner=self.services.runner,
             )
             run(prepare_steps(spec, plan, app))
-            cvvdp = quality and bool(self.cvvdp_gpu())
+            cvvdp = self.cvvdp_gpu() if quality else NO_GPU
             run(sample_steps(spec, plan, app, container, percent, quality, cvvdp=cvvdp))
             result = finish(spec, plan, container, percent, e.state.steps, quality, app=app)
             rate = f"{result.kbps:.0f} kb/s" if result.kbps is not None else "no bitrate (no frame rate)"
@@ -2999,7 +3005,7 @@ class JobQueue:
                 run(steps, progress=tried)
                 self._changed(e)  # the try shows on the job
 
-            gpu = bool(self.cvvdp_gpu())
+            gpu = self.cvvdp_gpu()
             result = crfsearch.search(spec, plan, app, container, percent, target, e.state.steps, run_try, log, gpu)
             if result.crf is None:
                 log(f"CRF search: no CRF tried reaches {target} (the lowest: {min(t.crf for t in result.tries)})")

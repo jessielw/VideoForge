@@ -177,8 +177,8 @@ def test_crf_search_for_cvvdp_needs_a_gpu(tmp_path):
         (job,) = add(client, tmp_path)
         wait_for(client, job, "ready", "warn")
         body = {"id": job, "percent": 5, "metric": "cvvdp", "target": 9.2}
-        q.services.find_gpu = lambda _folder: Gpu(error="Vship found no GPU")
-        assert client.get("/api/config/cvvdp").json() == {"gpu": "", "error": "Vship found no GPU"}
+        q.services.find_gpu = lambda _folder, _wanted: Gpu(error="Vship found no GPU")
+        assert client.get("/api/config/cvvdp").json() == {"gpu": "", "error": "Vship found no GPU", "gpus": []}
         r = client.post("/api/queue/search", json=body)
         assert r.status_code == 422 and "Vship found no GPU" in r.json()["detail"]
 
@@ -187,8 +187,8 @@ def test_crf_search_for_cvvdp_needs_a_gpu(tmp_path):
             wait_for(client, job, "sampling", "ready", "warn")
             return wait_for(client, job, "ready", "warn")
 
-        q.services.find_gpu = lambda _folder: Gpu("A GPU")
-        assert client.get("/api/config/cvvdp").json() == {"gpu": "A GPU", "error": ""}
+        q.services.find_gpu = lambda _folder, _wanted: Gpu("A GPU")
+        assert client.get("/api/config/cvvdp").json() == {"gpu": "A GPU", "error": "", "gpus": []}
         runner.cvvdp_fails = True
         assert "CVVDP can't be measured: OutOfVRAM" in search()["search_error"]
         runner.cvvdp_fails = False
@@ -199,8 +199,23 @@ def test_crf_search_for_cvvdp_needs_a_gpu(tmp_path):
         body["metric"] = "cvvdp_worst"  # the same target for the worst block needs a lower CRF
         done = search()
         assert not done["search_error"] and done["search"]["crf"] == 12  # 9.8 - 12 / 20 = 9.2
-        q.services.find_gpu = lambda _folder: Gpu(error="Vship found no GPU")
+        q.services.find_gpu = lambda _folder, _wanted: Gpu(error="Vship found no GPU")
         assert client.post("/api/queue/search", json=body).status_code == 422
+
+
+def test_the_gpu_picked_in_settings_measures_cvvdp(tmp_path):
+    gpus = (Gpu("Fast"), Gpu("Slow", id=1), Gpu("llvmpipe (LLVM 19)", id=2))
+    with make_client(tmp_path) as client:
+        q = client.app.state.queue
+        q.services.list_gpus = lambda _folder: (gpus, "")
+        q.services.find_gpu = lambda _folder, wanted: next((g for g in gpus if g.name == wanted), gpus[0])
+        found = client.get("/api/config/cvvdp").json()
+        assert found["gpu"] == "Fast" and [g["software"] for g in found["gpus"]] == [False, False, True]
+        assert client.put("/api/config", json={"cvvdp_gpu": "Slow"}).json()["cvvdp_gpu"] == "Slow"
+        assert q.cvvdp_gpu().id == 1 and client.get("/api/config/cvvdp").json()["gpu"] == "Slow"
+        assert client.put("/api/config", json={"cvvdp_gpu": 5}).status_code == 422
+        assert client.put("/api/config", json={"cvvdp_gpu": None}).json()["cvvdp_gpu"] == ""
+        assert q.cvvdp_gpu().name == "Fast"
 
 
 def test_a_search_from_before_cvvdp_still_reads(tmp_path):

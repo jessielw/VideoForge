@@ -197,11 +197,14 @@ def test_quality_step_measures_cvvdp_with_a_gpu(tmp_path):
     (spec.job_dir / "video.info.txt").write_text("Frames: 2400\nFPS: 24000/1001 (23.976 fps)\n")
     scores = home / "sample.quality.json"
 
-    def quality(cvvdp: bool):
-        return sample.sample_steps(spec, plan, APP, "mkv", 5, quality=True, cvvdp=cvvdp)[-1]
+    def quality(cvvdp: bool, gpu: int = 0):
+        return sample.sample_steps(
+            spec, plan, APP, "mkv", 5, quality=True, cvvdp=metrics.Gpu("A GPU", id=gpu) if cvvdp else metrics.NO_GPU
+        )[-1]
 
     step = quality(True)
     assert step.argvs[0][1:5] == ("-m", "videoforge.core.video.metrics", "--cvvdp", "48") and "CVVDP" in step.label
+    assert "--on" not in step.argvs[0] and quality(True, gpu=1).argvs[0][4:7] == ("48", "--on", "1")
     assert step.argvs[0][-1] == str(scores) and step.key != quality(False).key
     old = {"frames": 144, "ssimulacra2": 82.4, "ssimulacra2_p5": 74.1, "xpsnr": 44.1}
     scores.write_text(json.dumps(old | {"cvvdp": 9.4, "cvvdp_worst": 9.1, "cvvdp_error": ""}))
@@ -248,9 +251,69 @@ def test_a_cvvdp_process_that_dies_is_an_error_not_a_crash():
 
 
 def test_without_vship_there_is_no_gpu(tmp_path):
-    metrics.find_gpu.cache_clear()
     found = metrics.find_gpu(str(tmp_path))
     assert found or "Vship" in found.error  # a VapourSynth folder of the user's own may have it
+
+
+@pytest.fixture
+def gpus(monkeypatch):
+    """What Vship's children answer: gpus' names, and each one's speed (None: its driver crashes)."""
+    metrics.list_gpus.cache_clear()
+    metrics._fastest.cache_clear()
+    asked: list[tuple[str, ...]] = []
+
+    def use(names: list[str], speeds: tuple[float | None, ...] = ()) -> list[tuple[str, ...]]:
+        def ask(_folder: str, *args: str) -> dict:
+            asked.append(args)
+            if args == ("--gpus",):
+                return {"gpus": {str(n): name for n, name in enumerate(names)}}
+            fps = speeds[int(args[1])]
+            return {"error": "crashed"} if fps is None else {"fps": fps}
+
+        monkeypatch.setattr(metrics, "_ask", ask)
+        return asked
+
+    yield use
+    metrics.list_gpus.cache_clear()
+    metrics._fastest.cache_clear()
+
+
+def test_the_fastest_gpu_measures_cvvdp_unless_one_is_picked(gpus):
+    asked = gpus(["Intel UHD", "RTX", "llvmpipe (LLVM 19)"], (9, 70))
+    assert (metrics.find_gpu("p").name, metrics.find_gpu("p").id) == ("RTX", 1)
+    assert asked == [("--gpus",), ("--speed", "0"), ("--speed", "1")]  # once, and never the CPU
+    assert metrics.find_gpu("p", "Intel UHD").id == 0
+    assert metrics.find_gpu("p", "llvmpipe (LLVM 19)").id == 2  # the CPU when it's picked
+    assert metrics.find_gpu("p", "Sold").name == "RTX"
+
+
+def test_a_near_tie_takes_the_first_gpu(gpus):
+    gpus(["A", "B"], (70, 75))
+    assert metrics.find_gpu("p").name == "A"
+
+
+def test_a_gpu_that_crashes_is_passed_over(gpus):
+    gpus(["Intel UHD", "RTX"], (None, 70))
+    assert metrics.find_gpu("p").name == "RTX"
+
+
+def test_no_gpu_that_works_says_why(gpus):
+    gpus(["Intel UHD", "Arc"], (None, None))
+    assert "crashed" in metrics.find_gpu("p").error
+
+
+def test_one_gpu_is_not_timed_and_the_cpu_alone_is_not_taken(gpus):
+    asked = gpus(["RTX"])
+    assert metrics.find_gpu("one").name == "RTX" and asked == [("--gpus",)]
+    gpus(["llvmpipe (LLVM 19)"])
+    assert not metrics.find_gpu("cpu") and "only a software one" in metrics.find_gpu("cpu").error
+
+
+def test_vships_gpu_list_is_read():
+    assert metrics._names("GPU 0: NVIDIA GeForce RTX 4080 SUPER\nGPU 1: Intel(R) UHD: 770 \n") == {
+        0: "NVIDIA GeForce RTX 4080 SUPER",
+        1: "Intel(R) UHD: 770",
+    }
 
 
 def test_result_carries_the_scores_when_asked(tmp_path):

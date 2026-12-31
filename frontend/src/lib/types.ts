@@ -669,6 +669,13 @@ export interface SampleResult {
 export const SAMPLE_PERCENTS = [1, 2, 5, 10] as const
 
 // What a CRF search's tries are scored by (core/video/metrics.py)
+// The GPU quality scores measure CVVDP on, or '' and why not, and the ones to pick from
+export interface CvvdpGpus {
+  gpu: string
+  error: string
+  gpus: { name: string; software: boolean }[] // software: it's the CPU
+}
+
 export type SearchMetric = 'ssimulacra2' | 'ssimulacra2_p5' | 'xpsnr' | 'cvvdp' | 'cvvdp_worst'
 
 // One CRF a search encoded the sample at, and its scores
@@ -1121,6 +1128,7 @@ export interface ConfigState {
   index_waits_for_disk: boolean // batch indexing holds a job back while an encode reads its disk
   index_during_video: boolean // ... but not while the encode only encodes video
   sample_quality: boolean // a test encode measures its quality (SSIMULACRA2, XPSNR, CVVDP) after it
+  cvvdp_gpu: string // the GPU that measures CVVDP, by name; '' for the fastest
   auto_index: boolean // a new job goes in the index lane once probed
   auto_crop: boolean // ... and its crop is detected (after the index)
   subs_first: string[] // language tags the subtitle sort puts first, in order

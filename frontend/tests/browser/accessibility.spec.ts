@@ -259,6 +259,7 @@ async function fixture(page: Page, mode: 'light' | 'dark', palette: PaletteId = 
     index_waits_for_disk: true,
     index_during_video: true,
     sample_quality: false,
+    cvvdp_gpu: '',
     auto_index: true,
     auto_crop: true,
     naming: {},
@@ -289,6 +290,7 @@ async function fixture(page: Page, mode: 'light' | 'dark', palette: PaletteId = 
     plugins: { folder: 'plugins', loaded: [], disabled: [], failures: [] },
   }
   const responses: Record<string, unknown> = {
+    '/api/config/cvvdp': { gpu: '', error: 'No GPU', gpus: [] },
     '/api/auth/status': authStatus,
     '/api/jobs': [job],
     '/api/jobs/a11y': job,

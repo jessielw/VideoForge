@@ -90,6 +90,7 @@ async function layoutFixture(
     index_waits_for_disk: true,
     index_during_video: true,
     sample_quality: false,
+    cvvdp_gpu: '',
     auto_index: true,
     auto_crop: true,
     naming: {},
@@ -135,6 +136,7 @@ async function layoutFixture(
       '/api/rule-sets': [ruleSet, ...more],
       '/api/nodes': { nodes: [], default: '' },
       '/api/nodes/usage': {},
+      '/api/config/cvvdp': { gpu: '', error: 'No GPU', gpus: [] },
       '/api/health': { ok: true, version: 'test' },
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/presets': {

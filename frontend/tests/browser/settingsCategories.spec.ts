@@ -78,6 +78,7 @@ async function fixture(page: Page, extra: Partial<ConfigState> = {}) {
     index_waits_for_disk: true,
     index_during_video: true,
     sample_quality: false,
+    cvvdp_gpu: '',
     auto_index: true,
     auto_crop: true,
     naming: {},
@@ -125,6 +126,7 @@ async function fixture(page: Page, extra: Partial<ConfigState> = {}) {
       '/api/rule-sets': [ruleSet],
       '/api/nodes': { nodes: [], default: '' },
       '/api/nodes/usage': {},
+      '/api/config/cvvdp': { gpu: '', error: 'No GPU', gpus: [] },
       '/api/health': { ok: true, version: 'test' },
       '/api/profiles': { profiles: [{ id: 'default', name: 'Default' }], active: 'default' },
       '/api/presets': {
@@ -150,6 +152,26 @@ async function fixture(page: Page, extra: Partial<ConfigState> = {}) {
   })
   return errors
 }
+
+test('Jobs picks the GPU for CVVDP only when there is a choice', async ({ page }) => {
+  const errors = await fixture(page)
+  let gpus = [{ name: 'RTX', software: false }]
+  let picked = ''
+  await page.route('**/api/config/cvvdp', (route) => route.fulfill({ json: { gpu: picked || 'RTX', error: '', gpus } }))
+  page.on('request', (r) => {
+    if (r.method() === 'PUT' && r.url().endsWith('/api/config')) picked = r.postDataJSON().cvvdp_gpu ?? picked
+  })
+  await page.goto('/#/settings')
+  await expect(page.getByText('CVVDP runs on RTX.')).toBeVisible()
+  const choice = page.getByLabel('Measure CVVDP on')
+  await expect(choice).toHaveCount(0)
+  gpus = [...gpus, { name: 'llvmpipe', software: true }]
+  await page.reload()
+  await expect(choice).toHaveValue('')
+  await choice.selectOption('llvmpipe')
+  await expect(page.getByText('This is the CPU')).toBeVisible()
+  expect(errors).toEqual([])
+})
 
 const ORDER = [
   'Jobs',

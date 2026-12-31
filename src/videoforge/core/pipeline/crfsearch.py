@@ -168,7 +168,13 @@ def check(spec: JobSpec) -> None:
 
 
 def try_steps(
-    spec: JobSpec, plan: Plan, app: AppConfig, container: str, percent: int, crf: int, cvvdp: bool = False
+    spec: JobSpec,
+    plan: Plan,
+    app: AppConfig,
+    container: str,
+    percent: int,
+    crf: int,
+    cvvdp: metrics.Gpu = metrics.NO_GPU,
 ) -> list[Step]:
     """A try's script (shared), encode, MKV and scores; the script info step (sample.prepare_steps) has run."""
     where = try_place(spec, crf)
@@ -250,10 +256,10 @@ def search(
     records: dict[str, StepRecord],
     run: Callable[[list[Step], int], None],
     log: Callable[[str], None],
-    cvvdp: bool = False,
+    cvvdp: metrics.Gpu = metrics.NO_GPU,
 ) -> SearchResult:
     """The search, its tries run by run(steps, try number) (their records go to records); the script info step
-    (sample.prepare_steps) has run. cvvdp: the tries get a CVVDP score too. search.json is written after every
+    (sample.prepare_steps) has run. cvvdp: the tries get a CVVDP score too, on that GPU. search.json is written after every
     try, and once done."""
     check(spec)
     found = info.read(spec.job_dir / info.SCRIPT_INFO)

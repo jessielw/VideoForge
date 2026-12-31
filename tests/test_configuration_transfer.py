@@ -30,6 +30,7 @@ def seed(client, tmp_path):
         "index_waits_for_disk": False,
         "index_during_video": False,
         "sample_quality": True,
+        "cvvdp_gpu": "Some GPU",
         "encoder_priority": "idle",
         "tool_priority": "below_normal",
         "notifications": [
@@ -118,6 +119,7 @@ def test_a_version_2_backup_has_no_default_subtitle_rules(tmp_path):
         del old["settings"]["custom_audio"]  # version 10 added it
         del old["settings"]["subs_first"], old["settings"]["subs_kinds"]  # version 11 added them
         del old["settings"]["appearance"]  # version 12 added it
+        del old["settings"]["cvvdp_gpu"]  # version 13 added it
         del old["profile"]  # version 6
         with pytest.raises(ValueError, match="missing or unknown fields"):
             read_configuration(old)  # version 2 had no subs_default
@@ -142,6 +144,7 @@ def test_a_version_3_backup_has_no_quality_score_setting(tmp_path):
         del old["settings"]["custom_audio"]  # version 10 added it
         del old["settings"]["subs_first"], old["settings"]["subs_kinds"]  # version 11 added them
         del old["settings"]["appearance"]  # version 12 added it
+        del old["settings"]["cvvdp_gpu"]  # version 13 added it
         del old["profile"]  # version 6
         with pytest.raises(ValueError, match="missing or unknown fields"):
             read_configuration(old)  # version 3 had no sample_quality
@@ -165,6 +168,7 @@ def test_a_version_4_backup_names_the_rule_set_profile(tmp_path):
         del old["settings"]["custom_audio"]  # version 10 added it
         del old["settings"]["subs_first"], old["settings"]["subs_kinds"]  # version 11 added them
         del old["settings"]["appearance"]  # version 12 added it
+        del old["settings"]["cvvdp_gpu"]  # version 13 added it
         del (
             old["settings"]["auto_index"],
             old["settings"]["auto_crop"],
@@ -189,6 +193,7 @@ def test_a_version_5_backup_has_no_profile_name(tmp_path):
         del old["settings"]["custom_audio"]  # version 10 added it
         del old["settings"]["subs_first"], old["settings"]["subs_kinds"]  # version 11 added them
         del old["settings"]["appearance"]  # version 12 added it
+        del old["settings"]["cvvdp_gpu"]  # version 13 added it
         del (
             old["settings"]["auto_index"],
             old["settings"]["auto_crop"],
@@ -211,6 +216,7 @@ def test_a_version_8_backup_has_no_naming_policies(tmp_path):
         del old["settings"]["custom_audio"]  # version 10 added it
         del old["settings"]["subs_first"], old["settings"]["subs_kinds"]  # version 11 added them
         del old["settings"]["appearance"]  # version 12 added it
+        del old["settings"]["cvvdp_gpu"]  # version 13 added it
         with pytest.raises(ValueError, match="missing or unknown fields"):
             read_configuration(old)  # version 8 had no naming
         del old["settings"]["naming"]
@@ -242,7 +248,7 @@ def test_custom_audio_encoders_travel_with_a_backup(tmp_path):
             with pytest.raises(ValueError, match="file extension"):
                 read_configuration(broken)
             old = backup | {"version": 9}
-            newer = ("custom_audio", "subs_first", "subs_kinds", "appearance")
+            newer = ("custom_audio", "subs_first", "subs_kinds", "appearance", "cvvdp_gpu")
             old["settings"] = {k: v for k, v in backup["settings"].items() if k not in newer}
             assert read_configuration(old)["settings"]["custom_audio"] == []
     finally:
@@ -264,7 +270,7 @@ def test_subtitles_first_is_a_setting_that_travels_with_a_backup(tmp_path):
         assert client.get("/api/config").json()["subs_first"] == []  # none: a plain A-Z sort
         assert client.post("/api/configuration/import", json=backup).json()["config"]["subs_first"] == ["ja", "en"]
         old = backup | {"version": 10}
-        newer = ("subs_first", "subs_kinds", "appearance")
+        newer = ("subs_first", "subs_kinds", "appearance", "cvvdp_gpu")
         old["settings"] = {k: v for k, v in backup["settings"].items() if k not in newer}
         assert read_configuration(old)["settings"]["subs_first"] == ["en"]
         with pytest.raises(ValueError, match="subs_first"):
@@ -284,7 +290,7 @@ def test_appearance_travels_with_a_backup(tmp_path):
         assert client.get("/api/config").json()["appearance"] is None
         assert client.post("/api/configuration/import", json=backup).json()["config"]["appearance"] == look
         old = backup | {"version": 11}
-        old["settings"] = {k: v for k, v in backup["settings"].items() if k != "appearance"}
+        old["settings"] = {k: v for k, v in backup["settings"].items() if k not in ("appearance", "cvvdp_gpu")}
         assert read_configuration(old)["settings"]["appearance"] is None
 
 
@@ -322,6 +328,7 @@ def test_restore_empty_libraries_preserves_jobs_and_queue_bookkeeping(tmp_path):
         (("settings", "notifications"), [{"name": "bad", "url": "invalid"}]),
         (("settings", "index_waits_for_disk"), "false"),
         (("settings", "sample_quality"), "true"),
+        (("settings", "cvvdp_gpu"), 1),
         (("settings", "disabled_plugins"), "plugin"),
         (("application", "matching", "encode_suffixes"), [4]),
         (("application", "plugins"), {"bad": []}),
