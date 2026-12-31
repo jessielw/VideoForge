@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Extra arguments** for the resize, on the Video tab and in templates. `src_top=1, src_height=1606` resizes only that part of the picture, without a custom script. **Keep aspect ratio**, the pixel aspect and Dolby Vision's active area follow the `src_` arguments.
 
+### Fixed
+
+- An audio track's summary line shows a changed delay next to the detected one, such as `delay +24 → +50 ms`. It used to show only the detected one.
+
 ## [0.5.2] - 2026-12-29
 
 ### Added
