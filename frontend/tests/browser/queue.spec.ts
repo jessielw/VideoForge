@@ -433,10 +433,11 @@ test('a test encode shows its quality score only when it has one', async ({ page
   await expect(card.getByText('4,000 kb/s')).toHaveCSS('font-family', /^"?Cascadia Mono/)
   await card.screenshot({ path: testInfo.outputPath('sample-quality.png') })
 
-  Object.assign(result, { cvvdp: 9.404, cvvdp_error: '' })
+  Object.assign(result, { cvvdp: 9.404, cvvdp_worst: 9.231, cvvdp_error: '' })
   fixture.refresh()
   await expect(card).toContainText('CVVDP 9.40')
-  Object.assign(result, { cvvdp: null, cvvdp_error: 'OutOfVRAM' })
+  await expect(card).toContainText('worst block 9.23')
+  Object.assign(result, { cvvdp: null, cvvdp_worst: null, cvvdp_error: 'OutOfVRAM' })
   fixture.refresh()
   await expect(card).toContainText("CVVDP couldn't be measured: OutOfVRAM")
 
@@ -464,9 +465,11 @@ test('a CRF search offers CVVDP only with a GPU, and keeps the target typed for 
   gpu = 'Test GPU'
   await page.reload()
   card = await open()
-  await expect(metric().locator('option')).toHaveCount(4)
+  await expect(metric().locator('option')).toHaveCount(5)
+  await metric().selectOption('cvvdp_worst')
+  await expect(card.getByLabel('Target score')).toHaveValue('9.55')
   await metric().selectOption('cvvdp')
-  await expect(card.getByLabel('Target score')).toHaveValue('9.65')
+  await expect(card.getByLabel('Target score')).toHaveValue('9.6')
   await expect(card).toContainText('CVVDP (on Test GPU): 10 identical')
   await card.getByLabel('Target score').fill('9.4')
   await card.getByLabel('Target score').blur()

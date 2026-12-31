@@ -201,12 +201,12 @@ def test_quality_step_measures_cvvdp_with_a_gpu(tmp_path):
         return sample.sample_steps(spec, plan, APP, "mkv", 5, quality=True, cvvdp=cvvdp)[-1]
 
     step = quality(True)
-    assert step.argvs[0][1:4] == ("-m", "videoforge.core.video.metrics", "--cvvdp") and "CVVDP" in step.label
+    assert step.argvs[0][1:5] == ("-m", "videoforge.core.video.metrics", "--cvvdp", "48") and "CVVDP" in step.label
     assert step.argvs[0][-1] == str(scores) and step.key != quality(False).key
     old = {"frames": 144, "ssimulacra2": 82.4, "ssimulacra2_p5": 74.1, "xpsnr": 44.1}
-    scores.write_text(json.dumps(old | {"cvvdp": 9.4, "cvvdp_error": ""}))
+    scores.write_text(json.dumps(old | {"cvvdp": 9.4, "cvvdp_worst": 9.1, "cvvdp_error": ""}))
     quality(True)
-    assert metrics.read(scores) == metrics.Scores(144, 82.4, 74.1, 44.1, 9.4)
+    assert metrics.read(scores) == metrics.Scores(144, 82.4, 74.1, 44.1, 9.4, 9.1)
     scores.write_text(json.dumps(old | {"cvvdp": None, "cvvdp_error": "OutOfVRAM"}))
     quality(False)
     assert scores.is_file()
@@ -230,6 +230,13 @@ def test_cvvdp_reads_the_colour_and_picks_the_display():
         "standard_4k",
         "standard_fhd",
     ]
+
+
+def test_cvvdp_scores_each_block_but_a_short_last_one():
+    assert metrics.blocks(144, 48) == [(0, 48), (48, 96), (96, 144)]
+    assert metrics.blocks(120, 48) == [(0, 48), (48, 96), (96, 120)]  # half a block counts
+    assert metrics.blocks(119, 48) == [(0, 48), (48, 96)]
+    assert metrics.blocks(10, 48) == [(0, 10)]  # all there is
 
 
 def test_a_cvvdp_process_that_dies_is_an_error_not_a_crash():
@@ -266,7 +273,7 @@ def test_result_carries_the_scores_when_asked(tmp_path):
 
     # A sample.json from before the scores still reads, without them.
     old = json.loads((home / "sample.json").read_text())
-    for key in ("ssimulacra2", "ssimulacra2_p5", "xpsnr", "cvvdp", "cvvdp_error"):
+    for key in ("ssimulacra2", "ssimulacra2_p5", "xpsnr", "cvvdp", "cvvdp_worst", "cvvdp_error"):
         del old[key]
     (home / "sample.json").write_text(json.dumps(old))
     assert sample.read_result(spec) == off.__class__(**old)
@@ -594,12 +601,14 @@ def clip(add, fmt=vs.YUV420P10):  # stripes, every other one brighter by add
             for n in (0, add))
     c = core.std.StackHorizontal([a, b] * 20).std.SetFrameProps(_Matrix=9, _Transfer=16, _Primaries=9)
     return c if fmt == vs.YUV420P10 else c.resize.Bicubic(format=fmt)
-def score(a, b): return metrics.measure_cvvdp(a, b, io.StringIO())
+def both(a, b, block=24): return metrics.measure_cvvdp(a, b, block, io.StringIO())
+def score(a, b): return both(a, b)[0]
 vfr = lambda c: core.std.Splice([c[:12], c[12:].std.AssumeFPS(fpsnum=30)], mismatch=True)
 print(json.dumps({
     "same": score(clip(0), clip(0)), "light": score(clip(0), clip(20)), "heavy": score(clip(0), clip(90)),
     "again": score(clip(0), clip(90)), "vfr": score(vfr(clip(0)), vfr(clip(90))),
     "rgbs": score(clip(0, vs.RGBS), clip(90, vs.RGBS)),
+    "blocks": both(clip(0) * 3, clip(20) + clip(90) + clip(20)),
 }))
 """
     env = dict(os.environ) | {"VAPOURSYNTH_EXTRA_PLUGIN_PATH": str(Path(REAL.tools.vs_plugins).resolve())}
@@ -608,4 +617,7 @@ print(json.dumps({
     s = json.loads(done.stdout.splitlines()[-1])
     assert s["same"] == pytest.approx(10, abs=0.01)
     assert s["same"] > s["light"] > s["heavy"] == s["again"]
+    mean, worst = s["blocks"]  # one bad block of three: scored alone, its cuts not seen
+    assert worst == pytest.approx(s["heavy"], abs=1e-3)
+    assert mean == pytest.approx((2 * s["light"] + s["heavy"]) / 3, abs=1e-3)
     assert s["vfr"] < s["light"] and s["rgbs"] == pytest.approx(s["heavy"], abs=0.3)

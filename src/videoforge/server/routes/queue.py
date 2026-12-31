@@ -234,9 +234,9 @@ def sample(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]
 @router.post("/search")
 def search(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     """A CRF search of job `id` (core/pipeline/crfsearch.py): its test encode at `percent` (1, 2, 5 or 10) at
-    several CRFs, for the highest whose `metric` (ssimulacra2, ssimulacra2_p5, xpsnr or cvvdp) reaches `target`,
-    first in the index lane (Index stop cancels it). The queue's state, plus `taken` as for /sample; 422 for a job
-    that doesn't encode at a CRF, or cvvdp without a GPU for it."""
+    several CRFs, for the highest whose `metric` (ssimulacra2, ssimulacra2_p5, xpsnr, cvvdp or cvvdp_worst) reaches
+    `target`, first in the index lane (Index stop cancels it). The queue's state, plus `taken` as for /sample; 422 for a job
+    that doesn't encode at a CRF, or a CVVDP one without a GPU for it."""
     q = queue_of(request)
     try:
         goal = crfsearch.Target(crfsearch.Metric(str(body.get("metric"))), float(body.get("target", "")))

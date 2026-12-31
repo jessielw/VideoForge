@@ -20,12 +20,13 @@
 
   let { job, editable, onapply }: { job: JobDetail; editable: boolean; onapply: (crf: number) => void } = $props()
 
-  // fallback: the target until one is typed
-  const METRICS: { value: SearchMetric; label: string; unit: string; fallback: number }[] = [
+  // fallback: the target until one is typed; gpu: offered with a GPU for it
+  const METRICS: { value: SearchMetric; label: string; unit: string; fallback: number; gpu?: boolean }[] = [
     { value: 'ssimulacra2', label: 'SSIMULACRA2', unit: '', fallback: 80 },
     { value: 'ssimulacra2_p5', label: 'SSIMULACRA2, worst 5%', unit: '', fallback: 70 },
     { value: 'xpsnr', label: 'XPSNR', unit: ' dB', fallback: 42 },
-    { value: 'cvvdp', label: 'CVVDP', unit: '', fallback: 9.65 }, // offered with a GPU for it
+    { value: 'cvvdp', label: 'CVVDP', unit: '', fallback: 9.6, gpu: true },
+    { value: 'cvvdp_worst', label: 'CVVDP, worst block', unit: '', fallback: 9.55, gpu: true },
   ]
   const KEY = 'videoforge.crfSearch' // { metric, percent, targets: { [metric]: number } }
   const MAX_TRIES = 8 // crfsearch.MAX_TRIES
@@ -44,7 +45,7 @@
       () => {}, // CVVDP isn't offered
     )
   })
-  const offered = $derived(METRICS.filter((m) => m.value !== 'cvvdp' || gpu))
+  const offered = $derived(METRICS.filter((m) => !m.gpu || gpu))
   const metric = $derived<SearchMetric>(offered.some((m) => m.value === wanted) ? wanted : 'ssimulacra2')
   const info = $derived(METRICS.find((m) => m.value === metric) ?? METRICS[0])
   const target = $derived(targets[metric] ?? info.fallback)
@@ -174,7 +175,7 @@
         class="w-20"
         type="number"
         aria-label="Target score"
-        step={metric === 'cvvdp' ? 0.05 : 0.5}
+        step={info.gpu ? 0.05 : 0.5}
         value={target}
         onchange={(e) => setTarget(e.currentTarget.valueAsNumber)}
       />
@@ -196,7 +197,7 @@
     </div>
     <p class="text-xs text-muted-foreground">
       SSIMULACRA2: 90 visually lossless, 80 very high, 70 high quality. XPSNR: higher is closer to the input.
-      {#if gpu}CVVDP (on {gpu}): 10 identical. 9.65 is a starting point: set the target that looks right to you.{/if}
+      {#if gpu}CVVDP (on {gpu}): 10 identical. Its targets are starting points: set the one that looks right to you.{/if}
     </p>
   {/if}
   {#if error && !searching}<p class="text-xs text-destructive">The last CRF search failed: {error}</p>{/if}
@@ -242,7 +243,10 @@
               <th class="py-1 pr-3 font-normal">SSIMULACRA2</th>
               <th class="py-1 pr-3 font-normal">worst 5%</th>
               <th class="py-1 pr-3 font-normal">XPSNR</th>
-              {#if withCvvdp}<th class="py-1 font-normal">CVVDP</th>{/if}
+              {#if withCvvdp}
+                <th class="py-1 pr-3 font-normal">CVVDP</th>
+                <th class="py-1 font-normal">worst block</th>
+              {/if}
             </tr>
           </thead>
           <tbody>
@@ -262,7 +266,10 @@
                 <td class="py-0.5 pr-3">{score(t.ssimulacra2)}</td>
                 <td class="py-0.5 pr-3">{score(t.ssimulacra2_p5)}</td>
                 <td class="py-0.5 pr-3">{score(t.xpsnr, ' dB')}</td>
-                {#if withCvvdp}<td class="py-0.5">{score(t.cvvdp, '', 2)}</td>{/if}
+                {#if withCvvdp}
+                  <td class="py-0.5 pr-3">{score(t.cvvdp, '', 2)}</td>
+                  <td class="py-0.5">{score(t.cvvdp_worst, '', 2)}</td>
+                {/if}
               </tr>
             {/each}
           </tbody>

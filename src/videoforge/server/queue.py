@@ -2607,7 +2607,7 @@ class JobQueue:
         the scan."""
         if percent not in PERCENTS:
             raise ValueError(f"percent: one of {', '.join(map(str, PERCENTS))}")
-        if search is not None and search.metric is crfsearch.Metric.CVVDP and not (gpu := self.cvvdp_gpu()):
+        if search is not None and search.metric.needs_gpu and not (gpu := self.cvvdp_gpu()):
             raise ValueError(f"CVVDP needs a GPU: {gpu.error}")
         with self._lock:
             e = self.get(job_id)
@@ -2943,6 +2943,7 @@ class JobQueue:
             score = f", SSIMULACRA2 {result.ssimulacra2:.2f}" if result.ssimulacra2 is not None else ""
             score += f", XPSNR {result.xpsnr:.2f} dB" if result.xpsnr is not None else ""
             score += f", CVVDP {result.cvvdp:.2f}" if result.cvvdp is not None else ""
+            score += f" (worst block {result.cvvdp_worst:.2f})" if result.cvvdp_worst is not None else ""
             log(f"Test encode: {result.frames} frames of {result.total_frames}, {rate}{size}{score}")
         except Cancelled:
             error = "Cancelled"

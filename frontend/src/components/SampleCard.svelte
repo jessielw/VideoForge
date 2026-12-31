@@ -162,9 +162,14 @@
             <Tip text="XPSNR of the luma: higher is closer to the encoder's input">XPSNR {s.xpsnr.toFixed(1)} dB</Tip>
           {/if}
           {#if s.cvvdp != null}
-            <Tip text="CVVDP of the whole sample, as seen on a typical screen (an HDR one for HDR video)">
+            <Tip text="CVVDP as seen on a typical screen (an HDR one for HDR video), the mean of the sample's blocks">
               CVVDP {s.cvvdp.toFixed(2)}
             </Tip>
+            {#if s.cvvdp_worst != null}
+              <Tip class="text-muted-foreground" text="The lowest score of a block (2 seconds of the video)">
+                worst block {s.cvvdp_worst.toFixed(2)}
+              </Tip>
+            {/if}
           {/if}
           <span class="basis-full text-xs text-muted-foreground">
             SSIMULACRA2: 100 identical, 90 visually lossless, 80 very high, 70 high quality{s.cvvdp != null

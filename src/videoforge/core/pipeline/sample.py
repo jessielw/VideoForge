@@ -45,7 +45,7 @@ MKV = "sample.mkv"
 RESULT = "sample.json"
 QUALITY = "sample.quality.json"
 _METRICS = "ssimulacra2 mean, p5; xpsnr y"  # what the quality step measures: a change measures again
-_CVVDP = "; cvvdp jod"  # ... with a GPU for it
+_CVVDP = "; cvvdp blocks mean, worst"  # ... with a GPU for it
 PERCENTS = (1, 2, 5, 10)  # of the video's length
 DEFAULT_PERCENT = 5  # StaxRip's CompCheckPercentage
 BLOCK_SECONDS = 2  # StaxRip's CompCheckTestblockSeconds
@@ -221,7 +221,12 @@ def sample_steps(
         scores = home / QUALITY
         if cvvdp and (old := metrics.read(scores)) is not None and old.cvvdp_error:
             scores.unlink(missing_ok=True)
-        measure = (sys.executable, "-m", "videoforge.core.video.metrics", *(("--cvvdp",) if cvvdp else ()))
+        measure = (
+            sys.executable,
+            "-m",
+            "videoforge.core.video.metrics",
+            *(("--cvvdp", str(sel.length)) if cvvdp else ()),
+        )
         steps.append(
             Step(
                 f"{where.prefix}.quality",
@@ -254,7 +259,8 @@ class SampleResult:
     ssimulacra2: float | None = None
     ssimulacra2_p5: float | None = None
     xpsnr: float | None = None  # dB
-    cvvdp: float | None = None  # JOD
+    cvvdp: float | None = None  # JOD, the blocks' mean
+    cvvdp_worst: float | None = None  # the worst block's
     cvvdp_error: str = ""  # why there's no CVVDP, when it was tried
 
     @property
@@ -316,6 +322,7 @@ def finish(
         ssimulacra2_p5=scores.ssimulacra2_p5 if scores else None,
         xpsnr=scores.xpsnr if scores else None,
         cvvdp=scores.cvvdp if scores else None,
+        cvvdp_worst=scores.cvvdp_worst if scores else None,
         cvvdp_error=scores.cvvdp_error if scores else "",
     )
     (sample_dir(spec) / RESULT).write_text(json.dumps(asdict(result), indent=2), encoding="utf-8")

@@ -2,9 +2,9 @@
 encoder, written as JSON; with --cvvdp, CVVDP (Vship, on the GPU) too. Run out of the server process (the server
 never imports VapourSynth):
 
-    python -m videoforge.core.video.metrics [--cvvdp] <reference.vpy> <encode.mkv> <out.json>
-    python -m videoforge.core.video.metrics --cvvdp-only <reference.vpy> <encode.mkv>   (what --cvvdp starts)
-    python -m videoforge.core.video.metrics --gpu                                       (what find_gpu() starts)
+    python -m videoforge.core.video.metrics [--cvvdp <block>] <reference.vpy> <encode.mkv> <out.json>
+    python -m videoforge.core.video.metrics --cvvdp-only <block> <reference.vpy> <encode.mkv>   (--cvvdp starts it)
+    python -m videoforge.core.video.metrics --gpu                                               (find_gpu() does)
 
 The reference is the script the encoder got (the sample's); the encode is opened with FFMS2 as the preview opens
 it (script.encoded_script, its index next to it), so frame n of one is frame n of the other. SSIMULACRA2 gets both
@@ -14,8 +14,10 @@ deeper clip is compared at 10 bits; another (RGB, odd size) gets none. Its luma'
 weighted distortion averaged, then in dB); frames identical to their reference count no distortion, and a sample
 that is all of them has none (None).
 
-CVVDP (ColorVideoVDP) models a display and its viewer, HDR ones too, and compares the frames over time: one score
-for the whole sample, in JOD (10 is identical). It runs in a process of its own, so a GPU driver that crashes
+CVVDP (ColorVideoVDP) models a display and its viewer, HDR ones too, and compares the frames over time, in JOD (10
+is identical). It gives one score for a clip, so each of the sample's blocks (<block> frames each) is scored alone:
+a cut between two blocks isn't seen as motion, and a bad scene isn't lost in the average. Their mean and the worst
+go out. It runs in a process of its own, so a GPU driver that crashes
 costs only this score: the others are kept, with the reason in cvvdp_error. Vship's DLL isn't loaded with the
 other plugins on Windows (it's named so VapourSynth passes it over): it needs vulkan-1.dll, which comes with a GPU
 driver, and without it every vspipe run would warn.
@@ -53,7 +55,8 @@ class Scores:
     ssimulacra2: float  # the frames' mean; 100 is identical, ~90 visually lossless, ~70 high quality
     ssimulacra2_p5: float  # 5% of the frames score below it
     xpsnr: float | None  # luma, dB; None: not YUV with an even size, or no frame differs
-    cvvdp: float | None = None  # JOD, the whole sample's; 10 is identical. None: not asked for, or it failed
+    cvvdp: float | None = None  # JOD, the blocks' mean; 10 is identical. None: not asked for, or it failed
+    cvvdp_worst: float | None = None  # the worst block's
     cvvdp_error: str = ""  # why it failed
 
 
@@ -216,9 +219,19 @@ def _plain(e: BaseException) -> str:
     return " ".join(kept)[:400] or type(e).__name__
 
 
-def measure_cvvdp(reference: vs.VideoNode, encoded: vs.VideoNode, out: TextIO = sys.stdout) -> float:
-    """The clips' CVVDP. Each frame's _CVVDP is the score so far, so the last is the sample's. The frames are asked
-    for one by one: Vship takes them as they come, and its score depends on their order."""
+def blocks(frames: int, block: int) -> list[tuple[int, int]]:
+    """The sample's blocks as (first, end) frames. What's left at the end counts from half a block on: a few frames
+    score lower than their scene does, and would pass for the worst block. A shorter sample is one block."""
+    found = [(n, min(n + block, frames)) for n in range(0, frames, block)]
+    return [(a, b) for a, b in found if (b - a) * 2 >= block] or found
+
+
+def measure_cvvdp(
+    reference: vs.VideoNode, encoded: vs.VideoNode, block: int, out: TextIO = sys.stdout
+) -> tuple[float, float]:
+    """The CVVDP of the clips' blocks: their mean and the worst. Each frame's _CVVDP is its block's score so far, so
+    the last is the block's. The frames are asked for one by one: Vship takes them as they come, and its score
+    depends on their order."""
     import vapoursynth as vs
 
     core, vship = _core(), _load_vship()
@@ -235,16 +248,24 @@ def measure_cvvdp(reference: vs.VideoNode, encoded: vs.VideoNode, out: TextIO = 
         return core.std.AssumeFPS(core.std.SetFrameProps(clip, **props), fpsnum=fps.numerator, fpsden=fps.denominator)
 
     model = display(props["_Transfer"], reference.width, reference.height)
-    node = vship.CVVDP(ready(reference), ready(encoded), model_name=model)
-    progress = _Progress(out, node.num_frames, first=_CVVDP_FROM)
-    score = math.nan
-    for n in range(node.num_frames):
-        with node.get_frame(n) as frame:
-            score = float(frame.props["_CVVDP"])
-        progress(n + 1)
-    if not math.isfinite(score):
-        raise RuntimeError("Vship gave no score")
-    return score
+    source, encode = ready(reference), ready(encoded)
+    parts = blocks(reference.num_frames, block)
+    total, done = sum(b - a for a, b in parts), 0
+    progress = _Progress(out, total, first=_CVVDP_FROM)
+    scores: list[float] = []
+    for a, b in parts:
+        node = vship.CVVDP(source[a:b], encode[a:b], model_name=model)  # a new one starts its score over
+        score = math.nan
+        for n in range(b - a):
+            with node.get_frame(n) as frame:
+                score = float(frame.props["_CVVDP"])
+            done += 1
+            progress(done)
+        if not math.isfinite(score):
+            raise RuntimeError("Vship gave no score")
+        scores.append(score)
+    mean = sum(score * (b - a) for score, (a, b) in zip(scores, parts, strict=True)) / total
+    return mean, min(scores)
 
 
 def _gpu_name() -> str:
@@ -291,10 +312,10 @@ def find_gpu(plugin_dir: str) -> Gpu:
     return Gpu(str(data.get("gpu", "")), str(data.get("error", "")))
 
 
-def _cvvdp_apart(script: Path, mkv: Path) -> tuple[float | None, str]:
-    """measure_cvvdp in a process of its own, its progress passed on: the score, or None and why."""
+def _cvvdp_apart(scores: Scores, script: Path, mkv: Path, block: int) -> Scores:
+    """scores with CVVDP's, or why there's none: measure_cvvdp in a process of its own, its progress passed on."""
     with subprocess.Popen(
-        [sys.executable, "-m", "videoforge.core.video.metrics", "--cvvdp-only", str(script), str(mkv)],
+        [sys.executable, "-m", "videoforge.core.video.metrics", "--cvvdp-only", str(block), str(script), str(mkv)],
         stdout=subprocess.PIPE,
         stdin=subprocess.DEVNULL,
         creationflags=_NO_WINDOW,
@@ -307,8 +328,10 @@ def _cvvdp_apart(script: Path, mkv: Path) -> tuple[float | None, str]:
             elif line:
                 lines.append(line)
     data = _answer(lines, child.returncode)
-    score = data.get("cvvdp")
-    return (float(score), "") if score is not None else (None, str(data.get("error") or "Vship gave no score"))
+    mean, worst = data.get("cvvdp"), data.get("worst")
+    if mean is None or worst is None:
+        return replace(scores, cvvdp_error=str(data.get("error") or "Vship gave no score"))
+    return replace(scores, cvvdp=float(mean), cvvdp_worst=float(worst))
 
 
 def read(path: Path) -> Scores | None:
@@ -321,6 +344,7 @@ def read(path: Path) -> Scores | None:
             data["ssimulacra2_p5"],
             data["xpsnr"],
             data.get("cvvdp"),
+            data.get("cvvdp_worst"),
             data.get("cvvdp_error", ""),
         )
     except (OSError, ValueError, KeyError, TypeError):
@@ -336,9 +360,10 @@ def _child(argv: list[str]) -> None:
             from videoforge.core.video.script import encoded_script
             from videoforge.core.video.vs import load_clip
 
-            script, mkv = Path(argv[1]), Path(argv[2])
+            block, script, mkv = int(argv[1]), Path(argv[2]), Path(argv[3])
             reference = load_clip(script.read_text(encoding="utf-8"))
-            answer = {"cvvdp": measure_cvvdp(reference, load_clip(encoded_script(mkv, mkv.parent)))}
+            mean, worst = measure_cvvdp(reference, load_clip(encoded_script(mkv, mkv.parent)), block)
+            answer = {"cvvdp": mean, "worst": worst}
     except Exception as e:
         answer = {"error": _plain(e)}
     print(json.dumps(answer), flush=True)
@@ -346,24 +371,26 @@ def _child(argv: list[str]) -> None:
 
 def main() -> None:
     argv = sys.argv[1:]
-    if argv == ["--gpu"] or (len(argv) == 3 and argv[0] == "--cvvdp-only"):
+    if argv == ["--gpu"] or (len(argv) == 4 and argv[0] == "--cvvdp-only"):
         _child(argv)
         return
-    cvvdp = argv[:1] == ["--cvvdp"]
-    argv = argv[cvvdp:]
+    block = 0  # frames; 0: no CVVDP
+    if argv[:1] == ["--cvvdp"] and len(argv) > 1 and argv[1].isdigit():
+        block, argv = int(argv[1]), argv[2:]
     if len(argv) != 3:
-        sys.exit("usage: python -m videoforge.core.video.metrics [--cvvdp] <reference.vpy> <encode.mkv> <out.json>")
+        sys.exit(
+            "usage: python -m videoforge.core.video.metrics [--cvvdp <block>] <reference.vpy> <encode.mkv> <out.json>"
+        )
     from videoforge.core.video.script import encoded_script
     from videoforge.core.video.vs import load_clip
 
     script, mkv, result = (Path(a) for a in argv)
     try:
         reference = load_clip(script.read_text(encoding="utf-8"))
-        until = _CVVDP_FROM if cvvdp else 100
+        until = _CVVDP_FROM if block else 100
         scores = measure(reference, load_clip(encoded_script(mkv, mkv.parent)), until=until)
-        if cvvdp:
-            score, why = _cvvdp_apart(script, mkv)
-            scores = replace(scores, cvvdp=score, cvvdp_error=why)
+        if block:
+            scores = _cvvdp_apart(scores, script, mkv, block)
         partial = result.with_name(result.name + ".partial")
         partial.write_text(json.dumps(asdict(scores), indent=2), encoding="utf-8")
         os.replace(partial, result)
@@ -373,7 +400,7 @@ def main() -> None:
     print(
         f"SSIMULACRA2 {scores.ssimulacra2:.2f} (5% of frames below {scores.ssimulacra2_p5:.2f})"
         + (f", XPSNR {scores.xpsnr:.2f} dB" if scores.xpsnr is not None else "")
-        + (f", CVVDP {scores.cvvdp:.3f}" if scores.cvvdp is not None else "")
+        + (f", CVVDP {scores.cvvdp:.3f} (worst block {scores.cvvdp_worst:.3f})" if scores.cvvdp is not None else "")
         + (f"\nCVVDP failed: {scores.cvvdp_error}" if scores.cvvdp_error else "")
     )
 

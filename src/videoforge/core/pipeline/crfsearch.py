@@ -55,7 +55,8 @@ class Metric(StrEnum):
     SSIMULACRA2 = "ssimulacra2"  # the frames' mean
     SSIMULACRA2_P5 = "ssimulacra2_p5"  # the worst 5%
     XPSNR = "xpsnr"  # luma, dB
-    CVVDP = "cvvdp"  # JOD; needs a GPU (metrics.find_gpu)
+    CVVDP = "cvvdp"  # JOD, the blocks' mean; needs a GPU (metrics.find_gpu)
+    CVVDP_WORST = "cvvdp_worst"  # the worst block's
 
     @property
     def label(self) -> str:
@@ -64,7 +65,12 @@ class Metric(StrEnum):
             "ssimulacra2_p5": "SSIMULACRA2 (worst 5%)",
             "xpsnr": "XPSNR",
             "cvvdp": "CVVDP",
+            "cvvdp_worst": "CVVDP (worst block)",
         }[self.value]
+
+    @property
+    def needs_gpu(self) -> bool:
+        return self in (Metric.CVVDP, Metric.CVVDP_WORST)
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +93,7 @@ class Try:
     ssimulacra2_p5: float
     xpsnr: float | None
     cvvdp: float | None = None
+    cvvdp_worst: float | None = None
     cvvdp_error: str = ""  # why there's no CVVDP, when it was tried
 
     def score(self, metric: Metric) -> float | None:
@@ -228,6 +235,7 @@ def _read_try(
         ssimulacra2_p5=scores.ssimulacra2_p5,
         xpsnr=scores.xpsnr,
         cvvdp=scores.cvvdp,
+        cvvdp_worst=scores.cvvdp_worst,
         cvvdp_error=scores.cvvdp_error,
     )
 
@@ -271,7 +279,7 @@ def search(
         try_place(spec, crf).home.mkdir(parents=True, exist_ok=True)  # the shared script step made only the first
         run(try_steps(spec, plan, app, container, percent, crf, cvvdp), len(result.tries))
         t = _read_try(spec, crf, result.frames, found.frames, fps, records)
-        if t.score(target.metric) is None and target.metric is Metric.CVVDP:
+        if t.score(target.metric) is None and target.metric.needs_gpu:
             raise ValueError(f"CVVDP can't be measured: {t.cvvdp_error or 'it needs a GPU'}")
         if t.score(target.metric) is None:
             raise ValueError(

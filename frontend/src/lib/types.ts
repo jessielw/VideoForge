@@ -659,7 +659,8 @@ export interface SampleResult {
   ssimulacra2: number | null // the frames' mean: 100 identical, ~90 visually lossless, ~70 high quality
   ssimulacra2_p5: number | null // 5% of the frames score below it
   xpsnr: number | null // luma, dB; null for RGB or an odd size
-  cvvdp?: number | null // JOD, the whole sample's: 10 identical; null without a GPU for it
+  cvvdp?: number | null // JOD, the mean of the sample's blocks: 10 identical; null without a GPU for it
+  cvvdp_worst?: number | null // the worst block's
   cvvdp_error?: string // why there's none, when it was tried
   current: boolean // made with the job's script and encoder settings as they are now
   file: string // its MKV
@@ -668,7 +669,7 @@ export interface SampleResult {
 export const SAMPLE_PERCENTS = [1, 2, 5, 10] as const
 
 // What a CRF search's tries are scored by (core/video/metrics.py)
-export type SearchMetric = 'ssimulacra2' | 'ssimulacra2_p5' | 'xpsnr' | 'cvvdp'
+export type SearchMetric = 'ssimulacra2' | 'ssimulacra2_p5' | 'xpsnr' | 'cvvdp' | 'cvvdp_worst'
 
 // One CRF a search encoded the sample at, and its scores
 export interface SearchTry {
@@ -681,6 +682,7 @@ export interface SearchTry {
   ssimulacra2_p5: number
   xpsnr: number | null
   cvvdp?: number | null
+  cvvdp_worst?: number | null
 }
 
 // A CRF search: the test encode at several CRFs, for the highest whose metric reaches target (POST /api/queue/search)

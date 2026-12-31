@@ -111,8 +111,9 @@ class FakeSearcher:
             s = _score(crf)
             scores = {"frames": 144, "ssimulacra2": s, "ssimulacra2_p5": s - 8, "xpsnr": 50 - crf / 2}
             if "--cvvdp" in argv:
-                failed = {"cvvdp": None, "cvvdp_error": "OutOfVRAM"}
-                scores |= failed if self.cvvdp_fails else {"cvvdp": 10 - crf / 20, "cvvdp_error": ""}
+                failed = {"cvvdp": None, "cvvdp_worst": None, "cvvdp_error": "OutOfVRAM"}
+                good = {"cvvdp": 10 - crf / 20, "cvvdp_worst": 9.8 - crf / 20, "cvvdp_error": ""}
+                scores |= failed if self.cvvdp_fails else good
             Path(argv[-1]).write_text(json.dumps(scores))
         elif "--info" in argv:
             self.calls.append("info")
@@ -195,6 +196,11 @@ def test_crf_search_for_cvvdp_needs_a_gpu(tmp_path):
         assert not done["search_error"] and done["search"]["crf"] == 16  # 10 - 16 / 20 = 9.2
         assert done["search"]["tries"][0]["cvvdp"] == pytest.approx(9.1)
         assert runner.calls.count("encode 18") == 1
+        body["metric"] = "cvvdp_worst"  # the same target for the worst block needs a lower CRF
+        done = search()
+        assert not done["search_error"] and done["search"]["crf"] == 12  # 9.8 - 12 / 20 = 9.2
+        q.services.find_gpu = lambda _folder: Gpu(error="Vship found no GPU")
+        assert client.post("/api/queue/search", json=body).status_code == 422
 
 
 def test_a_search_from_before_cvvdp_still_reads(tmp_path):
