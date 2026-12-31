@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Extra arguments** for the resize, on the Video tab and in templates. `src_top=1, src_height=1606` resizes only that part of the picture, without a custom script. **Keep aspect ratio**, the pixel aspect and Dolby Vision's active area follow the `src_` arguments.
 - **CVVDP** in the test encode's quality score and as a **CRF search** target, on PCs with a Vulkan GPU. It judges HDR10 and HLG video as seen on an HDR screen, where SSIMULACRA2 is only a rough guide, and it follows the frames over time. It shows the sample's mean and its worst 2 s block, and a search can go by either. With several GPUs the fastest measures it, or the one picked in Settings; a software Vulkan driver (the CPU, very slow) can be picked too. SSIMULACRA2 stays the search's default. The Vship plugin that measures it is bundled.
 
+### Changed
+
+- Updated FastAPI and apprise.
+
 ### Fixed
 
 - An audio track's summary line shows a changed delay next to the detected one, such as `delay +24 → +50 ms`. It used to show only the detected one.
