@@ -26,6 +26,8 @@ CSC = Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
 
 TOOLS_README = """The free tools and VapourSynth plugins are already included.
 See THIRD_PARTY.md for versions, sources and licenses; keep the bundled notices.
+They cover those tools and plugins only: VideoForge itself is MIT. Vship (vs-plugins\\vship) is MIT NON-AI: not for
+training machine learning models.
 
 You supply these only for features that need them:
   DEE\\: the Dolby Encoding Engine 6.7 tools folder (dee_ddp_encoder.exe and the rest) and its
