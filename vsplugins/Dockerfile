@@ -73,7 +73,7 @@ RUN git init -q /src/x264 && cd /src/x264 \
 # --- what the plugins build with -----------------------------------------------------------------------
 FROM base AS toolchain
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libass-dev libfftw3-dev libgsl-dev libxxhash-dev \
+    && apt-get install -y --no-install-recommends libass-dev libfftw3-dev libgsl-dev libvulkan-dev libxxhash-dev \
     && rm -rf /var/lib/apt/lists/*
 # Meson from pip (Debian's runs /usr/bin/python3, which doesn't have the vapoursynth package the builds ask).
 # VapourSynth is the one the app runs; its wheel has the headers. Its own .pc lacks libdir, which some builds

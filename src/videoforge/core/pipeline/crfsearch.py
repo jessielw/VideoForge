@@ -55,10 +55,22 @@ class Metric(StrEnum):
     SSIMULACRA2 = "ssimulacra2"  # the frames' mean
     SSIMULACRA2_P5 = "ssimulacra2_p5"  # the worst 5%
     XPSNR = "xpsnr"  # luma, dB
+    CVVDP = "cvvdp"  # JOD, the blocks' mean; needs a GPU (metrics.find_gpu)
+    CVVDP_WORST = "cvvdp_worst"  # the worst block's
 
     @property
     def label(self) -> str:
-        return {"ssimulacra2": "SSIMULACRA2", "ssimulacra2_p5": "SSIMULACRA2 (worst 5%)"}.get(self.value, "XPSNR")
+        return {
+            "ssimulacra2": "SSIMULACRA2",
+            "ssimulacra2_p5": "SSIMULACRA2 (worst 5%)",
+            "xpsnr": "XPSNR",
+            "cvvdp": "CVVDP",
+            "cvvdp_worst": "CVVDP (worst block)",
+        }[self.value]
+
+    @property
+    def needs_gpu(self) -> bool:
+        return self in (Metric.CVVDP, Metric.CVVDP_WORST)
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +92,9 @@ class Try:
     ssimulacra2: float
     ssimulacra2_p5: float
     xpsnr: float | None
+    cvvdp: float | None = None
+    cvvdp_worst: float | None = None
+    cvvdp_error: str = ""  # why there's no CVVDP, when it was tried
 
     def score(self, metric: Metric) -> float | None:
         value = getattr(self, metric.value)
@@ -152,9 +167,18 @@ def check(spec: JobSpec) -> None:
         raise ValueError("A CRF search needs the rate control set to CRF")
 
 
-def try_steps(spec: JobSpec, plan: Plan, app: AppConfig, container: str, percent: int, crf: int) -> list[Step]:
+def try_steps(
+    spec: JobSpec,
+    plan: Plan,
+    app: AppConfig,
+    container: str,
+    percent: int,
+    crf: int,
+    cvvdp: metrics.Gpu = metrics.NO_GPU,
+) -> list[Step]:
     """A try's script (shared), encode, MKV and scores; the script info step (sample.prepare_steps) has run."""
-    return sample.sample_steps(try_spec(spec, crf), plan, app, container, percent, True, try_place(spec, crf))
+    where = try_place(spec, crf)
+    return sample.sample_steps(try_spec(spec, crf), plan, app, container, percent, True, where, cvvdp)
 
 
 @dataclass(slots=True)
@@ -216,6 +240,9 @@ def _read_try(
         ssimulacra2=scores.ssimulacra2,
         ssimulacra2_p5=scores.ssimulacra2_p5,
         xpsnr=scores.xpsnr,
+        cvvdp=scores.cvvdp,
+        cvvdp_worst=scores.cvvdp_worst,
+        cvvdp_error=scores.cvvdp_error,
     )
 
 
@@ -229,9 +256,11 @@ def search(
     records: dict[str, StepRecord],
     run: Callable[[list[Step], int], None],
     log: Callable[[str], None],
+    cvvdp: metrics.Gpu = metrics.NO_GPU,
 ) -> SearchResult:
     """The search, its tries run by run(steps, try number) (their records go to records); the script info step
-    (sample.prepare_steps) has run. search.json is written after every try, and once done."""
+    (sample.prepare_steps) has run. cvvdp: the tries get a CVVDP score too, on that GPU. search.json is written after every
+    try, and once done."""
     check(spec)
     found = info.read(spec.job_dir / info.SCRIPT_INFO)
     if found is None:
@@ -254,8 +283,10 @@ def search(
     _write(spec, result)
     while (crf := next_crf(result.tries, target, spec.encoder.crf, spec.encoder.encoder)) is not None:
         try_place(spec, crf).home.mkdir(parents=True, exist_ok=True)  # the shared script step made only the first
-        run(try_steps(spec, plan, app, container, percent, crf), len(result.tries))
+        run(try_steps(spec, plan, app, container, percent, crf, cvvdp), len(result.tries))
         t = _read_try(spec, crf, result.frames, found.frames, fps, records)
+        if t.score(target.metric) is None and target.metric.needs_gpu:
+            raise ValueError(f"CVVDP can't be measured: {t.cvvdp_error or 'it needs a GPU'}")
         if t.score(target.metric) is None:
             raise ValueError(
                 f"{target.metric.label} can't be measured on this script, because it needs YUV video with an even size"
@@ -279,7 +310,7 @@ def read_result(spec: JobSpec) -> SearchResult | None:
     try:
         data = json.loads((search_dir(spec) / RESULT).read_text(encoding="utf-8"))
         known = {f.name for f in fields(Try)}
-        tries = [Try(**{k: t[k] for k in known}) for t in data.get("tries", [])]
+        tries = [Try(**{k: v for k, v in t.items() if k in known}) for t in data.get("tries", [])]
         names = {f.name for f in fields(SearchResult)} - {"tries", "metric"}
         rest = {k: data[k] for k in names if k in data}
         return SearchResult(metric=Metric(data["metric"]), tries=tries, **rest)

@@ -23,6 +23,35 @@ export const WIDTHS = [
   { width: 854, label: '480p' },
 ]
 
+// One extra argument of a resize and the comma after it, as core.video.settings.resize_args reads them.
+const ARG =
+  /\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(-?(?:(?:0|[1-9][0-9]*)(?:[.][0-9]+)?|[.][0-9]+)|'[^'"\\\r\n]*'|"[^'"\\\r\n]*")\s*(,|$)/y
+
+// A resize's extra arguments by name, or what's wrong with them (the server refuses the same ones).
+export function resizeArgs(text = ''): { args: Record<string, string>; error: string } {
+  const found = new Map<string, string>()
+  const fail = (error: string) => ({ args: {}, error })
+  text = text.trim()
+  ARG.lastIndex = 0
+  for (let at = 0; at < text.length; at = ARG.lastIndex) {
+    const m = ARG.exec(text)
+    if (!m) return fail('Type name=value pairs with commas between, such as src_top=1, src_height=1606.')
+    const [, name, value] = m
+    if (['clip', 'width', 'height'].includes(name)) return fail(`${name} is already in the call.`)
+    if (found.has(name)) return fail(`${name} is there twice.`)
+    if (/^src_(left|top|width|height)$/.test(name) && /^['"]/.test(value)) return fail(`${name} must be a number.`)
+    if (/^src_(width|height)$/.test(name) && +value <= 0) return fail(`${name} must be more than 0.`)
+    found.set(name, value)
+  }
+  return { args: Object.fromEntries(found), error: '' }
+}
+
+// The part of g the resize reads: its src_width and src_height arguments' size (Resize.window).
+export function sampled(r: Resize | null, g: Geometry): Geometry {
+  const { args } = resizeArgs(r?.args)
+  return { ...g, width: +(args.src_width ?? g.width), height: +(args.src_height ?? g.height) }
+}
+
 const floorDiv = (a: number, b: number) => (a - (a % b)) / b // exact for non-negative safe integers
 
 // The nearest multiple of mod (halves up; at least mod), of the fraction num / den.
@@ -32,12 +61,20 @@ function roundMod(num: number, den: number, mod: number): number {
 
 export const snap = (value: number, mod: number) => roundMod(Math.max(0, Math.round(value)), 1, mod)
 
+// A size as integers in the same proportion, for the exact rounding: src_height=1606.5 has a fraction.
+function whole(g: Geometry): [number, number] {
+  const by = Number.isInteger(g.width) && Number.isInteger(g.height) ? 1 : 1000
+  return [Math.round(g.width * by), Math.round(g.height * by)]
+}
+
 export function fitHeight(width: number, g: Geometry, mod: number): number {
-  return roundMod(width * g.height * g.sarDen, g.width * g.sarNum, mod)
+  const [w, h] = whole(g)
+  return roundMod(width * h * g.sarDen, w * g.sarNum, mod)
 }
 
 export function fitWidth(height: number, g: Geometry, mod: number): number {
-  return roundMod(height * g.width * g.sarNum, g.height * g.sarDen, mod)
+  const [w, h] = whole(g)
+  return roundMod(height * w * g.sarNum, h * g.sarDen, mod)
 }
 
 // The display aspect ratio of the picture going in.
@@ -52,6 +89,7 @@ export function outputShape(r: Resize | null, g: Geometry): number {
   const sar = g.sarNum / g.sarDen
   if (!r) return sar
   if (r.keep_ar || r.width <= 0 || r.height <= 0) return 1
+  g = sampled(r, g)
   const shape = (sar * g.width * r.height) / (g.height * r.width)
   return Math.abs(shape - 1) <= 0.01 ? 1 : shape
 }
@@ -84,5 +122,5 @@ export function resizeInput(video: VideoSettings, source: Geometry): Geometry {
 export function fitted(r: Resize, g: Geometry | null): Resize {
   if (!r.keep_ar || !g || g.width <= 0 || g.height <= 0) return r
   const width = snap(r.width, r.mod)
-  return { ...r, width, height: fitHeight(width, g, r.mod) }
+  return { ...r, width, height: fitHeight(width, sampled(r, g), r.mod) }
 }

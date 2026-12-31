@@ -5,8 +5,8 @@ with what went into the encoder.
     <job>/sample/sample.vpy   the job's script, then SelectEvery: `length` frames of every `cycle`
     <job>/sample/video.<ext>  the encode: one pass (a 2-pass job's at the bitrate its first pass gets)
     <job>/sample/sample.mkv   the encode in an MKV (mkvmerge), which the preview opens (FFMS2) and a player plays
-    <job>/sample/sample.quality.json  its SSIMULACRA2 and XPSNR against sample.vpy (Settings' quality score, off
-                              by default; core/video/metrics.py)
+    <job>/sample/sample.quality.json  its SSIMULACRA2, XPSNR and (with a GPU) CVVDP against sample.vpy
+                              (Settings' quality score, off by default; core/video/metrics.py)
     <job>/sample/sample.json  what it gave (SampleResult)
 
 The blocks are StaxRip's: 2 s each, one in every 100 / percent (5%: 2 s of every 40 s). SelectEvery keeps each
@@ -45,6 +45,7 @@ MKV = "sample.mkv"
 RESULT = "sample.json"
 QUALITY = "sample.quality.json"
 _METRICS = "ssimulacra2 mean, p5; xpsnr y"  # what the quality step measures: a change measures again
+_CVVDP = "; cvvdp blocks mean, worst"  # ... with a GPU for it
 PERCENTS = (1, 2, 5, 10)  # of the video's length
 DEFAULT_PERCENT = 5  # StaxRip's CompCheckPercentage
 BLOCK_SECONDS = 2  # StaxRip's CompCheckTestblockSeconds
@@ -149,9 +150,11 @@ def sample_steps(
     percent: int,
     quality: bool = False,
     where: Place | None = None,
+    cvvdp: metrics.Gpu = metrics.NO_GPU,
 ) -> list[Step]:
-    """The sample's script, encode and MKV, then with quality its scores against the script; the script info
-    step (prepare_steps) has run. where: the test encode's place by default."""
+    """The sample's script, encode and MKV, then with quality its scores against the script (with cvvdp, CVVDP
+    too, on that GPU); the script info step (prepare_steps) has run. where: the test encode's
+    place by default. Scores whose CVVDP failed are deleted, so they're measured again."""
     found = info.read(spec.job_dir / info.SCRIPT_INFO)
     if found is None:
         raise ValueError("The script's frame count isn't known yet, because its info step hasn't run")
@@ -216,15 +219,24 @@ def sample_steps(
     ]
     if quality:
         scores = home / QUALITY
+        if cvvdp and (old := metrics.read(scores)) is not None and old.cvvdp_error:
+            scores.unlink(missing_ok=True)
+        measure = (
+            sys.executable,
+            "-m",
+            "videoforge.core.video.metrics",
+            *(("--cvvdp", str(sel.length)) if cvvdp else ()),
+            *(("--on", str(cvvdp.id)) if cvvdp.id else ()),
+        )
         steps.append(
             Step(
                 f"{where.prefix}.quality",
-                "Test encode quality (SSIMULACRA2, XPSNR)",
-                argvs=((sys.executable, "-m", "videoforge.core.video.metrics", str(script), str(mkv), str(scores)),),
+                f"Test encode quality (SSIMULACRA2, XPSNR{', CVVDP' if cvvdp else ''})",
+                argvs=((*measure, str(script), str(mkv), str(scores)),),
                 outputs=(scores,),
                 inputs=(script, mkv),
                 reads=script_reads(spec, v, plan.burn),
-                key=_METRICS,
+                key=_METRICS + (_CVVDP if cvvdp else ""),
                 weight=20,
             )
         )
@@ -248,6 +260,9 @@ class SampleResult:
     ssimulacra2: float | None = None
     ssimulacra2_p5: float | None = None
     xpsnr: float | None = None  # dB
+    cvvdp: float | None = None  # JOD, the blocks' mean
+    cvvdp_worst: float | None = None  # the worst block's
+    cvvdp_error: str = ""  # why there's no CVVDP, when it was tried
 
     @property
     def kbps(self) -> float | None:
@@ -307,6 +322,9 @@ def finish(
         ssimulacra2=scores.ssimulacra2 if scores else None,
         ssimulacra2_p5=scores.ssimulacra2_p5 if scores else None,
         xpsnr=scores.xpsnr if scores else None,
+        cvvdp=scores.cvvdp if scores else None,
+        cvvdp_worst=scores.cvvdp_worst if scores else None,
+        cvvdp_error=scores.cvvdp_error if scores else "",
     )
     (sample_dir(spec) / RESULT).write_text(json.dumps(asdict(result), indent=2), encoding="utf-8")
     return result

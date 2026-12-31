@@ -223,6 +223,9 @@ def test_l5_offsets_follow_crop_and_resize():
     # a resize after the crop scales what's left: 3840 -> 1920 halves it
     half = VideoSettings(crop=Crop(bottom=270), resize=Resize(1920, 945))
     assert l5_offsets(bars, half, 3840, 2160) == {"left": 0, "right": 0, "top": 138, "bottom": 3}
+    # the resize's src_ arguments cut the bars like a crop, before it scales them
+    part = VideoSettings(resize=Resize(1920, 804, args="src_top=270, src_height=1614"))
+    assert l5_offsets(bars, part, 3840, 2160) == {"left": 0, "right": 0, "top": 3, "bottom": 0}
     # a resize before the crop: the crop is in the resized picture's pixels
     first = VideoSettings(
         crop=Crop(top=138, bottom=138),

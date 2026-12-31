@@ -1582,7 +1582,17 @@ def test_keep_ar_resize_is_fitted_on_the_server(tmp_path):
             f"/api/jobs/{job_id}",
             json={"video": job["spec"]["video"] | {"crop": {"left": 0, "top": 0, "right": 0, "bottom": 0}}},
         )
-        assert client.get(f"/api/jobs/{job_id}").json()["spec"]["video"]["resize"]["height"] == 720
+        video = client.get(f"/api/jobs/{job_id}").json()["spec"]["video"]
+        assert video["resize"]["height"] == 720
+        # its src_height argument is the picture's height; a bad argument is refused and changes nothing
+        part = video | {"resize": video["resize"] | {"args": "src_top=140, src_height=800"}}
+        client.patch(f"/api/jobs/{job_id}", json={"video": part})
+        bad = client.patch(
+            f"/api/jobs/{job_id}", json={"video": video | {"resize": video["resize"] | {"args": "width=2"}}}
+        )
+        assert 400 <= bad.status_code < 500 and "can't set width" in bad.text
+        saved = client.get(f"/api/jobs/{job_id}").json()["spec"]["video"]["resize"]
+        assert (saved["height"], saved["args"]) == (534, "src_top=140, src_height=800")
 
 
 def test_templates(tmp_path):

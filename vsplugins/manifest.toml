@@ -20,6 +20,7 @@
 #   sources    for cc: the files to compile (globs)
 #   library    the built library's file name (a glob), when the build makes more than one
 #   files      more files the plugin reads next to it (copied from the source tree)
+#   on_demand  true: its Windows build has a name VapourSynth doesn't load by itself (what uses it loads it)
 #   win64      the Windows build: {url, sha256, files = {path in the plugin folder = path in the archive}}, or
 #              a list of them; a download that isn't an archive is the file itself
 #   linux64    for download: the Linux build, as win64
@@ -250,6 +251,28 @@ build = "zig"
 zig = "0.16.0"
 variants = { "" = "x86_64", avx2 = "haswell", zn4 = "znver4-sse4a" }
 win64 = { url = "https://files.pythonhosted.org/packages/ed/6a/2657a08533f279db5e225fc0d4de81bd9d8d0504d670135001dbe8c78196/vapoursynth_vszip-22.1.0-py3-none-win_amd64.whl", sha256 = "1f5e6aa39ea72e610c1146c2d27f157bea507895555398c60347a65ee1745273", files = { "vszip/manifest.vs" = "vapoursynth/plugins/vszip/manifest.vs", "vszip/vszip.dll" = "vapoursynth/plugins/vszip/vszip.dll", "vszip/vszip.avx2.dll" = "vapoursynth/plugins/vszip/vszip.avx2.dll", "vszip/vszip.zn4.dll" = "vapoursynth/plugins/vszip/vszip.zn4.dll" } }
+
+[[plugin]]
+name = "Vship"
+namespace = "vship"
+# CVVDP on the GPU, for the quality score (core/video/metrics.py). Vulkan: any vendor's GPU, one build. 5.1.2 is the
+# first that leaves the GPU alone until a filter is used.
+repo = "https://codeberg.org/Line-fr/Vship.git"
+ref = "v5.1.2"
+# MIT, plus: not for training machine learning models, nor in their datasets. Its text has to come with every copy.
+license = "MIT NON-AI"
+build = "make"
+before = ["cp LICENSE vship-LICENSE.txt"]
+options = ["-j1", "build", "BACKEND=Vulkan", "CXX=g++"]  # -j1: its targets don't say what they depend on
+library = "libvship.so"
+files = ["vship-LICENSE.txt"]
+# The DLL needs vulkan-1.dll, which comes with a GPU driver: loaded with the others, it would warn at every vspipe
+# run on a PC without one. core/video/metrics.py loads it.
+on_demand = true
+win64 = [
+    { url = "https://codeberg.org/Line-fr/Vship/releases/download/v5.1.2/libvship_VULKAN.dll", sha256 = "3bcfe626c9c41cb16d18be1ed4a89c58977c54761c988bfe04de0dfca0a37558", files = { "vship/libvship.gpu" = "libvship_VULKAN.dll" } },
+    { url = "https://codeberg.org/Line-fr/Vship/raw/tag/v5.1.2/LICENSE", sha256 = "edc6b441f1e996267a48ceca370115fe0f270318d879e3a3ff49887fa7cdd3bf", files = { "vship/LICENSE.txt" = "LICENSE" } },
+]
 
 [[plugin]]
 name = "fmtconv"

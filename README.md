@@ -103,4 +103,6 @@ Preview the docs with `uv run --only-group docs --frozen zensical serve` (http:/
 
 ## License
 
-[MIT](LICENSE)
+VideoForge is [MIT](LICENSE).
+
+The tools and plugins bundled with it are separate programs under their own licenses, which don't change VideoForge's. One has an unusual condition: Vship, the plugin that measures CVVDP, is under the [MIT NON-AI license](https://codeberg.org/Line-fr/Vship/src/tag/v5.1.2/LICENSE), which doesn't allow using Vship to train machine learning models. That covers Vship only, not VideoForge or your encodes.

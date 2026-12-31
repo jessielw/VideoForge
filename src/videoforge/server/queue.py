@@ -106,6 +106,7 @@ from videoforge.core.subtitle_order import SortPrefs
 from videoforge.core.template import CropMode, Template, apply_audio, apply_subs, template_choice
 from videoforge.core.tools import versions as tool_versions
 from videoforge.core.video import burn as burn_in
+from videoforge.core.video.metrics import NO_GPU, Gpu
 from videoforge.core.video.script import ffms2_index
 from videoforge.core.video.settings import Crop, EncoderSettings, FilterCategory, FilterStep, VideoSettings
 from videoforge.core.workdir import WorkLocation, clean_job_dir, clean_work_dir, plain_work_path
@@ -361,6 +362,8 @@ class Services:
     versions: Callable[[Tools, Sequence[str]], dict[str, str]] | None = tool_versions  # for job records
     send_notification: Sender = notify_send  # one message to one Apprise URL
     idle_seconds: Callable[[], float | None] = idle_seconds  # since the last input; None where unreadable
+    find_gpu: Callable[[str, str], Gpu] | None = None  # for CVVDP: metrics.find_gpu; None: no CVVDP
+    list_gpus: Callable[[str], tuple[tuple[Gpu, ...], str]] | None = None  # to pick from: metrics.list_gpus
 
 
 class JobQueue:
@@ -422,7 +425,8 @@ class JobQueue:
         self._index_wake = threading.Event()
         self.index_waits_for_disk = True  # the lane holds a job back while an encode reads its disk
         self.index_during_video = True  # ... but not while the encode only encodes video (a slow, light read)
-        self.sample_quality = False  # a test encode measures its quality (SSIMULACRA2, XPSNR) after it
+        self.cvvdp_choice = ""  # the GPU quality scores measure CVVDP on, by name; "": the fastest
+        self.sample_quality = False  # a test encode measures its quality (SSIMULACRA2, XPSNR, CVVDP) after it
         self.auto_index = True  # a new job goes in the index lane once probed
         burn_in.in_use = self._placed_in_use  # pruning placed subtitles keeps this queue's (one queue per app)
         self.auto_crop = True  # ... and its crop is detected (after the index; a template's fixed crop stays)
@@ -2605,6 +2609,8 @@ class JobQueue:
         the scan."""
         if percent not in PERCENTS:
             raise ValueError(f"percent: one of {', '.join(map(str, PERCENTS))}")
+        if search is not None and search.metric.needs_gpu and not (gpu := self.cvvdp_gpu()):
+            raise ValueError(f"CVVDP needs a GPU: {gpu.error}")
         with self._lock:
             e = self.get(job_id)
             if search is not None:
@@ -2622,6 +2628,16 @@ class JobQueue:
                 return True
             e.sample_percent = e.search = None
             return False
+
+    def cvvdp_gpu(self) -> Gpu:
+        """The GPU quality scores measure CVVDP on, or why they don't. The first call starts VapourSynth, and times
+        the GPUs when there are several (seconds), so not under the lock."""
+        find = self.services.find_gpu
+        return find(self.app.tools.vs_plugins, self.cvvdp_choice) if find else Gpu(error="Vship isn't set up")
+
+    def cvvdp_gpus(self) -> tuple[Gpu, ...]:
+        """The GPUs CVVDP could run on, software ones too."""
+        return self.services.list_gpus(self.app.tools.vs_plugins)[0] if self.services.list_gpus else ()
 
     def set_sample_quality(self, on: bool) -> None:
         self.sample_quality = on  # the next test encode's
@@ -2925,12 +2941,15 @@ class JobQueue:
                 runner=self.services.runner,
             )
             run(prepare_steps(spec, plan, app))
-            run(sample_steps(spec, plan, app, container, percent, quality))
+            cvvdp = self.cvvdp_gpu() if quality else NO_GPU
+            run(sample_steps(spec, plan, app, container, percent, quality, cvvdp=cvvdp))
             result = finish(spec, plan, container, percent, e.state.steps, quality, app=app)
             rate = f"{result.kbps:.0f} kb/s" if result.kbps is not None else "no bitrate (no frame rate)"
             size = f", about {result.estimate_mb / 1000:.2f} GB for the whole video" if result.estimate_mb else ""
             score = f", SSIMULACRA2 {result.ssimulacra2:.2f}" if result.ssimulacra2 is not None else ""
             score += f", XPSNR {result.xpsnr:.2f} dB" if result.xpsnr is not None else ""
+            score += f", CVVDP {result.cvvdp:.2f}" if result.cvvdp is not None else ""
+            score += f" (worst block {result.cvvdp_worst:.2f})" if result.cvvdp_worst is not None else ""
             log(f"Test encode: {result.frames} frames of {result.total_frames}, {rate}{size}{score}")
         except Cancelled:
             error = "Cancelled"
@@ -2986,7 +3005,8 @@ class JobQueue:
                 run(steps, progress=tried)
                 self._changed(e)  # the try shows on the job
 
-            result = crfsearch.search(spec, plan, app, container, percent, target, e.state.steps, run_try, log)
+            gpu = self.cvvdp_gpu()
+            result = crfsearch.search(spec, plan, app, container, percent, target, e.state.steps, run_try, log, gpu)
             if result.crf is None:
                 log(f"CRF search: no CRF tried reaches {target} (the lowest: {min(t.crf for t in result.tries)})")
             else:

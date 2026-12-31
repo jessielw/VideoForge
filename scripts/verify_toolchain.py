@@ -107,7 +107,7 @@ def smoke(paths: dict[str, Path], plugins: Path, env: dict[str, str]) -> None:
         # A separate process initializes VapourSynth with exactly this plugin folder.
         code = (
             "import importlib, vapoursynth as vs\n"
-            f"names = {[p['namespace'] for p in manifest['plugin']]!r}\n"
+            f"names = {[p['namespace'] for p in manifest['plugin'] if not p.get('on_demand')]!r}\n"
             "missing = [n for n in names if not hasattr(vs.core, n)]\n"
             "if missing: raise RuntimeError(f'plugins failed to load: {missing}')\n"
             "for name in ('havsfunc', 'mvsfunc', 'awsmfunc', 'vsutil', 'rekt', 'adjust', 'dfttest2'):\n"

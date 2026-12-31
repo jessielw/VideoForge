@@ -497,6 +497,14 @@
     return `${n.toFixed(u && n < 10 ? 1 : 0)} ${units[u]}`
   }
 
+  // The detected delay, and the total it's changed to: "delay +24 → +50 ms".
+  function delayLabel(t: AudioTrack): string {
+    const signed = (ms: number) => `${ms > 0 ? '+' : ''}${ms}`
+    const correction = ovOf(t)?.sync_ms
+    if (correction) return `delay ${signed(t.delay_ms)} → ${signed(t.delay_ms + correction)} ms`
+    return t.delay_ms ? `delay ${signed(t.delay_ms)} ms` : ''
+  }
+
   function details(t: Track): string[] {
     if (!isAudio(t)) {
       const images = t.format === 'pgs' || t.format === 'vobsub'
@@ -506,7 +514,7 @@
       t.sample_rate ? `${+(t.sample_rate / 1000).toFixed(1)} kHz` : '',
       t.bit_depth ? `${t.bit_depth}-bit` : '',
       t.bitrate_kbps ? `${t.bitrate_kbps.toLocaleString()} kb/s` : '',
-      t.delay_ms ? `delay ${t.delay_ms > 0 ? '+' : ''}${t.delay_ms} ms` : '',
+      delayLabel(t),
       t.duration_ms ? duration(t.duration_ms) : '',
       t.size_bytes ? size(t.size_bytes) : '',
     ].filter(Boolean)

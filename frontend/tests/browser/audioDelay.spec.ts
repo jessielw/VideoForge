@@ -245,6 +245,9 @@ for (const delay of [24, -24, 0]) {
     await expect.poll(() => saves.length).toBe(1)
     await expect.poll(() => saves.at(-1)?.tracks['id:1']?.sync_ms).toBe(50 - delay)
     await expect(delayInput).toHaveValue('50')
+    const detected = `${delay > 0 ? '+' : ''}${delay}`
+    const summary = page.locator('[data-details]')
+    await expect(summary).toContainText(`delay ${detected} → +50 ms`)
 
     await delayInput.fill('0')
     await delayInput.blur()
@@ -260,6 +263,7 @@ for (const delay of [24, -24, 0]) {
     await expect.poll(() => saves.length).toBe(3)
     await expect.poll(() => saves.at(-1)?.tracks['id:1']?.sync_ms ?? null).toBeNull()
     await expect(delayInput).toHaveValue(String(delay))
+    await expect(summary).not.toContainText('→')
     expect(errors).toEqual([])
   })
 }

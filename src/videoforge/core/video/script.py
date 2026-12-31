@@ -31,7 +31,14 @@ from typing import Literal
 
 from videoforge.core.models import SubTrack
 from videoforge.core.video import burn as burn_in
-from videoforge.core.video.settings import DEFAULT_KERNEL, KERNELS, FilterCategory, SourceFilter, VideoSettings
+from videoforge.core.video.settings import (
+    DEFAULT_KERNEL,
+    KERNELS,
+    FilterCategory,
+    SourceFilter,
+    VideoSettings,
+    resize_args,
+)
 
 Stage = Literal["source", "crop", "output", "unfiltered"]
 # The filters the "unfiltered" stage keeps: they change the frames (field matching) or burn subtitles in.
@@ -173,7 +180,8 @@ def processing_lines(
         elif step.category is FilterCategory.RESIZE:
             if r is not None and not cropped:
                 kernel = r.kernel if r.kernel in KERNELS else DEFAULT_KERNEL
-                lines.append(f"clip = core.resize.{kernel}(clip, width={r.width}, height={r.height})")
+                extra = "".join(f", {name}={value}" for name, value in resize_args(r.args).items())
+                lines.append(f"clip = core.resize.{kernel}(clip, width={r.width}, height={r.height}{extra})")
         elif step.enabled and step.script.strip() and (filters or step.category in KEPT_UNFILTERED):
             lines += step.script.strip().splitlines()
     if cropped:

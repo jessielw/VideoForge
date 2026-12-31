@@ -8,7 +8,7 @@
   import { app } from '../lib/state.svelte'
   import { saves } from '../lib/saves'
   import { duration } from '../lib/format'
-  import { SAMPLE_PERCENTS, type JobDetail, type SearchMetric } from '../lib/types'
+  import { SAMPLE_PERCENTS, type JobDetail, type SearchMetric, type SearchTry } from '../lib/types'
   import CheckIcon from '@lucide/svelte/icons/check'
   import CrosshairIcon from '@lucide/svelte/icons/crosshair'
   import SquareIcon from '@lucide/svelte/icons/square'
@@ -20,21 +20,33 @@
 
   let { job, editable, onapply }: { job: JobDetail; editable: boolean; onapply: (crf: number) => void } = $props()
 
-  const METRICS: { value: SearchMetric; label: string; unit: string; fallback: number }[] = [
+  // fallback: the target until one is typed; gpu: offered with a GPU for it
+  const METRICS: { value: SearchMetric; label: string; unit: string; fallback: number; gpu?: boolean }[] = [
     { value: 'ssimulacra2', label: 'SSIMULACRA2', unit: '', fallback: 80 },
     { value: 'ssimulacra2_p5', label: 'SSIMULACRA2, worst 5%', unit: '', fallback: 70 },
     { value: 'xpsnr', label: 'XPSNR', unit: ' dB', fallback: 42 },
+    { value: 'cvvdp', label: 'CVVDP', unit: '', fallback: 9.6, gpu: true },
+    { value: 'cvvdp_worst', label: 'CVVDP, worst block', unit: '', fallback: 9.55, gpu: true },
   ]
   const KEY = 'videoforge.crfSearch' // { metric, percent, targets: { [metric]: number } }
   const MAX_TRIES = 8 // crfsearch.MAX_TRIES
 
   type Saved = { metric: SearchMetric; percent: number; targets: Partial<Record<SearchMetric, number>> }
   const saved = readSaved()
-  let metric = $state<SearchMetric>(saved.metric)
+  let wanted = $state<SearchMetric>(saved.metric)
   let percent = $state(saved.percent)
   let targets = $state(saved.targets)
   let starting = $state(false)
 
+  let gpu = $state('') // what CVVDP runs on; '' without one
+  $effect(() => {
+    api.cvvdp().then(
+      (found) => (gpu = found.gpu ?? ''),
+      () => {}, // CVVDP isn't offered
+    )
+  })
+  const offered = $derived(METRICS.filter((m) => !m.gpu || gpu))
+  const metric = $derived<SearchMetric>(offered.some((m) => m.value === wanted) ? wanted : 'ssimulacra2')
   const info = $derived(METRICS.find((m) => m.value === metric) ?? METRICS[0])
   const target = $derived(targets[metric] ?? info.fallback)
   const live = $derived(app.jobs.find((j) => j.id === job.id)) // live status and progress
@@ -47,6 +59,8 @@
   const crfMode = $derived(job.spec.encoder.rate_control === 'crf')
   const rInfo = $derived(r ? (METRICS.find((m) => m.value === r.metric) ?? METRICS[0]) : null)
   const tries = $derived(r ? r.tries.toSorted((a, b) => a.crf - b.crf) : [])
+
+  const withCvvdp = $derived(tries.some((t) => t.cvvdp != null))
 
   function readSaved(): Saved {
     const fallback: Saved = { metric: 'ssimulacra2', percent: 2, targets: {} }
@@ -65,7 +79,7 @@
 
   function keep() {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ metric, percent, targets }))
+      localStorage.setItem(KEY, JSON.stringify({ metric: wanted, percent, targets }))
     } catch {
       /* storage blocked */
     }
@@ -73,6 +87,7 @@
 
   function setTarget(v: number) {
     if (!Number.isFinite(v)) return
+    wanted = metric
     targets = { ...targets, [metric]: v }
     keep()
   }
@@ -94,8 +109,8 @@
     }
   }
 
-  function score(v: number | null, unit = ''): string {
-    return v == null ? '—' : `${v.toFixed(1)}${unit}`
+  function score(v: number | null | undefined, unit = '', digits = 1): string {
+    return v == null ? '—' : `${v.toFixed(digits)}${unit}`
   }
 
   function size(mb: number | null): string {
@@ -103,7 +118,7 @@
     return mb >= 1000 ? `${(mb / 1000).toFixed(2)} GB` : `${mb.toFixed(0)} MB`
   }
 
-  function passes(t: { ssimulacra2: number; ssimulacra2_p5: number; xpsnr: number | null }): boolean {
+  function passes(t: SearchTry): boolean {
     if (!r) return false
     const v = t[r.metric]
     return v != null && v >= r.target
@@ -149,20 +164,20 @@
         aria-label="Score to reach"
         value={metric}
         onchange={(e) => {
-          metric = e.currentTarget.value as SearchMetric
+          wanted = e.currentTarget.value as SearchMetric
           keep()
         }}
       >
-        {#each METRICS as m (m.value)}<option value={m.value}>{m.label}</option>{/each}
+        {#each offered as m (m.value)}<option value={m.value}>{m.label}</option>{/each}
       </NativeSelect>
       <span class="text-sm text-muted-foreground">≥</span>
       <Input
         class="w-20"
         type="number"
         aria-label="Target score"
-        step="0.5"
+        step={info.gpu ? 0.05 : 0.5}
         value={target}
-        onchange={(e) => setTarget(+e.currentTarget.value)}
+        onchange={(e) => setTarget(e.currentTarget.valueAsNumber)}
       />
       <NativeSelect
         aria-label="How much of the video"
@@ -182,6 +197,7 @@
     </div>
     <p class="text-xs text-muted-foreground">
       SSIMULACRA2: 90 visually lossless, 80 very high, 70 high quality. XPSNR: higher is closer to the input.
+      {#if gpu}CVVDP (on {gpu}): 10 identical. Its targets are starting points: set the one that looks right to you.{/if}
     </p>
   {/if}
   {#if error && !searching}<p class="text-xs text-destructive">The last CRF search failed: {error}</p>{/if}
@@ -226,7 +242,11 @@
               </th>
               <th class="py-1 pr-3 font-normal">SSIMULACRA2</th>
               <th class="py-1 pr-3 font-normal">worst 5%</th>
-              <th class="py-1 font-normal">XPSNR</th>
+              <th class="py-1 pr-3 font-normal">XPSNR</th>
+              {#if withCvvdp}
+                <th class="py-1 pr-3 font-normal">CVVDP</th>
+                <th class="py-1 font-normal">worst block</th>
+              {/if}
             </tr>
           </thead>
           <tbody>
@@ -245,7 +265,11 @@
                 <td class="py-0.5 pr-3">{size(t.estimate_mb)}</td>
                 <td class="py-0.5 pr-3">{score(t.ssimulacra2)}</td>
                 <td class="py-0.5 pr-3">{score(t.ssimulacra2_p5)}</td>
-                <td class="py-0.5">{score(t.xpsnr, ' dB')}</td>
+                <td class="py-0.5 pr-3">{score(t.xpsnr, ' dB')}</td>
+                {#if withCvvdp}
+                  <td class="py-0.5 pr-3">{score(t.cvvdp, '', 2)}</td>
+                  <td class="py-0.5">{score(t.cvvdp_worst, '', 2)}</td>
+                {/if}
               </tr>
             {/each}
           </tbody>

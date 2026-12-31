@@ -590,7 +590,8 @@ def fel_color(color: VideoColor, summary: str) -> VideoColor:
 
 def l5_offsets(offsets: dict[str, Any], video_settings: VideoSettings, width: int, height: int) -> dict[str, int]:
     """An L5 active area (the letterbox bars, in pixels of the width x height source) on the encode's picture:
-    each side less the crop (at least 0: cropped past the bar), then scaled by the resize, in the chain's order."""
+    each side less the crop (at least 0: cropped past the bar), then less what the resize's src_ arguments cut and
+    scaled by it, in the chain's order."""
     out = {k: int(offsets.get(k) or 0) for k in _L5}
     for s in video_settings.filters:
         if s.category is FilterCategory.CROP:
@@ -598,9 +599,11 @@ def l5_offsets(offsets: dict[str, Any], video_settings: VideoSettings, width: in
             out = {k: max(0, v - getattr(c, k)) for k, v in out.items()}
             width, height = width - c.left - c.right, height - c.top - c.bottom
         elif s.category is FilterCategory.RESIZE and (r := video_settings.resize) is not None and width and height:
-            scale = {"left": Fraction(r.width, width), "top": Fraction(r.height, height)}
+            left, top, w, h = r.window(width, height)
+            cut = {"left": left, "top": top, "right": width - left - w, "bottom": height - top - h}
+            scale = {"left": r.width / w, "top": r.height / h}
             scale |= {"right": scale["left"], "bottom": scale["top"]}
-            out = {k: math.floor(v * scale[k] + Fraction(1, 2)) for k, v in out.items()}
+            out = {k: math.floor(max(Fraction(0), v - cut[k]) * scale[k] + Fraction(1, 2)) for k, v in out.items()}
             width, height = r.width, r.height
     return out
 

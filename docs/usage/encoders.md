@@ -75,16 +75,21 @@ The test encode runs in the index lane, beside the queue: it indexes the source 
 
 ### Quality score
 
-With **Score its quality** on, a test encode ends by comparing every sample frame with the frame the encoder got, through the bundled vszip plugin, so CRF and preset tuning can go by numbers as well as by eye:
+With **Score its quality** on, a test encode ends by comparing every sample frame with the frame the encoder got, through the bundled vszip and Vship plugins, so CRF and preset tuning can go by numbers as well as by eye:
 
 - **SSIMULACRA2**, the frames' mean, and the score 5% of the frames fall below (the worst parts). 100 is identical, 90 visually lossless, 80 very high quality, 70 high quality, 50 medium. Both clips are compared in RGB (a matrix the script doesn't state is taken as BT.709 for HD, BT.601 below), as sRGB, so an HDR encode's score is only a rough guide.
 - **XPSNR** of the luma, in dB (higher is closer), averaged as ffmpeg's `xpsnr` filter does. It needs YUV with an even width and height (a 12- or 16-bit script is compared at 10 bits); an RGB script gets none.
+- **CVVDP** (ColorVideoVDP), with a Vulkan GPU: the mean of the sample's 2 s blocks and the **worst block**, where 10 is identical. Each block is scored alone, so one bad scene shows even when the mean is high (a last block under 1 s is left out). It models a viewer in front of a screen and follows the frames over time, so it also sees flicker. HDR10 and HLG video is judged as on an HDR screen, which makes it the score to go by for HDR; SDR as on a 4K screen, or a Full HD one up to 1920x1080. BT.2020 video whose script doesn't say if it's PQ, HLG or SDR gets none.
+
+CVVDP needs a GPU with a Vulkan driver, and memory on it: about 3 GB for a 3840x1608 video at 24 fps, more for a larger picture or a higher frame rate. Intel, AMD and NVIDIA GPUs should all work, integrated ones too, but only NVIDIA has been tested. With more than one, VideoForge times each and uses the fastest; **Settings → Test encode → Measure CVVDP on** picks another. Without a GPU it isn't measured or offered. When it fails, the test encode shows why and keeps the other scores, and the next run tries again. VideoForge looks for the GPU once, so restart it after installing a driver.
+
+CVVDP can also run on the CPU, through a software Vulkan driver such as Mesa's llvmpipe. The scores are the same, but it's very slow: in our test, 2 fps at 1920x1080 against 72 on an RTX 4080 SUPER, so a 2% sample of a two-hour film would take about 30 minutes to score, and a CRF search does that for every try. VideoForge doesn't include such a driver and never uses one by itself. When one is installed, it's in the same list.
 
 It decodes both clips once more, so the test encode takes longer (SSIMULACRA2 is the slow part). The score is kept with the sample (`sample/sample.quality.json`) and reused while the encode is; with the setting off, nothing is measured or shown.
 
 ## CRF search
 
-**CRF search**, under the test encode, finds the highest CRF whose quality still reaches a target: pick **SSIMULACRA2** (the frames' mean), **SSIMULACRA2, worst 5%** or **XPSNR**, the score to reach and how much of the video to sample (2% by default), then **Search**. It needs the encoder's rate control at CRF.
+**CRF search**, under the test encode, finds the highest CRF whose quality still reaches a target: pick **SSIMULACRA2** (the frames' mean), **SSIMULACRA2, worst 5%**, **XPSNR** or, with a GPU for it, **CVVDP** or **CVVDP, worst block**, the score to reach and how much of the video to sample (2% by default), then **Search**. It needs the encoder's rate control at CRF. Every target can be changed, and the browser remembers the last one you set for each score. CVVDP's 9.6, and 9.55 for its worst block, are only starting points, from one HDR clip: compare a few test encodes by eye to see which score is good enough for you.
 
 Each try is a test encode at one CRF with its [quality score](#quality-score) (whatever Settings says). The first is the job's CRF. A try that reaches the target is followed by one 4 CRF higher (6 for VP8, VP9 and SVT-AV1), one that falls short by one lower, until a pass and a failure above it bracket the answer; then the next try is where a straight line between their scores meets the target. It stops when they are one CRF apart, at either end of the encoder's range, or after 8 tries. The answer is the highest CRF that passed.
 

@@ -34,6 +34,7 @@ export interface Resize {
   kernel: string
   keep_ar: boolean // the height follows the width, keeping the display aspect ratio
   mod: number // both sides a multiple of it
+  args?: string // more arguments for the core.resize call: "src_top=1, src_height=1606" (resizeArgs)
 }
 
 export type SourceFilter = 'bestsource' | 'lsmash' | 'ffms2'
@@ -658,6 +659,9 @@ export interface SampleResult {
   ssimulacra2: number | null // the frames' mean: 100 identical, ~90 visually lossless, ~70 high quality
   ssimulacra2_p5: number | null // 5% of the frames score below it
   xpsnr: number | null // luma, dB; null for RGB or an odd size
+  cvvdp?: number | null // JOD, the mean of the sample's blocks: 10 identical; null without a GPU for it
+  cvvdp_worst?: number | null // the worst block's
+  cvvdp_error?: string // why there's none, when it was tried
   current: boolean // made with the job's script and encoder settings as they are now
   file: string // its MKV
 }
@@ -665,7 +669,14 @@ export interface SampleResult {
 export const SAMPLE_PERCENTS = [1, 2, 5, 10] as const
 
 // What a CRF search's tries are scored by (core/video/metrics.py)
-export type SearchMetric = 'ssimulacra2' | 'ssimulacra2_p5' | 'xpsnr'
+// The GPU quality scores measure CVVDP on, or '' and why not, and the ones to pick from
+export interface CvvdpGpus {
+  gpu: string
+  error: string
+  gpus: { name: string; software: boolean }[] // software: it's the CPU
+}
+
+export type SearchMetric = 'ssimulacra2' | 'ssimulacra2_p5' | 'xpsnr' | 'cvvdp' | 'cvvdp_worst'
 
 // One CRF a search encoded the sample at, and its scores
 export interface SearchTry {
@@ -677,6 +688,8 @@ export interface SearchTry {
   ssimulacra2: number
   ssimulacra2_p5: number
   xpsnr: number | null
+  cvvdp?: number | null
+  cvvdp_worst?: number | null
 }
 
 // A CRF search: the test encode at several CRFs, for the highest whose metric reaches target (POST /api/queue/search)
@@ -1114,7 +1127,8 @@ export interface ConfigState {
   restart: string[]
   index_waits_for_disk: boolean // batch indexing holds a job back while an encode reads its disk
   index_during_video: boolean // ... but not while the encode only encodes video
-  sample_quality: boolean // a test encode measures its quality (SSIMULACRA2, XPSNR) after it
+  sample_quality: boolean // a test encode measures its quality (SSIMULACRA2, XPSNR, CVVDP) after it
+  cvvdp_gpu: string // the GPU that measures CVVDP, by name; '' for the fastest
   auto_index: boolean // a new job goes in the index lane once probed
   auto_crop: boolean // ... and its crop is detected (after the index)
   subs_first: string[] // language tags the subtitle sort puts first, in order

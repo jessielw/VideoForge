@@ -63,7 +63,8 @@ src/videoforge/
       batch_index.py     Batch index (Tools page): a source's index per source filter, built without a job where a
                          job's index step finds it (the work folder's top, the same file name)
       metrics.py         A test encode's quality (vszip SSIMULACRA2, XPSNR) against its script, as JSON; run as
-                         `python -m`, out of the server process
+                         `python -m`, out of the server process. With a GPU, CVVDP (Vship) in a process of its own
+                         under it, so a driver crash costs only that score; find_gpu asks once whether there's one
       fieldscan.py       The field scan: every frame of the source through VFM at both field orders (combed as
                          decoded, left combed after matching), the 3:2 cadence, Bwdif's order check -> progressive /
                          telecine / shifted / hybrid / interlaced and the chain that fits, as JSON; run as
