@@ -20,12 +20,12 @@
 
   let { job, editable, onapply }: { job: JobDetail; editable: boolean; onapply: (crf: number) => void } = $props()
 
-  // fallback: the target until one is typed; null leaves it empty
-  const METRICS: { value: SearchMetric; label: string; unit: string; fallback: number | null }[] = [
+  // fallback: the target until one is typed
+  const METRICS: { value: SearchMetric; label: string; unit: string; fallback: number }[] = [
     { value: 'ssimulacra2', label: 'SSIMULACRA2', unit: '', fallback: 80 },
     { value: 'ssimulacra2_p5', label: 'SSIMULACRA2, worst 5%', unit: '', fallback: 70 },
     { value: 'xpsnr', label: 'XPSNR', unit: ' dB', fallback: 42 },
-    { value: 'cvvdp', label: 'CVVDP', unit: '', fallback: null }, // offered with a GPU for it
+    { value: 'cvvdp', label: 'CVVDP', unit: '', fallback: 9.65 }, // offered with a GPU for it
   ]
   const KEY = 'videoforge.crfSearch' // { metric, percent, targets: { [metric]: number } }
   const MAX_TRIES = 8 // crfsearch.MAX_TRIES
@@ -92,7 +92,6 @@
   }
 
   async function run() {
-    if (target == null) return
     starting = true
     try {
       await saves.flush()
@@ -175,8 +174,8 @@
         class="w-20"
         type="number"
         aria-label="Target score"
-        step={metric === 'cvvdp' ? 0.1 : 0.5}
-        value={target ?? ''}
+        step={metric === 'cvvdp' ? 0.05 : 0.5}
+        value={target}
         onchange={(e) => setTarget(e.currentTarget.valueAsNumber)}
       />
       <NativeSelect
@@ -190,14 +189,14 @@
         {#each SAMPLE_PERCENTS as v (v)}<option value={v}>{v}%</option>{/each}
       </NativeSelect>
       <Tip text={editable ? 'Search with the job as it is now' : `Not while ${status}`}>
-        <Button variant="outline" onclick={run} disabled={!editable || starting || !job.plan || target == null}>
+        <Button variant="outline" onclick={run} disabled={!editable || starting || !job.plan}>
           <CrosshairIcon />{r ? 'Search again' : 'Search'}
         </Button>
       </Tip>
     </div>
     <p class="text-xs text-muted-foreground">
       SSIMULACRA2: 90 visually lossless, 80 very high, 70 high quality. XPSNR: higher is closer to the input.
-      {#if gpu}CVVDP (on {gpu}): 10 identical. It has no usual target yet, so compare a few encodes by eye to pick one.{/if}
+      {#if gpu}CVVDP (on {gpu}): 10 identical. 9.65 is a starting point: set the target that looks right to you.{/if}
     </p>
   {/if}
   {#if error && !searching}<p class="text-xs text-destructive">The last CRF search failed: {error}</p>{/if}

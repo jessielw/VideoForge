@@ -87,7 +87,7 @@ It decodes both clips once more, so the test encode takes longer (SSIMULACRA2 is
 
 ## CRF search
 
-**CRF search**, under the test encode, finds the highest CRF whose quality still reaches a target: pick **SSIMULACRA2** (the frames' mean), **SSIMULACRA2, worst 5%**, **XPSNR** or, with a GPU for it, **CVVDP**, the score to reach and how much of the video to sample (2% by default), then **Search**. It needs the encoder's rate control at CRF. CVVDP starts without a target: compare a few test encodes by eye first to see which score is good enough for you.
+**CRF search**, under the test encode, finds the highest CRF whose quality still reaches a target: pick **SSIMULACRA2** (the frames' mean), **SSIMULACRA2, worst 5%**, **XPSNR** or, with a GPU for it, **CVVDP**, the score to reach and how much of the video to sample (2% by default), then **Search**. It needs the encoder's rate control at CRF. Every target can be changed, and the browser remembers the last one you set for each score. CVVDP's 9.65 is only a starting point, from one HDR scene: compare a few test encodes by eye to see which score is good enough for you.
 
 Each try is a test encode at one CRF with its [quality score](#quality-score) (whatever Settings says). The first is the job's CRF. A try that reaches the target is followed by one 4 CRF higher (6 for VP8, VP9 and SVT-AV1), one that falls short by one lower, until a pass and a failure above it bracket the answer; then the next try is where a straight line between their scores meets the target. It stops when they are one CRF apart, at either end of the encoder's range, or after 8 tries. The answer is the highest CRF that passed.
 

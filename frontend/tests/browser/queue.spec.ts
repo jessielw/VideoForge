@@ -448,7 +448,7 @@ test('a test encode shows its quality score only when it has one', async ({ page
   expect(fixture.errors).toEqual([])
 })
 
-test('a CRF search offers CVVDP only with a GPU, and asks for its target', async ({ page }) => {
+test('a CRF search offers CVVDP only with a GPU, and keeps the target typed for it', async ({ page }) => {
   let gpu = ''
   const fixture = await queueFixture(page, 1, ['ready'])
   await page.route('**/api/config/cvvdp', (route) => route.fulfill({ json: { gpu, error: gpu ? '' : 'No GPU' } }))
@@ -466,7 +466,7 @@ test('a CRF search offers CVVDP only with a GPU, and asks for its target', async
   card = await open()
   await expect(metric().locator('option')).toHaveCount(4)
   await metric().selectOption('cvvdp')
-  await expect(card.getByLabel('Target score')).toHaveValue('')
+  await expect(card.getByLabel('Target score')).toHaveValue('9.65')
   await expect(card).toContainText('CVVDP (on Test GPU): 10 identical')
   await card.getByLabel('Target score').fill('9.4')
   await card.getByLabel('Target score').blur()
