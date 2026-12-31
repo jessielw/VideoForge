@@ -5,7 +5,7 @@ without them.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 import json
 from pathlib import Path
 import re
@@ -19,6 +19,7 @@ from test_server import APP, add, fake_probe, make_client, make_files, wait_for
 
 from videoforge.core.pipeline import crfsearch
 from videoforge.core.pipeline.crfsearch import Metric, Target, Try
+from videoforge.core.video.metrics import Gpu
 from videoforge.core.video.settings import Encoder, EncoderSettings, RateControl
 from videoforge.server.app import create_app
 from videoforge.server.queue import Services
@@ -97,6 +98,7 @@ class FakeSearcher:
 
     def __init__(self):
         self.calls: list[str] = []
+        self.cvvdp_fails = False
 
     def __call__(self, argvs, log, cancel=None):
         argv = [str(a) for a in argvs[-1]]
@@ -108,6 +110,9 @@ class FakeSearcher:
             crf = int(re.search(r"crf-(\d+)", argv[-1]).group(1))
             s = _score(crf)
             scores = {"frames": 144, "ssimulacra2": s, "ssimulacra2_p5": s - 8, "xpsnr": 50 - crf / 2}
+            if "--cvvdp" in argv:
+                failed = {"cvvdp": None, "cvvdp_error": "OutOfVRAM"}
+                scores |= failed if self.cvvdp_fails else {"cvvdp": 10 - crf / 20, "cvvdp_error": ""}
             Path(argv[-1]).write_text(json.dumps(scores))
         elif "--info" in argv:
             self.calls.append("info")
@@ -159,6 +164,49 @@ def test_crf_search_runs_in_the_index_lane(tmp_path):
         client.patch(f"/api/jobs/{job}", json={"encoder": abr})
         r = client.post("/api/queue/search", json=body)
         assert r.status_code == 422 and "rate control set to CRF" in r.json()["detail"]
+
+
+def test_crf_search_for_cvvdp_needs_a_gpu(tmp_path):
+    """Without a GPU it's refused, with the reason; with one it searches by CVVDP. A try whose CVVDP fails ends the
+    search with why, and is measured again the next time (its encode reused)."""
+    make_files(tmp_path)
+    runner = FakeSearcher()
+    with make_client(tmp_path, runner=runner) as client:
+        q = client.app.state.queue
+        (job,) = add(client, tmp_path)
+        wait_for(client, job, "ready", "warn")
+        body = {"id": job, "percent": 5, "metric": "cvvdp", "target": 9.2}
+        q.services.find_gpu = lambda _folder: Gpu(error="Vship found no GPU")
+        assert client.get("/api/config/cvvdp").json() == {"gpu": "", "error": "Vship found no GPU"}
+        r = client.post("/api/queue/search", json=body)
+        assert r.status_code == 422 and "Vship found no GPU" in r.json()["detail"]
+
+        def search() -> dict:
+            assert client.post("/api/queue/search", json=body).json()["taken"]
+            wait_for(client, job, "sampling", "ready", "warn")
+            return wait_for(client, job, "ready", "warn")
+
+        q.services.find_gpu = lambda _folder: Gpu("A GPU")
+        assert client.get("/api/config/cvvdp").json() == {"gpu": "A GPU", "error": ""}
+        runner.cvvdp_fails = True
+        assert "CVVDP can't be measured: OutOfVRAM" in search()["search_error"]
+        runner.cvvdp_fails = False
+        done = search()
+        assert not done["search_error"] and done["search"]["crf"] == 16  # 10 - 16 / 20 = 9.2
+        assert done["search"]["tries"][0]["cvvdp"] == pytest.approx(9.1)
+        assert runner.calls.count("encode 18") == 1
+
+
+def test_a_search_from_before_cvvdp_still_reads(tmp_path):
+    spec, _ = _plan(tmp_path)
+    home = crfsearch.search_dir(spec)
+    home.mkdir(parents=True)
+    old = {k: v for k, v in asdict(_try(18)).items() if not k.startswith("cvvdp")}
+    result = {"percent": 5, "metric": "ssimulacra2", "target": 70, "start": 18, "encoder": "x265", "frames": 144,
+              "total_frames": 2400, "key": "k", "started": "2026-12-01T00:00:00", "tries": [old]}  # fmt: skip
+    (home / "search.json").write_text(json.dumps(result))
+    found = crfsearch.read_result(spec)
+    assert found is not None and found.tries == [_try(18)]
 
 
 @pytest.mark.skipif(

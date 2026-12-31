@@ -62,6 +62,10 @@ The image's DeeZy 2 runs only DEE 6.7, and only its Linux build. The image inclu
 
 You don't need to `chmod` anything on the host. With `PUID` / `PGID` set (the Compose example does), the container starts as root, makes `/tools` readable, makes DEE's tools executable, then runs as that user. On a read-only `/tools` mount it runs DEE from a copy made at start. The container's log says what it found (`docker logs videoforge`). Without `PUID` / `PGID` (`user:` or `--user`) it can't change permissions: make the files readable and executable on the host (`chmod -R a+rX tools`).
 
+## CVVDP and the GPU
+
+The image includes Vship, which measures the [CVVDP quality score](../usage/encoders.md#quality-score) on a GPU, but no GPU driver, so CVVDP is off by default. It needs the container to have a Vulkan driver for the host's GPU. With NVIDIA's Container Toolkit, give the container the GPU and set `NVIDIA_DRIVER_CAPABILITIES=all`. This hasn't been tested yet. Everything else works without a GPU.
+
 ## Network access
 
 The Compose example binds the published port to the Docker host's loopback interface. Publishing `8765:8765` exposes it on the host's network interfaces and lets other people who can reach that port run jobs and modify settings. Before you do, turn on the [login](../configuration/login.md) (Settings › Access). Choose **From every address** if people on your own network shouldn't use it either. From outside your network, put it behind a proxy with HTTPS too.

@@ -105,7 +105,7 @@ class SavedSettings:
     encoder_priority: Priority | None = None  # the video encode's process priority; None = videoforge.toml's
     tool_priority: Priority | None = None  # every other tool's; None = videoforge.toml's
     plugin_settings: dict[str, dict] = field(default_factory=dict)
-    sample_quality: bool = False  # a test encode measures its quality (SSIMULACRA2, XPSNR) after it
+    sample_quality: bool = False  # a test encode measures its quality (SSIMULACRA2, XPSNR, CVVDP) after it
     auto_index: bool = True  # a new job is put in the index lane as soon as it's probed
     auto_crop: bool = True  # ... and its crop detected (which indexes it first)
     index_during_video: bool = True  # index_waits_for_disk lets a job go while the encode is only encoding video

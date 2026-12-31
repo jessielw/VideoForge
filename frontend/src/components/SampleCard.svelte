@@ -161,9 +161,19 @@
           {#if s.xpsnr != null}
             <Tip text="XPSNR of the luma: higher is closer to the encoder's input">XPSNR {s.xpsnr.toFixed(1)} dB</Tip>
           {/if}
+          {#if s.cvvdp != null}
+            <Tip text="CVVDP of the whole sample, as seen on a typical screen (an HDR one for HDR video)">
+              CVVDP {s.cvvdp.toFixed(2)}
+            </Tip>
+          {/if}
           <span class="basis-full text-xs text-muted-foreground">
-            SSIMULACRA2: 100 identical, 90 visually lossless, 80 very high, 70 high quality
+            SSIMULACRA2: 100 identical, 90 visually lossless, 80 very high, 70 high quality{s.cvvdp != null
+              ? '. CVVDP: 10 identical'
+              : ''}
           </span>
+          {#if s.cvvdp_error}
+            <span class="basis-full text-xs text-warning">CVVDP couldn't be measured: {s.cvvdp_error}</span>
+          {/if}
         </dd>
       {/if}
       <dt class="text-muted-foreground">Sample</dt>

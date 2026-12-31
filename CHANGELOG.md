@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **Extra arguments** for the resize, on the Video tab and in templates. `src_top=1, src_height=1606` resizes only that part of the picture, without a custom script. **Keep aspect ratio**, the pixel aspect and Dolby Vision's active area follow the `src_` arguments.
+- **CVVDP** in the test encode's quality score and as a **CRF search** target, on PCs with a Vulkan GPU. It judges HDR10 and HLG video as seen on an HDR screen, where SSIMULACRA2 is only a rough guide, and it follows the frames over time. SSIMULACRA2 stays the search's default. The Vship plugin that measures it is bundled.
 
 ### Fixed
 

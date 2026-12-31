@@ -32,6 +32,17 @@ def test_every_plugin_has_a_source_a_build_and_a_windows_download():
                 assert d["files"], f"{p['name']}: an archive needs `files`"
 
 
+def test_vship_comes_with_its_license_and_isnt_loaded_by_itself():
+    """Its license asks for its text with every copy. On Windows VapourSynth loads every .dll it finds, so the
+    plugin has the name core/video/metrics.py looks for instead."""
+    from videoforge.core.video.metrics import _VSHIP
+
+    vship = next(p for p in MANIFEST["plugin"] if p["name"] == "Vship")
+    names = [name for d in downloads(vship) for name in d["files"]]
+    assert vship["on_demand"] and names == [_VSHIP, "vship/LICENSE.txt"] and not _VSHIP.endswith(".dll")
+    assert vship["files"] == ["vship-LICENSE.txt"]
+
+
 def test_names_and_namespaces_are_unique():
     names = [p["name"] for p in MANIFEST["plugin"]]
     namespaces = [p["namespace"] for p in MANIFEST["plugin"]]

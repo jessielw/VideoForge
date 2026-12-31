@@ -27,6 +27,7 @@ from videoforge.core.plan_io import from_json
 from videoforge.core.record import QUEUE_EVENTS, QUEUE_EVENTS_MAX, JsonLines, event
 from videoforge.core.rule_set import RuleSet
 from videoforge.core.video import vs as vsx
+from videoforge.core.video.metrics import find_gpu
 from videoforge.core.video.preview import Preview
 from videoforge.plugins.loader import PluginHost, load_plugins
 from videoforge.plugins.manager import PluginManager
@@ -96,6 +97,8 @@ def create_app(
         services.detect_crop = partial(video.source_crop, preview)
     if services.release_preview is None:
         services.release_preview = preview.release
+    if services.find_gpu is None and setup_vapoursynth:
+        services.find_gpu = find_gpu
     queue_events = JsonLines(settings.data_dir / "logs" / QUEUE_EVENTS, max_bytes=QUEUE_EVENTS_MAX)
     bus = EventBus()  # what runs do, for notifications, actions and plugins
     job_queue = JobQueue(

@@ -10,9 +10,11 @@ from fractions import Fraction
 import io
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import threading
 import time
 
@@ -186,6 +188,64 @@ def test_quality_step_only_when_asked(tmp_path):
     assert step.fingerprint() != before
 
 
+def test_quality_step_measures_cvvdp_with_a_gpu(tmp_path):
+    """With a GPU the step asks for CVVDP, and scores from before it are measured again; so are ones whose CVVDP
+    failed, and only those."""
+    spec, plan = _plan(tmp_path)
+    home = sample.sample_dir(spec)
+    home.mkdir(parents=True)
+    (spec.job_dir / "video.info.txt").write_text("Frames: 2400\nFPS: 24000/1001 (23.976 fps)\n")
+    scores = home / "sample.quality.json"
+
+    def quality(cvvdp: bool):
+        return sample.sample_steps(spec, plan, APP, "mkv", 5, quality=True, cvvdp=cvvdp)[-1]
+
+    step = quality(True)
+    assert step.argvs[0][1:4] == ("-m", "videoforge.core.video.metrics", "--cvvdp") and "CVVDP" in step.label
+    assert step.argvs[0][-1] == str(scores) and step.key != quality(False).key
+    old = {"frames": 144, "ssimulacra2": 82.4, "ssimulacra2_p5": 74.1, "xpsnr": 44.1}
+    scores.write_text(json.dumps(old | {"cvvdp": 9.4, "cvvdp_error": ""}))
+    quality(True)
+    assert metrics.read(scores) == metrics.Scores(144, 82.4, 74.1, 44.1, 9.4)
+    scores.write_text(json.dumps(old | {"cvvdp": None, "cvvdp_error": "OutOfVRAM"}))
+    quality(False)
+    assert scores.is_file()
+    quality(True)
+    assert not scores.exists()
+
+
+def test_cvvdp_reads_the_colour_and_picks_the_display():
+    hdr10 = {"_Matrix": 9, "_Transfer": 16, "_Primaries": 9}
+    assert metrics.colour(hdr10, 3840, 1608) == hdr10
+    assert metrics.colour({"_Transfer": 18}, 3840, 2160) == {"_Matrix": 9, "_Transfer": 18, "_Primaries": 9}
+    assert metrics.colour({}, 1920, 800) == {"_Matrix": 1, "_Transfer": 1, "_Primaries": 1}
+    assert metrics.colour({"_Matrix": 2}, 720, 480) == {"_Matrix": 6, "_Transfer": 6, "_Primaries": 6}
+    assert metrics.colour({}, 1920, 1080, rgb=True)["_Matrix"] == 0
+    for unclear in ({"_Matrix": 9}, {"_Primaries": 9, "_Transfer": 2}):
+        with pytest.raises(ValueError, match="PQ, HLG or SDR"):
+            metrics.colour(unclear, 3840, 2160)
+    assert [metrics.display(*a) for a in ((16, 1920, 1080), (18, 3840, 2160), (1, 3840, 1608), (1, 1920, 1080))] == [
+        "standard_hdr_pq",
+        "standard_hdr_hlg",
+        "standard_4k",
+        "standard_fhd",
+    ]
+
+
+def test_a_cvvdp_process_that_dies_is_an_error_not_a_crash():
+    assert metrics._answer(["Warning", '{"cvvdp": 9.1}'], 0) == {"cvvdp": 9.1}
+    assert "exit code -5" in metrics._answer([], -5)["error"]
+    assert "exit code 1" in metrics._answer(["not json"], 1)["error"]
+    vship = "VshipException\nOutOfVRAM: Not enough memory\n - At line 9 of a.hpp\nDetail: 4 GB asked"
+    assert metrics._plain(RuntimeError(vship)) == "OutOfVRAM: Not enough memory Detail: 4 GB asked"
+
+
+def test_without_vship_there_is_no_gpu(tmp_path):
+    metrics.find_gpu.cache_clear()
+    found = metrics.find_gpu(str(tmp_path))
+    assert found or "Vship" in found.error  # a VapourSynth folder of the user's own may have it
+
+
 def test_result_carries_the_scores_when_asked(tmp_path):
     from videoforge.core.job import StepRecord
 
@@ -206,7 +266,7 @@ def test_result_carries_the_scores_when_asked(tmp_path):
 
     # A sample.json from before the scores still reads, without them.
     old = json.loads((home / "sample.json").read_text())
-    for key in ("ssimulacra2", "ssimulacra2_p5", "xpsnr"):
+    for key in ("ssimulacra2", "ssimulacra2_p5", "xpsnr", "cvvdp", "cvvdp_error"):
         del old[key]
     (home / "sample.json").write_text(json.dumps(old))
     assert sample.read_result(spec) == off.__class__(**old)
@@ -513,3 +573,39 @@ def test_a_real_quality_score_ranks_crf_18_above_crf_40(tmp_path):
         again = scores(40, reused=True)
         assert (again["ssimulacra2"], again["xpsnr"]) == (bad["ssimulacra2"], bad["xpsnr"])
         assert client.app.state.queue.get(job).state.steps["sample.quality"] == quality  # reused
+
+
+VSHIP = REAL is not None and (Path(REAL.tools.vs_plugins) / "vship" / "libvship.gpu").is_file()
+
+
+@pytest.mark.skipif(not VSHIP, reason="needs tools/vs-plugins with Vship")
+def test_real_cvvdp_ranks_a_light_and_a_heavy_change(tmp_path):
+    """On the GPU: identical clips score 10, a stronger pattern scores lower, and a rerun gives the same score. A variable
+    frame rate and float RGB, which Vship itself would misread, get a score too."""
+    assert REAL is not None
+    if not metrics.find_gpu(str(REAL.tools.vs_plugins)):
+        pytest.skip("no GPU for Vship")
+    code = """
+import io, json, vapoursynth as vs
+from videoforge.core.video import metrics
+core = vs.core
+def clip(add, fmt=vs.YUV420P10):  # stripes, every other one brighter by add
+    a, b = (core.std.BlankClip(format=vs.YUV420P10, width=16, height=360, length=24, fpsnum=24, color=[400 + n, 512, 512])
+            for n in (0, add))
+    c = core.std.StackHorizontal([a, b] * 20).std.SetFrameProps(_Matrix=9, _Transfer=16, _Primaries=9)
+    return c if fmt == vs.YUV420P10 else c.resize.Bicubic(format=fmt)
+def score(a, b): return metrics.measure_cvvdp(a, b, io.StringIO())
+vfr = lambda c: core.std.Splice([c[:12], c[12:].std.AssumeFPS(fpsnum=30)], mismatch=True)
+print(json.dumps({
+    "same": score(clip(0), clip(0)), "light": score(clip(0), clip(20)), "heavy": score(clip(0), clip(90)),
+    "again": score(clip(0), clip(90)), "vfr": score(vfr(clip(0)), vfr(clip(90))),
+    "rgbs": score(clip(0, vs.RGBS), clip(90, vs.RGBS)),
+}))
+"""
+    env = dict(os.environ) | {"VAPOURSYNTH_EXTRA_PLUGIN_PATH": str(Path(REAL.tools.vs_plugins).resolve())}
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, check=False)
+    assert done.returncode == 0, done.stderr
+    s = json.loads(done.stdout.splitlines()[-1])
+    assert s["same"] == pytest.approx(10, abs=0.01)
+    assert s["same"] > s["light"] > s["heavy"] == s["again"]
+    assert s["vfr"] < s["light"] and s["rgbs"] == pytest.approx(s["heavy"], abs=0.3)

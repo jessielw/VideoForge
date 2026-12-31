@@ -145,7 +145,7 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
     """Change any of: tools ({name: path, or "" / null for the default}), roots (a list, or null
     for every drive), rule_set (an id, or null for videoforge.toml's), index_waits_for_disk (bool),
     index_during_video (bool: with index_waits_for_disk, a job still goes while the encode only encodes video),
-    sample_quality (bool: a test encode measures its SSIMULACRA2 and XPSNR), x265_avx512 (bool: shared by profiles),
+    sample_quality (bool: a test encode measures its SSIMULACRA2, XPSNR and CVVDP), x265_avx512 (bool: shared by profiles),
     auto_index (bool: new jobs are indexed once probed), auto_crop (bool: and their crop detected),
     naming ({rule set id: {file_name, title}}, each "template", "on" or "off": the name template's switches a job
     takes with a template or its rule set's defaults; the whole map),
@@ -489,6 +489,13 @@ def encoder_options(request: Request, encoder: Encoder) -> dict[str, Any]:
         "dashes": video_options.dashes(encoder),
         "options": [{"name": k, "help": v} for k, v in sorted(known.items())],
     }
+
+
+@router.get("/cvvdp")
+def cvvdp(request: Request) -> dict[str, str]:
+    """The GPU quality scores measure CVVDP on (`gpu`), or "" and why not (`error`)."""
+    found = request.app.state.queue.cvvdp_gpu()
+    return {"gpu": found.name, "error": found.error}
 
 
 @router.get("/tools")

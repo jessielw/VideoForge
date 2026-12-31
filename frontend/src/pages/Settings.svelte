@@ -605,8 +605,8 @@
                   <span id="sample-quality">Score its quality</span>
                   <span id="sample-quality-help" class="block text-xs text-muted-foreground">
                     After a test encode, VideoForge compares each of its frames with the encoder's input and shows the
-                    SSIMULACRA2 and XPSNR scores (from vszip) beside its bitrate. Both are decoded again, so the test
-                    encode takes longer.
+                    SSIMULACRA2 and XPSNR scores (from vszip) beside its bitrate, and with a Vulkan GPU its CVVDP score
+                    (from Vship). Both are decoded again, so the test encode takes longer.
                   </span>
                 </span>
               </label>

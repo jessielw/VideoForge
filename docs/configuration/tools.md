@@ -49,7 +49,8 @@ VideoForge bundles a set of plugins and filter scripts, listed in [vsplugins/man
 | Denoising | MVTools (`mv`), dfttest2 (`dfttest2_cpu`, through the `dfttest2` module), BM3D (`bm3d`), TTempSmooth (`ttmpsm`), FFT3DFilter (`fft3dfilter`), zsmooth (`zsmooth`), RemoveGrain (`rgvs`), `havsfunc.SMDegrain` |
 | Debanding, resizing, formats | vszip (`vszip`: Deband, RFS, EEDI3, Bilateral, masks, ...), fmtconv (`fmtc`), descale (`descale`) |
 | Sharpening, anti-aliasing | CAS (`cas`), SangNom (`sangnom`) |
+| Quality score | Vship (`vship`: CVVDP on the GPU) |
 | Misc | MiscFilters (`misc`), Deblock (`deblock`), AddGrain (`grain`), SubText (`sub`) |
 | Python | havsfunc (r33), mvsfunc, awsmfunc, vsutil, vs-rekt, adjust, dfttest2 |
 
-All run on the CPU (no GPU filters yet). VapourSynth only loads API 4 plugins, so older ones (TDeintMod, EEDI2, CTMF, DFTTest, neo_f3kdb, RemapFrames, nnedi3) are left out: dfttest2, vszip's Deband and RFS, and znedi3 stand in. Plugins of your own go in `tools/vs-plugins/` (`/tools/vs-plugins` in Docker).
+All but Vship run on the CPU. Vship uses Vulkan, for the test encode's [quality score](../usage/encoders.md#quality-score) only: the Windows build keeps it in `vship/libvship.gpu`, which VapourSynth doesn't load by itself, because it can't load without a GPU driver. Its license is MIT with one more condition (not for training machine learning models) and comes with it. VapourSynth only loads API 4 plugins, so older ones (TDeintMod, EEDI2, CTMF, DFTTest, neo_f3kdb, RemapFrames, nnedi3) are left out: dfttest2, vszip's Deband and RFS, and znedi3 stand in. Plugins of your own go in `tools/vs-plugins/` (`/tools/vs-plugins` in Docker).

@@ -127,6 +127,7 @@ async function queueFixture(
       json = { video: [], encoder: [], audio: [], template: [], template_defaults: {}, encoder_starters: [] }
     else if (path === '/api/queue/reuse') json = { jobs: [] }
     else if (path === '/api/config') json = { appearance: null }
+    else if (path === '/api/config/cvvdp') json = { gpu: '', error: 'No GPU' }
     else if (path === '/api/config/video-options/x265') json = { dashes: '--', options: [] }
     else if (path === '/api/jobs/reorder') json = { ids: request.postDataJSON().ids }
     else if (/^\/api\/jobs\/job-\d+\/log-snapshot$/.test(path)) json = { seq: 0, steps: [], lines: [] }
@@ -427,15 +428,58 @@ test('a test encode shows its quality score only when it has one', async ({ page
   await expect(card).toContainText('worst 5% 74.1')
   await expect(card).toContainText('XPSNR 44.1 dB')
   await expect(card).toContainText('90 visually lossless')
+  await expect(card).not.toContainText('CVVDP') // no GPU for it
   // Its figures read like every other technical figure: code font, fixed-width digits.
   await expect(card.getByText('4,000 kb/s')).toHaveCSS('font-family', /^"?Cascadia Mono/)
   await card.screenshot({ path: testInfo.outputPath('sample-quality.png') })
+
+  Object.assign(result, { cvvdp: 9.404, cvvdp_error: '' })
+  fixture.refresh()
+  await expect(card).toContainText('CVVDP 9.40')
+  Object.assign(result, { cvvdp: null, cvvdp_error: 'OutOfVRAM' })
+  fixture.refresh()
+  await expect(card).toContainText("CVVDP couldn't be measured: OutOfVRAM")
 
   Object.assign(result, { ssimulacra2: null, ssimulacra2_p5: null, xpsnr: null }) // the setting was off
   fixture.refresh()
   await expect(card).toContainText('4,000 kb/s')
   await expect(card).not.toContainText('Quality')
   await expect(card).not.toContainText('SSIMULACRA2')
+  expect(fixture.errors).toEqual([])
+})
+
+test('a CRF search offers CVVDP only with a GPU, and asks for its target', async ({ page }) => {
+  let gpu = ''
+  const fixture = await queueFixture(page, 1, ['ready'])
+  await page.route('**/api/config/cvvdp', (route) => route.fulfill({ json: { gpu, error: gpu ? '' : 'No GPU' } }))
+  const open = async () => {
+    await page.goto('/#/queue/job-0')
+    await page.getByRole('tab', { name: 'Encoder', exact: true }).click()
+    return page.getByRole('region', { name: 'CRF search', exact: true })
+  }
+  let card = await open()
+  const metric = () => card.getByLabel('Score to reach')
+  await expect(metric().locator('option')).toHaveCount(3)
+
+  gpu = 'Test GPU'
+  await page.reload()
+  card = await open()
+  await expect(metric().locator('option')).toHaveCount(4)
+  await metric().selectOption('cvvdp')
+  await expect(card.getByLabel('Target score')).toHaveValue('')
+  await expect(card).toContainText('CVVDP (on Test GPU): 10 identical')
+  await card.getByLabel('Target score').fill('9.4')
+  await card.getByLabel('Target score').blur()
+
+  await page.reload() // the choice is kept, and without a GPU it falls back until there's one again
+  card = await open()
+  await expect(metric()).toHaveValue('cvvdp')
+  await expect(card.getByLabel('Target score')).toHaveValue('9.4')
+  gpu = ''
+  await page.reload()
+  card = await open()
+  await expect(metric()).toHaveValue('ssimulacra2')
+  await expect(card.getByLabel('Target score')).toHaveValue('80')
   expect(fixture.errors).toEqual([])
 })
 
