@@ -667,6 +667,7 @@ export interface SampleResult {
 }
 
 export const SAMPLE_PERCENTS = [1, 2, 5, 10] as const
+export const QUICK_SAMPLE = 0 // a search's: a few scenes, as many for any length (sample.QUICK)
 
 // What a CRF search's tries are scored by (core/video/metrics.py)
 // The GPU quality scores measure CVVDP on, or '' and why not, and the ones to pick from
@@ -704,8 +705,13 @@ export interface SearchResult {
   started: string // ISO time
   tries: SearchTry[] // in the order tried
   done: boolean // false while it runs, or after it failed or was stopped
-  crf: number | null // the highest CRF that reached the target; null when none did
+  crf: number | null // the highest CRF that reached the target, or the last one checked; null when none did
   exact: boolean // the CRF above it was tried and fell short
+  also?: Partial<Record<SearchMetric, number>> // other scores' minimums
+  step?: number // between the CRFs it tries: 0.5, or 1 (VP8, VP9, a search from before half ones)
+  checks?: SearchTry[] // the CRF found, and lower ones when it fell short, on scenes the tries didn't see
+  checked?: boolean | null // crf reached everything there too; null: not checked (too short a video)
+  check_frames?: number // a check's
   current: boolean // the job's script and encoder settings, but its CRF, are as they were
 }
 

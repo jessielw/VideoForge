@@ -2,10 +2,11 @@
 encoder, written as JSON; with --cvvdp, CVVDP (Vship, on the GPU) too. Run out of the server process (the server
 never imports VapourSynth):
 
-    python -m videoforge.core.video.metrics [--cvvdp <block> [--on <gpu>]] <reference.vpy> <encode.mkv> <out.json>
-    python -m videoforge.core.video.metrics --cvvdp-only <block> <gpu> <reference.vpy> <encode.mkv>  (--cvvdp starts it)
-    python -m videoforge.core.video.metrics --gpus                                                   (list_gpus() does)
-    python -m videoforge.core.video.metrics --speed <gpu>                                            (find_gpu() does)
+    python -m videoforge.core.video.metrics [--cvvdp <block> [--on <gpu>]] [--every <n>] <reference.vpy> <encode.mkv>
+                                            <out.json>
+    python -m videoforge.core.video.metrics --cvvdp-worker <gpu> <reference.vpy> <encode.mkv>  (--cvvdp starts them)
+    python -m videoforge.core.video.metrics --gpus                                             (list_gpus() does)
+    python -m videoforge.core.video.metrics --speed <gpu>                                      (find_gpu() does)
 
 The reference is the script the encoder got (the sample's); the encode is opened with FFMS2 as the preview opens
 it (script.encoded_script, its index next to it), so frame n of one is frame n of the other. SSIMULACRA2 gets both
@@ -13,13 +14,15 @@ as RGBS (the reference's matrix for both; one it doesn't say is guessed from its
 sRGB; its mean and 5th percentile (the worst frames) go out. XPSNR needs YUV at 8 or 10 bits and an even size: a
 deeper clip is compared at 10 bits; another (RGB, odd size) gets none. Its luma's average is ffmpeg's (the frames'
 weighted distortion averaged, then in dB); frames identical to their reference count no distortion, and a sample
-that is all of them has none (None).
+that is all of them has none (None). --every 3 scores SSIMULACRA2 on every 3rd frame, a third of the time for
+nearly the same mean, and leaves XPSNR out, which compares each frame with the one before.
 
 CVVDP (ColorVideoVDP) models a display and its viewer, HDR ones too, and compares the frames over time, in JOD (10
 is identical). It gives one score for a clip, so each of the sample's blocks (<block> frames each) is scored alone:
 a cut between two blocks isn't seen as motion, and a bad scene isn't lost in the average. Their mean and the worst
-go out. It runs in a process of its own, so a GPU driver that crashes costs only this score: the others are kept,
-with the reason in cvvdp_error. With several GPUs the fastest is taken (find_gpu), unless the user picked one; a
+go out. It runs in up to three processes of its own (cvvdp_pool.py), so a GPU driver that crashes costs only this
+score: the others are kept, with the reason in cvvdp_error. SSIMULACRA2 follows CVVDP, or runs beside it on a GPU so
+slow that the CPU waits for it. With several GPUs the fastest is taken (find_gpu), unless the user picked one; a
 software one (Mesa's llvmpipe: the CPU, same scores, some 35 times slower) only when it's picked. Vship's DLL isn't loaded with the
 other plugins on Windows (it's named so VapourSynth passes it over): it needs vulkan-1.dll, which comes with a GPU
 driver, and without it every vspipe run would warn.
@@ -27,18 +30,26 @@ driver, and without it every vspipe run would warn.
 
 from __future__ import annotations
 
+import argparse
+from collections.abc import Callable
+import contextlib
 from dataclasses import asdict, dataclass, replace
 from fractions import Fraction
 from functools import lru_cache
+import hashlib
 import json
 import math
 import os
 from pathlib import Path
+from queue import SimpleQueue
 import re
 import subprocess
 import sys
+import threading
 import time
 from typing import TYPE_CHECKING, Any, TextIO
+
+from videoforge.core.video import cvvdp_pool
 
 if TYPE_CHECKING:
     import vapoursynth as vs
@@ -48,7 +59,6 @@ _UNSPECIFIED = (2, 3)  # _Matrix: unspecified, reserved
 _PQ, _HLG = 16, 18  # _Transfer
 _BT2020 = (9, 10)  # _Matrix
 _VSHIP = "vship/libvship.gpu"  # in the plugin folder (vsplugins/manifest.toml)
-_CVVDP_FROM = 70  # the step's percent where CVVDP starts, when it's asked for
 _GPU_TIMEOUT = 60  # seconds
 _SPEED_FRAMES = 12  # that time a GPU, at 1920x1080
 _FASTER = 1.25  # a later GPU is taken over an earlier one from here on: a near tie goes the same way every time
@@ -149,42 +159,47 @@ def _aligned(reference: vs.VideoNode, encoded: vs.VideoNode) -> vs.VideoNode:
 
 
 class _Progress:
-    """ "Progress: N%" lines for total frames, from first to last percent."""
+    """ "Progress: N%" lines for total frames, which several threads may add to."""
 
-    def __init__(self, out: TextIO, total: int, first: int = 0, last: int = 100) -> None:
-        self.out, self.total, self.first, self.span, self.shown = out, total, first, last - first, -1
+    def __init__(self, out: TextIO, total: int = 0) -> None:
+        self.out, self.total, self.done, self.shown = out, total, 0, -1
+        self.lock = threading.Lock()
 
-    def __call__(self, done: int) -> None:
-        pct = self.first + done * self.span // self.total
-        if pct != self.shown:
-            self.shown = pct
-            self.out.write(f"Progress: {pct}%\n")
-            self.out.flush()
+    def add(self, frames: int) -> None:
+        with self.lock:
+            self.done += frames
+            pct = min(100, self.done * 100 // max(1, self.total))
+            if pct > self.shown:
+                self.shown = pct
+                self.out.write(f"Progress: {pct}%\n")
+                self.out.flush()
 
 
-def measure(reference: vs.VideoNode, encoded: vs.VideoNode, out: TextIO = sys.stdout, until: int = 100) -> Scores:
-    """Both clips frame by frame, printing "Progress: N%" lines up to `until`."""
+def measure(reference: vs.VideoNode, encoded: vs.VideoNode, progress: _Progress, every: int = 1) -> Scores:
+    """SSIMULACRA2 and XPSNR of both clips, frame by frame; of every nth frame only, without XPSNR."""
     core = _core()
     encoded = _aligned(reference, encoded)
     said = reference.get_frame(0).props.get("_Matrix", 2)
     matrix = _matrix(reference, said if isinstance(said, int) else 2)
+    frames = reference.num_frames
+    if every > 1:
+        reference, encoded = reference[::every], encoded[::every]
     node = core.vszip.SSIMULACRA2(_rgbs(reference, matrix), _rgbs(encoded, matrix))
     ref_x, enc_x = _xpsnr_input(reference), _xpsnr_input(encoded)
-    if ref_x is not None and enc_x is not None:
+    if every == 1 and ref_x is not None and enc_x is not None:
         xpsnr = core.vszip.XPSNR(ref_x, enc_x, verbose=False)
         node = core.std.CopyFrameProps(node, xpsnr, props=["XPSNR_Y"])
-    progress = _Progress(out, node.num_frames, last=until)
     ssim: list[float] = []
     xp: list[float] = []
-    for n, frame in enumerate(node.frames(close=True)):
+    for frame in node.frames(close=True):
         ssim.append(float(frame.props["SSIMULACRA2"]))
         if "XPSNR_Y" in frame.props:
             xp.append(float(frame.props["XPSNR_Y"]))
-        progress(n + 1)
+        progress.add(1)
     if not ssim:
         raise RuntimeError("The encode has no frames")
     return Scores(
-        frames=len(ssim),
+        frames=frames,
         ssimulacra2=sum(ssim) / len(ssim),
         ssimulacra2_p5=percentile(ssim, _PERCENTILE),
         xpsnr=xpsnr_average(xp) if len(xp) == len(ssim) else None,
@@ -241,19 +256,19 @@ def blocks(frames: int, block: int) -> list[tuple[int, int]]:
     return [(a, b) for a, b in found if (b - a) * 2 >= block] or found
 
 
-def measure_cvvdp(
-    reference: vs.VideoNode, encoded: vs.VideoNode, block: int, out: TextIO = sys.stdout, gpu: int = 0
-) -> tuple[float, float]:
-    """The CVVDP of the clips' blocks: their mean and the worst. Each frame's _CVVDP is its block's score so far, so
-    the last is the block's. The frames are asked for one by one: Vship takes them as they come, and its score
-    depends on their order."""
+def _block_scorer(
+    reference: vs.VideoNode, encoded: vs.VideoNode, gpu: int = 0
+) -> Callable[[int, int, Callable[[int], None]], tuple[float, float]]:
+    """What scores frames first to end as one clip: its CVVDP, and the frames a second it ran at, without the first
+    frame, which sets it up. Each frame's _CVVDP is its block's score so far, so the last is the block's. The frames
+    are asked for one by one: Vship takes them as they come, and its score depends on their order."""
     import vapoursynth as vs
 
     core, vship = _core(), _load_vship()
     encoded = _aligned(reference, encoded)
     fmt = reference.format
-    first = {k: v for k, v in reference.get_frame(0).props.items() if isinstance(v, int)}
-    props = colour(first, reference.width, reference.height, fmt.color_family == vs.RGB)
+    first_props = {k: v for k, v in reference.get_frame(0).props.items() if isinstance(v, int)}
+    props = colour(first_props, reference.width, reference.height, fmt.color_family == vs.RGB)
     # A rate for both: Vship refuses clips whose rates differ, and has none for a variable one
     fps = reference.fps or encoded.fps or Fraction(24000, 1001)
 
@@ -264,23 +279,21 @@ def measure_cvvdp(
 
     model = display(props["_Transfer"], reference.width, reference.height)
     source, encode = ready(reference), ready(encoded)
-    parts = blocks(reference.num_frames, block)
-    total, done = sum(b - a for a, b in parts), 0
-    progress = _Progress(out, total, first=_CVVDP_FROM)
-    scores: list[float] = []
-    for a, b in parts:
-        node = vship.CVVDP(source[a:b], encode[a:b], model_name=model, gpu_id=gpu)  # a new one starts its score over
-        score = math.nan
-        for n in range(b - a):
+
+    def score(first: int, end: int, tick: Callable[[int], None]) -> tuple[float, float]:
+        node = vship.CVVDP(source[first:end], encode[first:end], model_name=model, gpu_id=gpu)  # a score of its own
+        value, began = math.nan, 0.0
+        for n in range(end - first):
             with node.get_frame(n) as frame:
-                score = float(frame.props["_CVVDP"])
-            done += 1
-            progress(done)
-        if not math.isfinite(score):
+                value = float(frame.props["_CVVDP"])
+            if n == 0:
+                began = time.perf_counter()
+            tick(1)
+        if not math.isfinite(value):
             raise RuntimeError("Vship gave no score")
-        scores.append(score)
-    mean = sum(score * (b - a) for score, (a, b) in zip(scores, parts, strict=True)) / total
-    return mean, min(scores)
+        return value, (end - first - 1) / max(time.perf_counter() - began, 1e-6)
+
+    return score
 
 
 def _names(info: str) -> dict[int, str]:
@@ -385,27 +398,124 @@ def find_gpu(plugin_dir: str, wanted: str = "") -> Gpu:
     return _fastest(plugin_dir)
 
 
-def _cvvdp_apart(scores: Scores, script: Path, mkv: Path, block: int, gpu: int) -> Scores:
-    """scores with CVVDP's, or why there's none: measure_cvvdp in a process of its own, its progress passed on."""
-    args = ("--cvvdp-only", str(block), str(gpu), str(script), str(mkv))
-    with subprocess.Popen(
-        [sys.executable, "-m", "videoforge.core.video.metrics", *args],
-        stdout=subprocess.PIPE,
-        stdin=subprocess.DEVNULL,
-        creationflags=_NO_WINDOW,
-    ) as child:
-        lines: list[str] = []
-        for raw in child.stdout or ():
-            line = raw.decode("utf-8", "replace").rstrip()
-            if line.startswith("Progress:"):
-                print(line, flush=True)
-            elif line:
-                lines.append(line)
-    data = _answer(lines, child.returncode)
-    mean, worst = data.get("cvvdp"), data.get("worst")
-    if mean is None or worst is None:
-        return replace(scores, cvvdp_error=str(data.get("error") or "Vship gave no score"))
-    return replace(scores, cvvdp=float(mean), cvvdp_worst=float(worst))
+class _Child:
+    """A process that scores the blocks it's given (--cvvdp-worker), its messages put in inbox."""
+
+    def __init__(self, number: int, inbox: cvvdp_pool.Inbox, gpu: int, script: Path, mkv: Path) -> None:
+        args = ("--cvvdp-worker", str(gpu), str(script), str(mkv))
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "videoforge.core.video.metrics", *args],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            creationflags=_NO_WINDOW,
+        )
+        threading.Thread(target=self._read, args=(number, inbox), daemon=True).start()
+
+    def _read(self, number: int, inbox: cvvdp_pool.Inbox) -> None:
+        for raw in self.process.stdout or ():
+            try:
+                message = json.loads(raw.decode("utf-8", "replace"))
+            except ValueError:
+                continue  # a plugin's own line
+            if isinstance(message, dict):
+                inbox.put((number, message))
+        code = self.process.wait()
+        inbox.put((number, {"error": f"Vship stopped without an answer (exit code {code})"} if code else None))
+
+    def give(self, first: int, end: int) -> None:
+        self._write(f"{first} {end}\n")
+
+    def end(self) -> None:
+        self._write("end\n")
+
+    def _write(self, line: str) -> None:
+        if self.process.stdin is not None:
+            with contextlib.suppress(OSError):  # it died: its end is on the way
+                self.process.stdin.write(line.encode())
+                self.process.stdin.flush()
+
+    def kill(self) -> None:
+        with contextlib.suppress(OSError):
+            self.process.kill()
+        self.process.wait()
+
+
+class _Cvvdp(threading.Thread):
+    """The sample's CVVDP (cvvdp_pool), in processes of its own. alone is set once the CPU is free for the other
+    scores: the GPU is the slow part (one process keeps it busy), or CVVDP is done. How many processes were fastest
+    is kept next to the script, for the next encode of it."""
+
+    def __init__(self, script: Path, mkv: Path, block: int, gpu: int, progress: _Progress, every: int) -> None:
+        super().__init__(daemon=True)
+        self.script, self.mkv, self.block, self.gpu, self.progress, self.every = (
+            script,
+            mkv,
+            block,
+            gpu,
+            progress,
+            every,
+        )
+        self.alone = threading.Event()
+        self.inbox: cvvdp_pool.Inbox = SimpleQueue()
+        self.children: list[_Child] = []
+        self.result: cvvdp_pool.Result | None = None
+        self.error = ""
+        self.note = script.with_name(script.stem + ".cvvdp.json")
+
+    def _spawn(self, number: int) -> _Child:
+        child = _Child(number, self.inbox, self.gpu, self.script, self.mkv)
+        self.children.append(child)
+        return child
+
+    def _split(self, frames: int) -> list[tuple[int, int]]:
+        parts = blocks(frames, self.block)
+        self.progress.total = sum(b - a for a, b in parts) + math.ceil(frames / self.every)
+        return parts
+
+    def _stamp(self) -> str:
+        text = self.script.read_bytes() + str(self.gpu).encode()
+        return hashlib.sha1(text, usedforsecurity=False).hexdigest()
+
+    def _known(self) -> int:
+        try:
+            note = json.loads(self.note.read_text(encoding="utf-8"))
+            return int(note["workers"]) if note["for"] == self._stamp() else 0
+        except (OSError, ValueError, KeyError, TypeError):
+            return 0
+
+    def run(self) -> None:
+        try:
+            self.result = cvvdp_pool.run(
+                self._spawn,
+                self.inbox,
+                self._split,
+                workers=self._known(),
+                tick=self.progress.add,
+                settled=lambda count: self.alone.set() if count == 1 else None,
+            )
+            if self.result.timed and self.result.workers:
+                with contextlib.suppress(OSError):
+                    note = {"for": self._stamp(), "workers": self.result.workers}
+                    self.note.write_text(json.dumps(note), encoding="utf-8")
+        except cvvdp_pool.Stopped:
+            self.error = "Stopped"
+        except Exception as e:
+            self.error = _plain(e)
+        finally:
+            for child in self.children:
+                child.kill()
+            self.alone.set()
+
+    def stop(self) -> None:
+        self.inbox.put((-1, None))
+        self.join()
+
+    def added(self, scores: Scores) -> Scores:
+        """scores with CVVDP's, or why there's none."""
+        self.join()
+        if self.result is None:
+            return replace(scores, cvvdp_error=self.error or "Vship gave no score")
+        return replace(scores, cvvdp=self.result.mean, cvvdp_worst=self.result.worst)
 
 
 def read(path: Path) -> Scores | None:
@@ -426,55 +536,84 @@ def read(path: Path) -> Scores | None:
 
 
 def _child(argv: list[str]) -> None:
-    """--gpus, --speed, --cvvdp-only: the answer or the error is the last line, as JSON."""
+    """--gpus, --speed: the answer or the error is the last line, as JSON."""
     try:
         if argv[0] == "--gpus":
             answer: dict[str, Any] = {"gpus": _names(_load_vship().GpuInfo())}
-        elif argv[0] == "--speed":
-            answer = {"fps": _speed(int(argv[1]))}
         else:
-            from videoforge.core.video.script import encoded_script
-            from videoforge.core.video.vs import load_clip
-
-            block, gpu, script, mkv = int(argv[1]), int(argv[2]), Path(argv[3]), Path(argv[4])
-            reference = load_clip(script.read_text(encoding="utf-8"))
-            encoded = load_clip(encoded_script(mkv, mkv.parent))
-            mean, worst = measure_cvvdp(reference, encoded, block, gpu=gpu)
-            answer = {"cvvdp": mean, "worst": worst}
+            answer = {"fps": _speed(int(argv[1]))}
     except Exception as e:
         answer = {"error": _plain(e)}
     print(json.dumps(answer), flush=True)
 
 
+def _work(argv: list[str]) -> None:
+    """--cvvdp-worker: "first end" lines in, each block's messages out (cvvdp_pool), until "end" or no more input."""
+
+    def say(**message: object) -> None:
+        print(json.dumps(message), flush=True)
+
+    try:
+        from videoforge.core.video.script import encoded_script
+        from videoforge.core.video.vs import load_clip
+
+        gpu, script, mkv = int(argv[1]), Path(argv[2]), Path(argv[3])
+        reference = load_clip(script.read_text(encoding="utf-8"))
+        score = _block_scorer(reference, load_clip(encoded_script(mkv, mkv.parent)), gpu)
+        say(frames=reference.num_frames)
+        for line in iter(sys.stdin.readline, ""):
+            if line.strip() == "end":
+                break
+            first, end = map(int, line.split())
+            value, fps = score(first, end, lambda frames: say(at=frames))
+            say(score=value, fps=fps)
+    except Exception as e:
+        say(error=_plain(e))
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(prog="python -m videoforge.core.video.metrics")
+    parser.add_argument(
+        "--cvvdp", type=int, default=0, metavar="BLOCK", help="CVVDP too, in blocks of this many frames"
+    )
+    parser.add_argument("--on", type=int, default=0, metavar="GPU")
+    parser.add_argument("--every", type=int, default=1, help="SSIMULACRA2 on every nth frame, and no XPSNR")
+    parser.add_argument("script", type=Path)
+    parser.add_argument("mkv", type=Path)
+    parser.add_argument("result", type=Path)
     argv = sys.argv[1:]
-    if (argv[:1], len(argv)) in ((["--gpus"], 1), (["--speed"], 2), (["--cvvdp-only"], 5)):
+    if argv[:1] == ["--cvvdp-worker"] and len(argv) == 4:
+        _work(argv)
+        return
+    if (argv[:1], len(argv)) in ((["--gpus"], 1), (["--speed"], 2)):
         _child(argv)
         return
-    block = gpu = 0  # block: frames; 0: no CVVDP
-    if argv[:1] == ["--cvvdp"] and len(argv) > 1 and argv[1].isdigit():
-        block, argv = int(argv[1]), argv[2:]
-        if argv[:1] == ["--on"] and len(argv) > 1 and argv[1].isdigit():
-            gpu, argv = int(argv[1]), argv[2:]
-    if len(argv) != 3:
-        sys.exit(
-            "usage: python -m videoforge.core.video.metrics [--cvvdp <block> [--on <gpu>]]"
-            " <reference.vpy> <encode.mkv> <out.json>"
-        )
+    args = parser.parse_args(argv)
     from videoforge.core.video.script import encoded_script
     from videoforge.core.video.vs import load_clip
 
-    script, mkv, result = (Path(a) for a in argv)
+    script, mkv, result = args.script, args.mkv, args.result
+    progress = _Progress(sys.stdout)
+    cvvdp = None
     try:
         reference = load_clip(script.read_text(encoding="utf-8"))
-        until = _CVVDP_FROM if block else 100
-        scores = measure(reference, load_clip(encoded_script(mkv, mkv.parent)), until=until)
-        if block:
-            scores = _cvvdp_apart(scores, script, mkv, block, gpu)
+        encoded = load_clip(encoded_script(mkv, mkv.parent))  # makes its index, which CVVDP's processes then read
+        every = max(1, args.every)
+        if args.cvvdp > 0:
+            cvvdp = _Cvvdp(script, mkv, args.cvvdp, args.on, progress, every)
+            cvvdp.start()
+            cvvdp.alone.wait()
+        if cvvdp is None or cvvdp.error:  # with CVVDP, its share is counted too
+            progress.total = math.ceil(reference.num_frames / every)
+        scores = measure(reference, encoded, progress, every)
+        if cvvdp is not None:
+            scores = cvvdp.added(scores)
         partial = result.with_name(result.name + ".partial")
         partial.write_text(json.dumps(asdict(scores), indent=2), encoding="utf-8")
         os.replace(partial, result)
     except Exception as e:  # the message is the step's error
+        if cvvdp is not None:
+            cvvdp.stop()
         print(e, file=sys.stderr)
         sys.exit(1)
     print(

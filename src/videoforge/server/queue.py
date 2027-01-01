@@ -96,7 +96,7 @@ from videoforge.core.pipeline.build import (
 )
 from videoforge.core.pipeline.reuse import ReuseOffer, reuse_offers
 from videoforge.core.pipeline.run import PASS1, OutputTarget, missing_inputs, run_job
-from videoforge.core.pipeline.sample import PERCENTS, finish, prepare_steps, sample_steps
+from videoforge.core.pipeline.sample import PERCENTS, QUICK, amount, finish, prepare_steps, sample_steps
 from videoforge.core.pipeline.share import Sharing
 from videoforge.core.pipeline.steps import ProgressFn, Step, StepProgress, run_steps
 from videoforge.core.plan_io import from_json, to_json
@@ -2379,7 +2379,9 @@ class JobQueue:
         said = False
         while True:
             with self._lock:
-                busy = next((o for o in self._siblings(e) if (o.indexing or o.cropping) and not o.sample_percent), None)
+                busy = next(
+                    (o for o in self._siblings(e) if (o.indexing or o.cropping) and o.sample_percent is None), None
+                )
             if busy is None or token.cancelled:
                 return
             if not said:
@@ -2607,9 +2609,10 @@ class JobQueue:
         (core/pipeline/crfsearch.py; ValueError for a job that doesn't encode at a CRF). False for a job that
         reuses an encode, has no plan yet, or is queued, running or being indexed. During its field scan it follows
         the scan."""
-        if percent not in PERCENTS:
-            raise ValueError(f"percent: one of {', '.join(map(str, PERCENTS))}")
-        if search is not None and search.metric.needs_gpu and not (gpu := self.cvvdp_gpu()):
+        percents = PERCENTS if search is None else (QUICK, *PERCENTS)
+        if percent not in percents:
+            raise ValueError(f"percent: one of {', '.join(map(str, percents))}")
+        if search is not None and search.needs_gpu and not (gpu := self.cvvdp_gpu()):
             raise ValueError(f"CVVDP needs a GPU: {gpu.error}")
         with self._lock:
             e = self.get(job_id)
@@ -2977,7 +2980,9 @@ class JobQueue:
         search.json, after every try too; a failure to e.search_error."""
         error = ""
         self._queue_event("search.started", e, percent=percent, metric=target.metric.value, target=target.value)
-        log(f"### {_variant(e)}: CRF search for {target}, {percent}% ({datetime.now().isoformat(timespec='seconds')})")
+        log(
+            f"### {_variant(e)}: CRF search for {target}, {amount(percent)} ({datetime.now().isoformat(timespec='seconds')})"
+        )
         try:
             with self._lock:
                 if e.plan is None:
@@ -2999,18 +3004,23 @@ class JobQueue:
             def run_try(steps: list[Step], n: int) -> None:
                 def tried(p: StepProgress) -> None:  # the tries share the bar, MAX_TRIES at most
                     label = f"CRF search, try {n + 1}: {p.step.label}"
-                    overall = (n + p.overall) / crfsearch.MAX_TRIES
+                    overall = (n + p.overall) / (crfsearch.MAX_TRIES + crfsearch.CHECKS)
                     progress(replace(p, step=replace(p.step, label=label), overall=overall, eta=None))
 
                 run(steps, progress=tried)
                 self._changed(e)  # the try shows on the job
 
-            gpu = self.cvvdp_gpu()
+            gpu = self.cvvdp_gpu() if target.needs_gpu else NO_GPU
             result = crfsearch.search(spec, plan, app, container, percent, target, e.state.steps, run_try, log, gpu)
             if result.crf is None:
-                log(f"CRF search: no CRF tried reaches {target} (the lowest: {min(t.crf for t in result.tries)})")
+                log(f"CRF search: no CRF tried reaches {target} (the lowest: {min(t.crf for t in result.tries):g})")
             else:
-                log(f"CRF search: CRF {result.crf} is the highest that reaches {target}")
+                found = crfsearch.answer(result.tries, target)
+                log(f"CRF search: CRF {found:g} is the highest that reaches {target}")
+                if result.checked:
+                    log(f"CRF search: CRF {result.crf:g} reaches it on other scenes too")
+                elif result.checked is not None:
+                    log(f"CRF search: on other scenes not even CRF {result.crf:g} reaches it")
         except Cancelled:
             error = "Cancelled"
         except (ToolError, OSError, ValueError) as ex:

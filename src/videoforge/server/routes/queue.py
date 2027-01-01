@@ -3,6 +3,7 @@ change its tools' priority; the index lane, and a job's test encode in it."""
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Request
@@ -231,15 +232,27 @@ def sample(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]
     return {**q.queue_state(), "taken": taken}
 
 
+def _goal(body: dict[str, Any]) -> crfsearch.Target:
+    """`metric`, `target` and `also` as a search's target; ValueError or TypeError when they can't be read."""
+    metric, also = crfsearch.Metric(str(body.get("metric"))), body.get("also") or {}
+    if not isinstance(also, dict):
+        raise TypeError("also: minimums by metric")
+    minimums = tuple((crfsearch.Metric(str(m)), float(v)) for m, v in also.items())
+    goal = crfsearch.Target(metric, float(body.get("target", "")), tuple(m for m in minimums if m[0] is not metric))
+    if not all(math.isfinite(value) for _, value in goal.minimums):
+        raise ValueError("A target has to be a number")
+    return goal
+
+
 @router.post("/search")
 def search(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
-    """A CRF search of job `id` (core/pipeline/crfsearch.py): its test encode at `percent` (1, 2, 5 or 10) at
-    several CRFs, for the highest whose `metric` (ssimulacra2, ssimulacra2_p5, xpsnr, cvvdp or cvvdp_worst) reaches
-    `target`, first in the index lane (Index stop cancels it). The queue's state, plus `taken` as for /sample; 422 for a job
+    """A CRF search of job `id` (core/pipeline/crfsearch.py): its test encode at `percent` (1, 2, 5 or 10; 0:
+    Quick, a few scenes whatever the length) at several CRFs, for the highest whose `metric` (ssimulacra2,
+    ssimulacra2_p5, xpsnr, cvvdp or cvvdp_worst) reaches `target`, and the metrics in `also` ({metric: minimum}) theirs, first in the index lane (Index stop cancels it). The queue's state, plus `taken` as for /sample; 422 for a job
     that doesn't encode at a CRF, or a CVVDP one without a GPU for it."""
     q = queue_of(request)
     try:
-        goal = crfsearch.Target(crfsearch.Metric(str(body.get("metric"))), float(body.get("target", "")))
+        goal = _goal(body)
         taken = q.sample(str(body.get("id")), int(body.get("percent", DEFAULT_PERCENT)), goal)
     except KeyError:
         raise HTTPException(404, f"No job {body.get('id')}") from None

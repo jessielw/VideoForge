@@ -1,15 +1,18 @@
 """A CRF search (ab-av1's crf-search, on the test encode's blocks): the sample (pipeline/sample.py) encoded at
 several CRFs, each scored against the frames the encoder got (core/video/metrics.py), for the highest CRF whose
-score still reaches a target.
+score still reaches a target, and the other scores their minimums (Target.also).
 
     <job>/sample/search/sample.vpy   the job's script on the blocks, shared by the tries
     <job>/sample/search/crf-<n>/     a try: its encode, MKV and scores (sample.py's names)
+    <job>/sample/search/check.vpy, check-<n>/   the same of blocks the tries didn't see
     <job>/sample/search/search.json  the target, the tries so far and the CRF found (SearchResult)
 
 The first try is the job's CRF. Until one try passes and a higher one fails, the next goes JUMP further (up after
 a pass, down after a failure) within the encoder's range; between a pass and the failure above it, the CRF where a
-straight line through their scores meets the target, kept off both. It ends when they are one CRF apart, at either
-end of the range, or after MAX_TRIES; the answer is the highest pass. Every try's steps have records of their own,
+straight line through their scores meets the target, kept off both. It ends when they are one step apart (STEP), at
+either end of the range, or after MAX_TRIES; the answer is the highest pass. A small sample may have missed the hard
+scenes, so that CRF is encoded once more on blocks the tries didn't see; when it falls short there, a lower one is
+checked, by as much as the scores ask for, CHECKS times at most. Every try's steps have records of their own,
 so the same search again, or one for another target, reuses the CRFs it already encoded.
 """
 
@@ -37,7 +40,9 @@ from videoforge.core.video.settings import Encoder, RateControl
 
 SEARCH_DIR = "search"  # in the test encode's folder
 RESULT = "search.json"
+CHECK_SCRIPT = "check.vpy"
 MAX_TRIES = 8
+CHECKS = 3  # of the CRF found, and lower ones, on blocks the tries didn't see
 # Each encoder's CRF range: x264 / x265's, libvpx's (VP8 from 4), SvtAv1EncApp's
 CRF_RANGE: dict[Encoder, tuple[int, int]] = {
     Encoder.X264: (0, 51),
@@ -49,6 +54,7 @@ CRF_RANGE: dict[Encoder, tuple[int, int]] = {
 }
 _REPLACE_WAITS = (0.02, 0.05, 0.1, 0.2, 0.5, None)  # seconds, then give up
 JUMP: dict[Encoder, int] = {Encoder.X264: 4, Encoder.X265: 4}  # the others' (a longer range): 6
+STEP: dict[Encoder, float] = {Encoder.VP8: 1, Encoder.VP9: 1}  # the others': 0.5 (libvpx takes whole ones)
 
 
 class Metric(StrEnum):
@@ -77,14 +83,28 @@ class Metric(StrEnum):
 class Target:
     metric: Metric
     value: float
+    also: tuple[tuple[Metric, float], ...] = ()  # other scores' minimums
+
+    @property
+    def minimums(self) -> tuple[tuple[Metric, float], ...]:
+        return ((self.metric, self.value), *self.also)
+
+    @property
+    def needs_gpu(self) -> bool:
+        return any(metric.needs_gpu for metric, _ in self.minimums)
+
+    @property
+    def thin(self) -> bool:
+        """SSIMULACRA2 is only a minimum next to CVVDP: every 3rd frame will do, without XPSNR."""
+        return self.metric.needs_gpu and all(metric is not Metric.XPSNR for metric, _ in self.also)
 
     def __str__(self) -> str:
-        return f"{self.metric.label} {self.value:g}" + (" dB" if self.metric is Metric.XPSNR else "")
+        return ", ".join(f"{m.label} {v:g}" + (" dB" if m is Metric.XPSNR else "") for m, v in self.minimums)
 
 
 @dataclass(frozen=True, slots=True)
 class Try:
-    crf: int
+    crf: float
     bytes: int  # the encoded stream's
     seconds: float  # the encode took
     kbps: float | None
@@ -102,21 +122,34 @@ class Try:
 
 
 def passes(t: Try, target: Target) -> bool:
-    score = t.score(target.metric)
-    return score is not None and score >= target.value
+    return not short(t, target)
+
+
+def short(t: Try, target: Target) -> list[tuple[Metric, float]]:
+    """The minimums it doesn't reach."""
+    return [(m, v) for m, v in target.minimums if (score := t.score(m)) is None or score < v]
+
+
+def step_of(encoder: Encoder) -> float:
+    return STEP.get(encoder, 0.5)
+
+
+def _down(crf: float, step: float) -> float:
+    """crf on the step at or below it."""
+    return math.floor(crf / step + 1e-9) * step
 
 
 def crf_range(encoder: Encoder) -> tuple[int, int]:
     return CRF_RANGE[encoder]
 
 
-def next_crf(tries: Sequence[Try], target: Target, start: float, encoder: Encoder) -> int | None:
+def next_crf(tries: Sequence[Try], target: Target, start: float, encoder: Encoder) -> float | None:
     """The CRF to try next, or None once the search is over (see the module's doc)."""
-    lo, hi = crf_range(encoder)
+    (lo, hi), step = crf_range(encoder), step_of(encoder)
     if len(tries) >= MAX_TRIES:
         return None
     if not tries:
-        return min(hi, max(lo, round(start)))
+        return min(hi, max(lo, _down(start + step / 2, step)))
     best = max((t for t in tries if passes(t, target)), key=lambda t: t.crf, default=None)
     above = [t for t in tries if not passes(t, target) and (best is None or t.crf > best.crf)]
     fail = min(above, key=lambda t: t.crf, default=None)
@@ -126,30 +159,52 @@ def next_crf(tries: Sequence[Try], target: Target, start: float, encoder: Encode
         return max(lo, lowest - jump) if lowest > lo else None
     if fail is None:  # nothing above the best fails yet: higher
         return min(hi, best.crf + jump) if best.crf < hi else None
-    if fail.crf - best.crf <= 1:
+    if fail.crf - best.crf <= step:
         return None
-    good, bad = best.score(target.metric) or 0.0, fail.score(target.metric)  # a pass has a score
-    if bad is None:  # a failure without a score can't be interpolated: halve
-        return (best.crf + fail.crf) // 2
-    at = best.crf + (good - target.value) / (good - bad) * (fail.crf - best.crf)
-    return min(fail.crf - 1, max(best.crf + 1, math.floor(at)))
+    at = fail.crf
+    for metric, value in short(fail, target):  # the one that falls short first decides
+        good, bad = best.score(metric) or 0.0, fail.score(metric)  # a pass has a score
+        if bad is None:  # a failure without a score can't be interpolated: halve
+            at = (best.crf + fail.crf) / 2
+            break
+        at = min(at, best.crf + (good - value) / (good - bad) * (fail.crf - best.crf))
+    return min(fail.crf - step, max(best.crf + step, _down(at, step)))
 
 
-def answer(tries: Sequence[Try], target: Target) -> int | None:
+def answer(tries: Sequence[Try], target: Target) -> float | None:
     """The highest CRF that passed; None when none did."""
     return max((t.crf for t in tries if passes(t, target)), default=None)
+
+
+def lower_crf(failed: Try, tries: Sequence[Try], target: Target, encoder: Encoder) -> float | None:
+    """The CRF to check after one that fell short on the unseen blocks: lower by what its worst shortfall is worth,
+    at the slope of the tries' scores (one step at least, JUMP at most). None at the range's end."""
+    (lo, _), step = crf_range(encoder), step_of(encoder)
+    if failed.crf <= lo:
+        return None
+    ordered = sorted(tries, key=lambda t: t.crf)
+    drop = step
+    for metric, value in short(failed, target):
+        score, first, last = failed.score(metric), ordered[0].score(metric), ordered[-1].score(metric)
+        if score is None or first is None or last is None or first <= last:
+            continue
+        slope = (first - last) / (ordered[-1].crf - ordered[0].crf)
+        drop = max(drop, math.ceil((value - score) / slope / step - 1e-9) * step)
+    return max(lo, failed.crf - min(drop, JUMP.get(encoder, 6)))
 
 
 def search_dir(spec: JobSpec) -> Path:
     return sample.sample_dir(spec) / SEARCH_DIR
 
 
-def try_place(spec: JobSpec, crf: int) -> sample.Place:
+def try_place(spec: JobSpec, crf: float, check: bool = False) -> sample.Place:
     home = search_dir(spec)
-    return sample.Place(home / f"crf-{crf}", home / sample.SCRIPT, "search.script", f"search.crf{crf}")
+    if check:
+        return sample.Place(home / f"check-{crf:g}", home / CHECK_SCRIPT, "search.check.script", f"search.check{crf:g}")
+    return sample.Place(home / f"crf-{crf:g}", home / sample.SCRIPT, "search.script", f"search.crf{crf:g}")
 
 
-def try_spec(spec: JobSpec, crf: int) -> JobSpec:
+def try_spec(spec: JobSpec, crf: float) -> JobSpec:
     return replace(spec, encoder=replace(spec.encoder, crf=float(crf)))
 
 
@@ -173,12 +228,18 @@ def try_steps(
     app: AppConfig,
     container: str,
     percent: int,
-    crf: int,
+    crf: float,
     cvvdp: metrics.Gpu = metrics.NO_GPU,
+    *,
+    thin: bool = False,
+    check: bool = False,
 ) -> list[Step]:
-    """A try's script (shared), encode, MKV and scores; the script info step (sample.prepare_steps) has run."""
-    where = try_place(spec, crf)
-    return sample.sample_steps(try_spec(spec, crf), plan, app, container, percent, True, where, cvvdp)
+    """A try's script (shared), encode, MKV and scores, or with check the same of the blocks the tries don't see;
+    the script info step (sample.prepare_steps) has run."""
+    where = try_place(spec, crf, check)
+    return sample.sample_steps(
+        try_spec(spec, crf), plan, app, container, percent, True, where, cvvdp, thin=thin, check=check
+    )
 
 
 @dataclass(slots=True)
@@ -194,12 +255,17 @@ class SearchResult:
     started: str  # ISO time
     tries: list[Try] = field(default_factory=list)
     done: bool = False  # False while it runs (or after a failure: the tries so far)
-    crf: int | None = None  # answer(), once done
+    crf: float | None = None  # answer(), once done; lower when the check asked for it
     exact: bool = False  # the CRF above it was tried and failed (not the range's end or MAX_TRIES)
+    also: dict[str, float] = field(default_factory=dict)  # Target.also, by Metric
+    step: float = 1  # between the CRFs it tries
+    checks: list[Try] = field(default_factory=list)  # on blocks the tries didn't see, in order
+    checked: bool | None = None  # crf reaches the target there too; None: not checked (too short a video)
+    check_frames: int = 0  # a check's
 
     @property
     def goal(self) -> Target:
-        return Target(self.metric, self.target)
+        return Target(self.metric, self.target, tuple((Metric(m), v) for m, v in self.also.items()))
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -220,13 +286,19 @@ def _write(spec: JobSpec, result: SearchResult) -> None:
             time.sleep(wait)
 
 
-def _read_try(
-    spec: JobSpec, crf: int, sel_frames: int, total: int, fps: Fraction | None, records: dict[str, StepRecord]
+def read_try(
+    spec: JobSpec,
+    crf: float,
+    sel_frames: int,
+    total: int,
+    fps: Fraction | None,
+    records: dict[str, StepRecord],
+    where: sample.Place,
 ) -> Try:
-    where = try_place(spec, crf)
+    """A try's size and scores, from its steps' files."""
     scores = metrics.read(where.home / sample.QUALITY)
     if scores is None:
-        raise ValueError(f"CRF {crf}: its quality scores weren't written")
+        raise ValueError(f"CRF {crf:g}: its quality scores weren't written")
     out = where.home / output_name(try_spec(spec, crf).encoder)
     size = out.stat().st_size
     record = records.get(f"{where.prefix}.video")
@@ -259,8 +331,8 @@ def search(
     cvvdp: metrics.Gpu = metrics.NO_GPU,
 ) -> SearchResult:
     """The search, its tries run by run(steps, try number) (their records go to records); the script info step
-    (sample.prepare_steps) has run. cvvdp: the tries get a CVVDP score too, on that GPU. search.json is written after every
-    try, and once done."""
+    (sample.prepare_steps) has run. cvvdp: the GPU for CVVDP, which is measured when the target asks for it.
+    search.json is written after every try, and once done."""
     check(spec)
     found = info.read(spec.job_dir / info.SCRIPT_INFO)
     if found is None:
@@ -279,27 +351,49 @@ def search(
         total_frames=found.frames,
         key=search_key(spec, plan, app),
         started=datetime.now().isoformat(timespec="seconds"),
+        also={m.value: v for m, v in target.also},
+        step=step_of(spec.encoder.encoder),
     )
     _write(spec, result)
-    while (crf := next_crf(result.tries, target, spec.encoder.crf, spec.encoder.encoder)) is not None:
-        try_place(spec, crf).home.mkdir(parents=True, exist_ok=True)  # the shared script step made only the first
-        run(try_steps(spec, plan, app, container, percent, crf, cvvdp), len(result.tries))
-        t = _read_try(spec, crf, result.frames, found.frames, fps, records)
-        if t.score(target.metric) is None and target.metric.needs_gpu:
-            raise ValueError(f"CVVDP can't be measured: {t.cvvdp_error or 'it needs a GPU'}")
-        if t.score(target.metric) is None:
-            raise ValueError(
-                f"{target.metric.label} can't be measured on this script, because it needs YUV video with an even size"
-            )
-        result.tries.append(t)
+    gpu = cvvdp if target.needs_gpu else metrics.NO_GPU
+
+    def attempt(crf: float, check: bool, frames: int) -> Try:
+        where = try_place(spec, crf, check)
+        where.home.mkdir(parents=True, exist_ok=True)  # the shared script step made only the first
+        steps = try_steps(spec, plan, app, container, percent, crf, gpu, thin=target.thin, check=check)
+        run(steps, len(result.tries) + len(result.checks))
+        t = read_try(spec, crf, frames, found.frames, fps, records, where)
+        for metric, _ in target.minimums:
+            if t.score(metric) is None and metric.needs_gpu:
+                raise ValueError(f"CVVDP can't be measured: {t.cvvdp_error or 'it needs a GPU'}")
+            if t.score(metric) is None:
+                raise ValueError(
+                    f"{metric.label} can't be measured on this script, because it needs YUV video with an even size"
+                )
         rate = f"{t.kbps:.0f} kb/s" if t.kbps is not None else "no bitrate"
+        scores = ", ".join(f"{m.label} {t.score(m):.2f}" for m, _ in target.minimums)
         verdict = "reaches" if passes(t, target) else "is below"
-        log(f"CRF search: CRF {crf}, {rate}, {target.metric.label} {t.score(target.metric):.2f} {verdict} {target}")
+        place = " on other scenes" if check else ""
+        log(f"CRF search: CRF {crf:g}{place}, {rate}, {scores} {verdict} {target}")
+        return t
+
+    while (crf := next_crf(result.tries, target, spec.encoder.crf, spec.encoder.encoder)) is not None:
+        result.tries.append(attempt(crf, False, result.frames))
         _write(spec, result)
-    result.crf = answer(result.tries, target)
-    result.exact = result.crf is not None and any(
-        t.crf == result.crf + 1 and not passes(t, target) for t in result.tries
-    )
+    crf = answer(result.tries, target)
+    result.crf = crf
+    result.exact = crf is not None and any(t.crf == crf + result.step and not passes(t, target) for t in result.tries)
+    unseen = sample.check_selection(sel, percent)
+    if unseen is not None and unseen.frames(found.frames):
+        result.check_frames = unseen.frames(found.frames)
+        while crf is not None and len(result.checks) < CHECKS:
+            t = attempt(crf, True, result.check_frames)
+            result.checks.append(t)
+            result.crf, result.checked = crf, passes(t, target)
+            _write(spec, result)
+            if result.checked:
+                break
+            crf = lower_crf(t, result.tries, target, spec.encoder.encoder)
     result.done = True
     _write(spec, result)
     return result
@@ -310,9 +404,12 @@ def read_result(spec: JobSpec) -> SearchResult | None:
     try:
         data = json.loads((search_dir(spec) / RESULT).read_text(encoding="utf-8"))
         known = {f.name for f in fields(Try)}
-        tries = [Try(**{k: v for k, v in t.items() if k in known}) for t in data.get("tries", [])]
-        names = {f.name for f in fields(SearchResult)} - {"tries", "metric"}
+        tries, checks = (
+            [Try(**{k: v for k, v in t.items() if k in known}) for t in data.get(name, [])]
+            for name in ("tries", "checks")
+        )
+        names = {f.name for f in fields(SearchResult)} - {"tries", "checks", "metric"}
         rest = {k: data[k] for k in names if k in data}
-        return SearchResult(metric=Metric(data["metric"]), tries=tries, **rest)
+        return SearchResult(metric=Metric(data["metric"]), tries=tries, checks=checks, **rest)
     except (OSError, ValueError, KeyError, TypeError):
         return None
