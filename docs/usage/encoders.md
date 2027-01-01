@@ -115,7 +115,7 @@ If the saving is under 1% there, or the target isn't reached, it says to keep yo
 
 Expect a few percent: in our two test films, at 1080p and CVVDP 9.6, it saved 4.2% (animation, x264) and 2.5% (film grain, x265) on scenes it hadn't used. The settings it picks can encode slower; the card shows each try's time.
 
-It tries `bframes`, `aq-mode`, `aq-strength`, `qcomp`, `mbtree` (x264) or `cutree` (x265), and `rc-lookahead`, in that order, so 12 encodes may not get to the last ones. For B-frames it first allows many, then counts how many the encoder used in a row: the limit is the first length, after the most common one, that under 5% of the frames use. It sets `b-adapt 2` with them. The preset never changes, and a setting in the extra arguments is left alone.
+It tries `bframes`, `aq-mode`, `aq-strength`, `qcomp`, `mbtree` (x264) or `cutree` (x265), and `rc-lookahead`, in that order, so 12 encodes may not get to the last ones. For B-frames it first allows many, then counts how many the encoder used in a row: the limit is the first length, after the most common one, that under 5% of the frames use. It sets `b-adapt 2` with them. `rc-lookahead` goes to 40 at most, because the sample's scenes are only 48 frames long and can't show what a longer one does. The preset never changes, and a setting in the extra arguments is left alone.
 
 **Also try psy-rd and deblock** (with `psy-rdoq` for x265) is off. Those settings keep grain and sharpness, which scores often count as error, so the optimizer tends to turn them down. Compare the picture by eye before you use the result.
 

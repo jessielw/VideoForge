@@ -74,7 +74,8 @@ class Setting:
 
 _AQ_STRENGTH = Setting("aq-strength", ("0.5", "0.6", "0.7", "0.8", "0.9", "1", "1.1", "1.2"))
 _QCOMP = Setting("qcomp", ("0.55", "0.6", "0.65", "0.7", "0.75", "0.8"))
-_LOOKAHEAD = Setting("rc-lookahead", ("20", "40", "60", "80"))
+# The sample's blocks are 48 frames and unrelated, so looking further ahead shows nothing on them.
+_LOOKAHEAD = Setting("rc-lookahead", ("20", "30", "40"))
 _DEBLOCK = Setting("deblock", ("-3:-3", "-2:-2", "-1:-1", "0:0", "1:1"), aliases=("no-deblock", "f", "nf"))
 SETTINGS: dict[Encoder, tuple[Setting, ...]] = {  # what usually saves most first: the budget may end before the last
     Encoder.X264: (
