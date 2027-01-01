@@ -53,6 +53,8 @@ const job = (id: string, extra: Partial<JobSummary> = {}): JobSummary => ({
   sample_error: '',
   searching: false,
   search_error: '',
+  optimizing: false,
+  optimize_error: '',
   audio: [],
   subs: 0,
   node: '',

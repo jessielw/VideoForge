@@ -90,6 +90,8 @@ async function fixture(page: Page, extra: SubTrack[] = []) {
     sample_error: '',
     searching: false,
     search_error: '',
+    optimizing: false,
+    optimize_error: '',
     audio: [],
     subs: 3,
     issues: [],

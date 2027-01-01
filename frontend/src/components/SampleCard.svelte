@@ -24,7 +24,7 @@
   let starting = $state(false)
   const live = $derived(app.jobs.find((j) => j.id === job.id)) // live status and progress
   const status = $derived(live?.status ?? job.status)
-  const search = $derived(!!live?.searching) // the lane's sample is a CRF search (CrfSearchCard shows it)
+  const search = $derived(!!live?.searching || !!live?.optimizing) // the lane's sample is CrfSearchCard's or OptimizeCard's
   const sampling = $derived(status === 'sampling' && !search)
   const waiting = $derived(!!live?.sample_waiting && !search)
   const error = $derived(live?.sample_error ?? job.sample_error)

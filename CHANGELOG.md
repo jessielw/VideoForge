@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.4] - 2027-01-01
+
+### Added
+
+- **Settings optimizer** on the Encoder tab, for x264 and x265. It looks for settings that give a smaller video at the CRF search's target: it changes one at a time, compares the sizes at the same score, and checks the result on scenes it didn't use.
+- **Fine-tune** on the CRF search and settings optimizer cards: the scenes in a Quick sample, the check on other scenes, the encodes to spend, the saving a change needs, and which settings to try.
+- **CRF search** has a **Quick** sample, its new default: 18 scenes however long the video is, a quarter of what 2% takes of a two-hour film.
+- A CRF search checks the CRF it found on scenes it didn't use, and goes lower when they need it.
+- A CRF search for CVVDP can also ask for a minimum SSIMULACRA2 and a minimum worst block.
+- A CRF search goes to half a CRF with x264, x265 and SVT-AV1.
+
+### Changed
+
+- CVVDP is measured in up to three processes at once when that's faster on your GPU. On a slow GPU, SSIMULACRA2 is measured at the same time.
+- A CRF search measures only what its target needs: CVVDP only when it's asked for, and next to a CVVDP target SSIMULACRA2 on every third frame and no XPSNR.
+
 ## [0.5.3] - 2026-12-31
 
 ### Added

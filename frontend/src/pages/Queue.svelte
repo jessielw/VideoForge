@@ -876,8 +876,9 @@
     const q = app.queue
     if (q.scanning) return { label: 'Stop field scan', now: 'the field scan' }
     if (q.sampling) {
-      const search = app.jobs.find((j) => j.id === q.sampling)?.searching
-      return search
+      const job = app.jobs.find((j) => j.id === q.sampling)
+      if (job?.optimizing) return { label: 'Stop settings optimizer', now: 'the settings optimizer' }
+      return job?.searching
         ? { label: 'Stop CRF search', now: 'the CRF search' }
         : { label: 'Stop test encode', now: 'the test encode' }
     }

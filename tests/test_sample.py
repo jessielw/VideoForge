@@ -28,7 +28,7 @@ from videoforge.core.job import JobSpec, JobStatus
 from videoforge.core.models import JobInputs, Plan, SourceInfo, VideoInfo
 from videoforge.core.pipeline import crfsearch, sample
 from videoforge.core.pipeline.build import video_steps
-from videoforge.core.video import encoders, metrics
+from videoforge.core.video import encoders, info, metrics
 from videoforge.core.video.info import ScriptInfo
 from videoforge.core.video.settings import Encoder, EncoderSettings, RateControl
 from videoforge.server.app import create_app
@@ -45,6 +45,30 @@ def test_blocks_are_staxrips():
     assert sel.frames(2400) == 2 * 48 + 48 and sel.frames(1930) == 2 * 48 + 10 and sel.frames(30) == 30
     assert sample.selection(ScriptInfo(100, None), 10, Fraction(25)) == sample.Selection(500, 50)  # VFR: source's
     assert sample.selection(ScriptInfo(100, None), 10) == sample.Selection(480, 48)
+
+
+def test_quick_takes_a_few_blocks_of_any_length_and_its_check_takes_others():
+    def found(frames: int) -> info.ScriptInfo:
+        return info.ScriptInfo(frames=frames, fps=Fraction(24))
+
+    def taken(sel: sample.Selection, total: int) -> list[int]:
+        return [n for n in range(total) if any(s <= n % sel.cycle < s + sel.length for s in sel.starts)]
+
+    for total in (172_800, 172_811, 130_001, 9_000):
+        sel = sample.selection(found(total), sample.QUICK)
+        assert sel.frames(total) == len(taken(sel, total)) == sample.QUICK_BLOCKS * 48
+        check = sample.check_selection(sel, sample.QUICK)
+        assert check is not None and check.frames(total) == len(taken(check, total)) == 27 * 48
+        assert not set(taken(sel, total)) & set(taken(check, total))
+    for percent in (1, 2, 5, 10):
+        sel = sample.selection(found(100_000), percent)
+        check = sample.check_selection(sel, percent)
+        assert sel.starts == (0,) and check is not None
+        assert not set(taken(sel, 100_000)) & set(taken(check, 100_000))
+    short = sample.selection(found(500), sample.QUICK)  # all of it: nothing left to check
+    assert short.frames(500) == 500 and sample.check_selection(short, sample.QUICK) is None
+    sel = sample.Selection(1000, 48, (500, 900))
+    assert "offsets=[*range(500, 548), *range(900, 948)]" in sample.script_text("a\nclip.set_output()", sel)
 
 
 def test_script_selects_before_the_output():
@@ -656,7 +680,7 @@ def test_real_cvvdp_ranks_a_light_and_a_heavy_change(tmp_path):
     if not metrics.find_gpu(str(REAL.tools.vs_plugins)):
         pytest.skip("no GPU for Vship")
     code = """
-import io, json, vapoursynth as vs
+import json, vapoursynth as vs
 from videoforge.core.video import metrics
 core = vs.core
 def clip(add, fmt=vs.YUV420P10):  # stripes, every other one brighter by add
@@ -664,7 +688,10 @@ def clip(add, fmt=vs.YUV420P10):  # stripes, every other one brighter by add
             for n in (0, add))
     c = core.std.StackHorizontal([a, b] * 20).std.SetFrameProps(_Matrix=9, _Transfer=16, _Primaries=9)
     return c if fmt == vs.YUV420P10 else c.resize.Bicubic(format=fmt)
-def both(a, b, block=24): return metrics.measure_cvvdp(a, b, block, io.StringIO())
+def both(a, b, block=24):
+    score = metrics._block_scorer(a, b)
+    found = [score(first, end, lambda frames: None)[0] for first, end in metrics.blocks(a.num_frames, block)]
+    return sum(found) / len(found), min(found)
 def score(a, b): return both(a, b)[0]
 vfr = lambda c: core.std.Splice([c[:12], c[12:].std.AssumeFPS(fpsnum=30)], mismatch=True)
 print(json.dumps({

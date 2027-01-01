@@ -12,7 +12,8 @@ with what went into the encoder.
 The blocks are StaxRip's: 2 s each, one in every 100 / percent (5%: 2 s of every 40 s). SelectEvery keeps each
 frame's duration, so the sample is timed as the job's encode. HDR10+ and Dolby Vision metadata and the chapters'
 keyframes are left out (their frames are the whole video's); the source colour and HDR10 go in as the job's encode
-writes them. The script info step (the whole script's frames and rate) runs first: the blocks are laid out by it.
+writes them. A search's Quick sample (QUICK) is QUICK_BLOCKS blocks however long the video is, and its check
+(check_selection) takes blocks it didn't. The script info step (the whole script's frames and rate) runs first: the blocks are laid out by it.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from datetime import datetime
 from fractions import Fraction
 import hashlib
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -46,8 +48,15 @@ RESULT = "sample.json"
 QUALITY = "sample.quality.json"
 _METRICS = "ssimulacra2 mean, p5; xpsnr y"  # what the quality step measures: a change measures again
 _CVVDP = "; cvvdp blocks mean, worst"  # ... with a GPU for it
+_THIN = "ssimulacra2 mean, p5 of every 3rd"  # instead of _METRICS, with thin
+THIN = 3
 PERCENTS = (1, 2, 5, 10)  # of the video's length
 DEFAULT_PERCENT = 5  # StaxRip's CompCheckPercentage
+QUICK = 0  # instead of a percent: a few blocks, as many for any length
+# On a film's 2% sample (61 blocks), 18 of them found CVVDP's CRF within 0.4 and SSIMULACRA2's within 0.7; 12
+# were up to 0.9 and 1.3 off, 6 up to 1.2 and 2.3
+QUICK_BLOCKS = 18
+MIN_BLOCKS, MAX_BLOCKS = 6, 60  # what a search may ask for instead
 BLOCK_SECONDS = 2  # StaxRip's CompCheckTestblockSeconds
 _RAW = (".264", ".hevc")  # mkvmerge needs their frame rate
 
@@ -58,34 +67,57 @@ def sample_dir(spec: JobSpec) -> Path:
 
 @dataclass(frozen=True, slots=True)
 class Selection:
-    """`length` frames from the start of every `cycle`."""
+    """`length` frames of every `cycle`, from each of the starts in it."""
 
     cycle: int
     length: int
+    starts: tuple[int, ...] = (0,)
 
     def frames(self, total: int) -> int:
         """The frames it takes from a clip of total frames."""
-        return (total // self.cycle) * self.length + min(total % self.cycle, self.length)
+        rest = total % self.cycle
+        return (total // self.cycle) * self.length * len(self.starts) + sum(
+            min(max(rest - start, 0), self.length) for start in self.starts
+        )
 
 
-def selection(found: ScriptInfo, percent: int, fallback_fps: Fraction | None = None) -> Selection:
-    """The blocks for percent of the script: BLOCK_SECONDS each, at its frame rate (a variable one: fallback_fps,
-    the source's; else 24)."""
+def selection(
+    found: ScriptInfo, percent: int, fallback_fps: Fraction | None = None, blocks: int = QUICK_BLOCKS
+) -> Selection:
+    """The blocks for percent of the script, or for QUICK that many blocks: BLOCK_SECONDS each, at its frame rate (a
+    variable one: fallback_fps, the source's; else 24). Quick's start a little into their cycle, so the first isn't
+    the opening logo; a video too short for that many is taken whole."""
     fps = found.fps or fallback_fps or Fraction(24)
     length = max(1, round(fps * BLOCK_SECONDS))
-    return Selection(max(length, round(length * 100 / percent)), length)
+    if percent != QUICK:
+        return Selection(max(length, round(length * 100 / percent)), length)
+    cycle = max(length, math.ceil(found.frames / blocks))
+    return Selection(cycle, length, (cycle // 6 if cycle >= 3 * length else 0,))
+
+
+def check_selection(sel: Selection, percent: int) -> Selection | None:
+    """Blocks the sample left out: as many as its own, or half as many again for a Quick one. None when the video
+    is too short to have them."""
+    cycle, length = sel.cycle, sel.length
+    if cycle < 3 * length:
+        return None
+    if percent != QUICK or cycle < 6 * length:
+        return Selection(cycle, length, (cycle // 2,))
+    return Selection(2 * cycle, length, (cycle // 2, cycle + cycle // 2, 2 * cycle - cycle // 6 - length))
 
 
 def script_text(job_script: str, sel: Selection) -> str:
     """The job's script with the selection before its output."""
     head, out = job_script.rstrip("\n").rsplit("\n", 1)
+    offsets = f"list(range({sel.length}))"
+    if sel.starts != (0,):
+        offsets = "[" + ", ".join(f"*range({s}, {s + sel.length})" for s in sel.starts) + "]"
     return (
         "\n".join(
             [
                 head,
-                f"# VideoForge test encode: {sel.length} frames of every {sel.cycle}",
-                f"clip = core.std.SelectEvery(clip, cycle={sel.cycle}, offsets=list(range({sel.length})), "
-                "modify_duration=False)",
+                f"# VideoForge test encode: {sel.length * len(sel.starts)} frames of every {sel.cycle}",
+                f"clip = core.std.SelectEvery(clip, cycle={sel.cycle}, offsets={offsets}, modify_duration=False)",
                 out,
             ]
         )
@@ -111,6 +143,11 @@ def one_pass(enc: EncoderSettings, plan: Plan, container: str, found: ScriptInfo
         if found_budget is not None:
             kbps = found_budget.kbps
     return replace(enc, rate_control=RateControl.ABR, bitrate_kbps=kbps)
+
+
+def amount(percent: int) -> str:
+    """How much of the video, for a label: "2%", "Quick"."""
+    return "Quick" if percent == QUICK else f"{percent}%"
 
 
 def describe(enc: EncoderSettings) -> str:
@@ -151,17 +188,27 @@ def sample_steps(
     quality: bool = False,
     where: Place | None = None,
     cvvdp: metrics.Gpu = metrics.NO_GPU,
+    *,
+    thin: bool = False,
+    check: bool = False,
+    blocks: int = QUICK_BLOCKS,
 ) -> list[Step]:
     """The sample's script, encode and MKV, then with quality its scores against the script (with cvvdp, CVVDP
-    too, on that GPU); the script info step (prepare_steps) has run. where: the test encode's
-    place by default. Scores whose CVVDP failed are deleted, so they're measured again."""
+    too, on that GPU; with thin, SSIMULACRA2 on every THINth frame and no XPSNR); the script info step
+    (prepare_steps) has run. where: the test encode's place by default. check: the blocks the sample leaves out
+    instead (check_selection; ValueError when there are none). blocks: how many QUICK takes. Scores whose CVVDP failed are deleted, so they're measured again."""
     found = info.read(spec.job_dir / info.SCRIPT_INFO)
     if found is None:
         raise ValueError("The script's frame count isn't known yet, because its info step hasn't run")
     where = where or place(spec)
     v, home = plan.source.video, where.home
     source_fps = frame_rate(v.default_duration_ns) if v is not None and v.default_duration_ns else None
-    sel = selection(found, percent, source_fps)
+    sel = selection(found, percent, source_fps, blocks)
+    if check:
+        unseen = check_selection(sel, percent)
+        if unseen is None:
+            raise ValueError("The video is too short to have blocks the sample left out")
+        sel = unseen
     text = script_text(job_script(spec, v, plan.burn), sel)
     script, mkv = where.script, home / MKV
     enc = one_pass(effective_encoder(spec.encoder, app), plan, container, found)
@@ -198,7 +245,7 @@ def sample_steps(
         ),
         Step(
             f"{where.prefix}.video",
-            f"Test encode ({enc.encoder.label}, {percent}%)",
+            f"Test encode ({enc.encoder.label}, {amount(percent)})",
             argvs=(tuple(vspipe_command(app.tools.vspipe, script)), tuple(argv)),
             outputs=(out,),
             inputs=inputs,
@@ -227,16 +274,17 @@ def sample_steps(
             "videoforge.core.video.metrics",
             *(("--cvvdp", str(sel.length)) if cvvdp else ()),
             *(("--on", str(cvvdp.id)) if cvvdp.id else ()),
+            *(("--every", str(THIN)) if thin else ()),
         )
         steps.append(
             Step(
                 f"{where.prefix}.quality",
-                f"Test encode quality (SSIMULACRA2, XPSNR{', CVVDP' if cvvdp else ''})",
+                f"Test encode quality (SSIMULACRA2{'' if thin else ', XPSNR'}{', CVVDP' if cvvdp else ''})",
                 argvs=((*measure, str(script), str(mkv), str(scores)),),
                 outputs=(scores,),
                 inputs=(script, mkv),
                 reads=script_reads(spec, v, plan.burn),
-                key=_METRICS + (_CVVDP if cvvdp else ""),
+                key=(_THIN if thin else _METRICS) + (_CVVDP if cvvdp else ""),
                 weight=20,
             )
         )

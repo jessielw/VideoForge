@@ -3,6 +3,7 @@ import AxeBuilder from '@axe-core/playwright'
 import type { PaletteId } from '../../src/lib/appearance.ts'
 import type { AudioTrack, ConfigState, JobDetail, RuleSet, SubTrack, Template } from '../../src/lib/types.ts'
 import { authStatus } from './authStatus.ts'
+import { openSections } from './openSections.ts'
 
 // Every page, job tab and main dialog passes axe (WCAG 2.2 AA), in light and dark mode and in every palette.
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
@@ -157,6 +158,8 @@ async function fixture(page: Page, mode: 'light' | 'dark', palette: PaletteId = 
     sample_error: '',
     searching: false,
     search_error: '',
+    optimizing: false,
+    optimize_error: '',
     audio: [],
     subs: 3,
     issues: [],
@@ -385,7 +388,7 @@ for (const mode of ['light', 'dark'] as const) {
     for (const tab of ['Video', 'Encoder', 'Audio', 'Subtitles', 'Output', 'Log']) {
       await page.getByRole('tab', { name: tab, exact: true }).click()
       // axe skips what a closed section hides: open them (they stay open, as the browser remembers)
-      for (const summary of await page.locator('details:not([open]) > summary').all()) await summary.click()
+      await openSections(page)
       await check(`job ${tab}`)
     }
 

@@ -2,6 +2,19 @@ import { test, expect, type Locator, type Page, type WebSocketRoute } from '@pla
 import AxeBuilder from '@axe-core/playwright'
 import type { JobDetail, JobSummary, Status, Template, Tracks, VideoColor, VideoHdr } from '../../src/lib/types.ts'
 import { authStatus } from './authStatus.ts'
+import { openSections } from './openSections.ts'
+
+const PLAN: JobDetail['plan'] = {
+  encode_path: null,
+  resolution: '1080p',
+  original_language: '',
+  chapters_path: null,
+  audio: [],
+  subs: [],
+  burn: null,
+  issues: [],
+  rule_set: 'manual',
+}
 
 async function queueFixture(
   page: Page,
@@ -11,6 +24,8 @@ async function queueFixture(
   search: JobDetail['search'] = null,
   made: JobDetail['made'] = null,
   facts: (i: number) => JobSummary['source_facts'] = () => null,
+  plan: JobDetail['plan'] = null,
+  optimized: JobDetail['optimized'] = null,
 ) {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -40,6 +55,8 @@ async function queueFixture(
     sample_error: '',
     searching: false,
     search_error: '',
+    optimizing: false,
+    optimize_error: '',
     audio: [],
     subs: 0,
   }))
@@ -48,7 +65,7 @@ async function queueFixture(
     issues: [],
     steps: {},
     made,
-    plan: null,
+    plan,
     tracks: null,
     output_name: null,
     output_title: null,
@@ -56,6 +73,7 @@ async function queueFixture(
     target: null,
     sample,
     search,
+    optimized,
     compare: { encode: false, sample: !!sample, filters: false },
     spec: {
       id: job.id,
@@ -135,6 +153,7 @@ async function queueFixture(
     else if (path === '/api/jobs/apply-filters') json = { updated: request.postDataJSON().ids, skipped: {}, failed: {} }
     else if (path === '/api/jobs/remove') json = { removed: request.postDataJSON().ids, deleted: [], kept: {} }
     else if (path === '/api/queue/start') json = {}
+    else if (path === '/api/queue/search' || path === '/api/queue/optimize') json = { taken: true }
     else if (path === '/api/queue/enqueue') json = { enqueued: request.postDataJSON().ids }
     else if (['/api/rule-sets', '/api/config/encoders', '/api/filter-presets'].includes(path)) json = []
     else if (path === '/api/settings') json = { output_dir: '', last_dir: '' }
@@ -451,7 +470,7 @@ test('a test encode shows its quality score only when it has one', async ({ page
 
 test('a CRF search offers CVVDP only with a GPU, and keeps the target typed for it', async ({ page }) => {
   let gpu = ''
-  const fixture = await queueFixture(page, 1, ['ready'])
+  const fixture = await queueFixture(page, 1, ['ready'], null, null, null, undefined, PLAN)
   await page.route('**/api/config/cvvdp', (route) => route.fulfill({ json: { gpu, error: gpu ? '' : 'No GPU' } }))
   const open = async () => {
     await page.goto('/#/queue/job-0')
@@ -470,6 +489,13 @@ test('a CRF search offers CVVDP only with a GPU, and keeps the target typed for 
   await expect(card.getByLabel('Target score')).toHaveValue('9.55')
   await metric().selectOption('cvvdp')
   await expect(card.getByLabel('Target score')).toHaveValue('9.6')
+  await expect(card.getByLabel('How much of the video')).toHaveValue('0') // Quick
+  const least = (name: string) => card.getByRole('checkbox', { name: `${name} at least` })
+  await expect(least('SSIMULACRA2')).toBeChecked()
+  await expect(least('worst block')).not.toBeChecked()
+  await expect(card.getByLabel('worst block at least, score')).toHaveValue('9.55')
+  await card.getByLabel('SSIMULACRA2 at least, score').fill('75')
+  await card.getByLabel('SSIMULACRA2 at least, score').blur()
   await expect(card).toContainText('CVVDP (on Test GPU): 10 identical')
   await card.getByLabel('Target score').fill('9.4')
   await card.getByLabel('Target score').blur()
@@ -478,12 +504,120 @@ test('a CRF search offers CVVDP only with a GPU, and keeps the target typed for 
   card = await open()
   await expect(metric()).toHaveValue('cvvdp')
   await expect(card.getByLabel('Target score')).toHaveValue('9.4')
+  await expect(card.getByLabel('SSIMULACRA2 at least, score')).toHaveValue('75')
+  await card.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect
+    .poll(() => fixture.calls.find((c) => c.path === '/api/queue/search')?.body)
+    .toMatchObject({ percent: 0, metric: 'cvvdp', target: 9.4, also: { ssimulacra2: 75 } })
   gpu = ''
   await page.reload()
   card = await open()
   await expect(metric()).toHaveValue('ssimulacra2')
   await expect(card.getByLabel('Target score')).toHaveValue('80')
+  await expect(card.getByRole('checkbox')).toHaveCount(0)
   expect(fixture.errors).toEqual([])
+})
+
+test('the settings optimizer runs for the search target and puts what it found on the job', async ({
+  page,
+}, testInfo) => {
+  const tried = (crf: number, kbps: number, seconds: number) => ({
+    crf,
+    bytes: 1,
+    seconds,
+    kbps,
+    estimate_mb: 50,
+    ssimulacra2: 80.2,
+    ssimulacra2_p5: 72,
+    xpsnr: 44,
+  })
+  const optimized: JobDetail['optimized'] = {
+    percent: 0,
+    metric: 'ssimulacra2',
+    target: 80,
+    also: {},
+    budget: 24,
+    gain: 0.01,
+    settings: ['bframes', 'qcomp'],
+    encoder: 'x265',
+    frames: 864,
+    total_frames: 172_800,
+    started: '2027-01-01T12:00:00',
+    baseline: tried(18, 2200, 21),
+    variants: [
+      { label: 'bframes 8', options: { bframes: '8' }, result: tried(18, 2100, 24), gain: 0.034, kept: true },
+      { label: 'qcomp 0.65', options: { qcomp: '0.65' }, result: tried(18, 2300, 24), gain: -0.021, kept: false },
+    ],
+    skipped: ['aq-mode'],
+    done: true,
+    changes: { bframes: '8' },
+    was: { bframes: '4' },
+    options: { bframes: '8' },
+    crf: 18.5,
+    winner: tried(18.5, 2050, 24),
+    saving: 0.031,
+    unseen: true,
+    checked: true,
+    current: true,
+  }
+  const fixture = await queueFixture(page, 1, ['ready'], null, null, null, undefined, PLAN, optimized)
+  await page.route('**/api/jobs/job-0', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback()
+    fixture.calls.push({ path: '/api/jobs/job-0', body: route.request().postDataJSON() })
+    await route.fulfill({ status: 409, json: { detail: 'not in this test' } })
+  })
+  await page.goto('/#/queue/job-0')
+  await page.getByRole('tab', { name: 'Encoder', exact: true }).click()
+  const card = page.getByRole('region', { name: 'Settings optimizer' })
+  await expect(card).toContainText(
+    "3.1% smaller for SSIMULACRA2 80, measured on scenes the tries didn't see: bframes 8 (was 4), at CRF 18.5.",
+  )
+  await expect(card).toContainText('Left alone, set in the extra arguments: aq-mode.')
+  await expect(card.getByRole('row', { name: /bframes 8/ })).toContainText('3.4% smaller')
+  await expect(card.getByRole('row', { name: /qcomp 0.65/ })).toContainText('2.1% larger')
+
+  // It looks for what the CRF search card says.
+  await page.getByRole('region', { name: 'CRF search' }).getByLabel('Target score').fill('82')
+  await page.getByRole('region', { name: 'CRF search' }).getByLabel('Target score').blur()
+  await expect(card).toContainText('for SSIMULACRA2 82, Quick sample')
+  // Fine-tune: what's typed is kept within its limits, and goes with the run
+  const search = page.getByRole('region', { name: 'CRF search' })
+  await search.getByText('Fine-tune').click()
+  await search.getByLabel('Scenes in a Quick sample').fill('300')
+  await search.getByLabel('Scenes in a Quick sample').blur()
+  await expect(search.getByLabel('Scenes in a Quick sample')).toHaveValue('60')
+  await search.getByLabel('Check the result on other scenes').click()
+  await card.getByText('Fine-tune').click()
+  await card.getByLabel('Encodes at most').fill('16')
+  await card.getByLabel('Percent a change has to save').fill('0.5')
+  await card.getByLabel('psy-rd', { exact: true }).click()
+  await card.getByLabel('qcomp', { exact: true }).click()
+  await expect(card).toContainText('psy-rd, psy-rdoq and deblock keep grain and sharpness.')
+  const axe = await new AxeBuilder({ page }).include('[aria-label="Settings optimizer"]').analyze()
+  expect(axe.violations).toEqual([])
+  await card.screenshot({ path: testInfo.outputPath('optimize.png') })
+  await card.getByRole('button', { name: 'Optimize again' }).click()
+  await expect
+    .poll(() => fixture.calls.find((c) => c.path === '/api/queue/optimize')?.body)
+    .toMatchObject({
+      id: 'job-0',
+      percent: 0,
+      metric: 'ssimulacra2',
+      target: 82,
+      also: {},
+      scenes: 60,
+      verify: false,
+      budget: 16,
+      min_saving: 0.5,
+      settings: ['bframes', 'aq-mode', 'aq-strength', 'cutree', 'rc-lookahead', 'psy-rd'],
+    })
+  await card.getByRole('button', { name: 'Back to the defaults' }).click()
+  await expect(card.getByLabel('Encodes at most')).toHaveValue('24')
+  await expect(card.getByLabel('qcomp', { exact: true })).toBeChecked()
+  await card.getByRole('button', { name: 'Use these settings' }).click()
+  await expect
+    .poll(() => fixture.calls.find((c) => c.path === '/api/jobs/job-0')?.body)
+    .toMatchObject({ encoder: { options: { bframes: '8' }, crf: 18.5 } })
 })
 
 test('a CRF search lists its tries, marks the CRF found and puts it on the job', async ({ page }, testInfo) => {
@@ -533,6 +667,18 @@ test('a CRF search lists its tries, marks the CRF found and puts it on the job',
     .toMatchObject({
       encoder: { crf: 20 },
     })
+
+  // It fell short on other scenes, where a lower one passed
+  Object.assign(search, { crf: 19, step: 0.5, checked: false, checks: [t(20, 79), t(19, 79.8)], check_frames: 1296 })
+  fixture.refresh()
+  await expect(card).toContainText('On other scenes not even CRF 19 does')
+  Object.assign(search, { checked: true, checks: [t(20, 79), t(19, 80.2)] })
+  fixture.refresh()
+  await expect(card).toContainText('CRF 20 is the highest that reaches SSIMULACRA2 80. Other scenes need CRF 19.')
+  await expect(rows).toHaveCount(6)
+  await expect(rows.nth(4)).toContainText('20, other scenes')
+  await expect(card.getByRole('button', { name: 'Use CRF 19' })).toBeVisible()
+  await card.screenshot({ path: testInfo.outputPath('crf-search-checked.png') })
 
   expect(fixture.errors).toEqual([])
 })
@@ -1034,7 +1180,7 @@ test('job tabs: no text under 12 px, no uppercase labels, no italics', async ({ 
   for (const tab of ['Encoder', 'Audio', 'Subtitles', 'Output']) {
     await page.getByRole('tab', { name: tab, exact: true }).click()
     // the closed Advanced sections' text is checked too
-    for (const summary of await page.locator('details:not([open]) > summary').all()) await summary.click()
+    await openSections(page)
     problems.push(...(await typeProblems(page)).map((p) => `${tab}: ${p}`))
   }
   expect([...new Set(problems)]).toEqual([])

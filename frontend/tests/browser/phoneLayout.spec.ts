@@ -48,6 +48,8 @@ async function phoneFixture(page: Page) {
     sample_error: '',
     searching: false,
     search_error: '',
+    optimizing: false,
+    optimize_error: '',
     audio: [],
     subs: 0,
   }))

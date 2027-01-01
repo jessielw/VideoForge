@@ -196,7 +196,7 @@ A node can connect through the proxy in front of the hub: use its `https://` add
 
 ## What stays on the hub
 
-- Previews, indexing from the queue, auto-crop, field scans, test encodes, and CRF searches
+- Previews, indexing from the queue, auto-crop, field scans, test encodes, CRF searches, and the settings optimizer
 - Jobs with [edited commands](../usage/commands.md), since the commands name the hub's tools
 - Notifications and actions
 

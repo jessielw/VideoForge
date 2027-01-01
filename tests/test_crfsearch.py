@@ -6,6 +6,7 @@ without them.
 from __future__ import annotations
 
 from dataclasses import asdict, replace
+from fractions import Fraction
 import json
 from pathlib import Path
 import re
@@ -17,8 +18,9 @@ import pytest
 from test_sample import REAL, _plan
 from test_server import APP, add, fake_probe, make_client, make_files, wait_for
 
-from videoforge.core.pipeline import crfsearch
+from videoforge.core.pipeline import crfsearch, sample
 from videoforge.core.pipeline.crfsearch import Metric, Target, Try
+from videoforge.core.video.info import ScriptInfo
 from videoforge.core.video.metrics import Gpu
 from videoforge.core.video.settings import Encoder, EncoderSettings, RateControl
 from videoforge.server.app import create_app
@@ -26,16 +28,16 @@ from videoforge.server.queue import Services
 from videoforge.server.settings import ServerSettings
 
 
-def _score(crf: int) -> float:
+def _score(crf: float) -> float:
     return 100 - 2 * crf  # SSIMULACRA2 falling 2 a CRF: 70 at CRF 15
 
 
-def _try(crf: int, score: float | None = None) -> Try:
+def _try(crf: float, score: float | None = None) -> Try:
     s = _score(crf) if score is None else score
     return Try(crf, 1000, 1.0, 100.0, 10.0, s, s - 8, 40.0)
 
 
-def _walk(target: Target, start: float, encoder: Encoder = Encoder.X265, score=_score) -> list[int]:
+def _walk(target: Target, start: float, encoder: Encoder = Encoder.X265, score=_score) -> list[float]:
     tries: list[Try] = []
     while (crf := crfsearch.next_crf(tries, target, start, encoder)) is not None:
         assert crf not in [t.crf for t in tries]
@@ -45,12 +47,37 @@ def _walk(target: Target, start: float, encoder: Encoder = Encoder.X265, score=_
 
 def test_search_brackets_then_interpolates():
     """From the job's CRF: a failure goes down JUMP, then the line between the pass and the failure; it ends with
-    the two one CRF apart."""
+    the two half a CRF apart (one for VP9, whose CRFs are whole)."""
     goal = Target(Metric.SSIMULACRA2, 70)
-    assert _walk(goal, 18) == [18, 14, 15, 16]
-    assert crfsearch.answer([_try(c) for c in (18, 14, 15, 16)], goal) == 15
-    assert _walk(goal, 10) == [10, 14, 18, 15, 16]  # passes go up
-    assert _walk(goal, 15.4) == [15, 19, 16]
+    assert _walk(goal, 18) == [18, 14, 15, 15.5]
+    assert crfsearch.answer([_try(c) for c in (18, 14, 15, 15.5)], goal) == 15
+    assert _walk(goal, 10) == [10, 14, 18, 15, 15.5]  # passes go up
+    assert _walk(goal, 15.1) == [15, 19, 15.5]
+    assert _walk(Target(Metric.SSIMULACRA2, 69), 15) == [15, 19, 15.5, 16]  # a half one is found
+    assert _walk(goal, 18, Encoder.VP9) == [18, 12, 15, 16]
+
+
+def test_every_minimum_has_to_be_reached():
+    """The one that falls short first decides, and a score that isn't there can't pass."""
+    goal = Target(Metric.SSIMULACRA2, 70, ((Metric.SSIMULACRA2_P5, 70),))  # the worst 5% are 8 lower: CRF 11
+    assert _walk(goal, 10) == [10, 14, 11, 11.5]
+    assert str(goal) == "SSIMULACRA2 70, SSIMULACRA2 (worst 5%) 70"
+    assert not crfsearch.passes(_try(5), Target(Metric.SSIMULACRA2, 70, ((Metric.CVVDP, 9),)))
+    cvvdp = Target(Metric.CVVDP, 9.6, ((Metric.SSIMULACRA2, 70),))
+    assert cvvdp.needs_gpu and cvvdp.thin
+    assert not Target(Metric.CVVDP, 9.6, ((Metric.XPSNR, 40),)).thin and not goal.thin
+    assert Target(Metric.SSIMULACRA2, 70, ((Metric.CVVDP, 9),)).needs_gpu
+
+
+def test_a_failed_check_goes_down_by_what_it_lacks():
+    goal = Target(Metric.SSIMULACRA2, 70)
+    tries = [_try(c) for c in (18, 14, 15, 15.5)]  # 2 a CRF
+    lower = crfsearch.lower_crf
+    assert lower(_try(15, 69.9), tries, goal, Encoder.X265) == 14.5
+    assert lower(_try(15, 67.0), tries, goal, Encoder.X265) == 13.5
+    assert lower(_try(15, 20.0), tries, goal, Encoder.X265) == 11  # never further than a jump
+    assert lower(_try(0, 20.0), tries, goal, Encoder.X265) is None
+    assert lower(_try(15, 69.9), tries[:1], goal, Encoder.X265) == 14.5  # one try has no slope
 
 
 def test_search_ends_at_the_range():
@@ -92,6 +119,15 @@ def test_tries_share_a_script_and_keep_their_own_files(tmp_path):
         crfsearch.check(replace(spec, encoder=replace(spec.encoder, rate_control=RateControl.ABR)))
 
 
+def test_quick_takes_as_many_scenes_as_asked():
+    film = ScriptInfo(172_800, Fraction(24))
+    for blocks in (6, 18, 60):
+        sel = sample.selection(film, sample.QUICK, blocks=blocks)
+        unseen = sample.check_selection(sel, sample.QUICK)
+        assert sel.frames(film.frames) == blocks * 48
+        assert unseen is not None and unseen.frames(film.frames) == blocks * 3 // 2 * 48
+
+
 class FakeSearcher:
     """The index lane's runner for a CRF search: the index, the script info (2400 frames), each try's encode
     (a size falling with the CRF), its MKV and scores (_score)."""
@@ -99,16 +135,18 @@ class FakeSearcher:
     def __init__(self):
         self.calls: list[str] = []
         self.cvvdp_fails = False
+        self.unseen = 0.0  # what the blocks a check takes score less
 
     def __call__(self, argvs, log, cancel=None):
         argv = [str(a) for a in argvs[-1]]
         if len(argvs) == 2:  # vspipe | encoder
-            crf = int(float(argv[argv.index("--crf") + 1]))
-            self.calls.append(f"encode {crf}")
-            Path(argv[argv.index("--output") + 1]).write_bytes(b"\0" * (100_000 - crf * 1000))
+            crf, out = float(argv[argv.index("--crf") + 1]), argv[argv.index("--output") + 1]
+            self.calls.append(f"{'check' if 'check-' in out else 'encode'} {crf:g}")
+            Path(out).write_bytes(b"\0" * (100_000 - int(crf * 1000)))
         elif "videoforge.core.video.metrics" in argv:
-            crf = int(re.search(r"crf-(\d+)", argv[-1]).group(1))
-            s = _score(crf)
+            kind, number = re.search(r"(crf|check)-([\d.]+)", argv[-1]).groups()
+            crf = float(number)
+            s = _score(crf) - (self.unseen if kind == "check" else 0)
             scores = {"frames": 144, "ssimulacra2": s, "ssimulacra2_p5": s - 8, "xpsnr": 50 - crf / 2}
             if "--cvvdp" in argv:
                 failed = {"cvvdp": None, "cvvdp_worst": None, "cvvdp_error": "OutOfVRAM"}
@@ -141,10 +179,11 @@ def test_crf_search_runs_in_the_index_lane(tmp_path):
         wait_for(client, job, "sampling", "ready", "warn")
         done = wait_for(client, job, "ready", "warn")
         assert not done["search_error"] and not done["searching"] and not done["sample_error"]
-        assert runner.calls == ["index", "info", "encode 18", "encode 14", "encode 15", "encode 16"]
+        assert runner.calls == ["index", "info", "encode 18", "encode 14", "encode 15", "encode 15.5", "check 15"]
         found = done["search"]
         assert (found["done"], found["crf"], found["exact"], found["current"]) == (True, 15, True, True)
-        assert [t["crf"] for t in found["tries"]] == [18, 14, 15, 16]
+        assert [t["crf"] for t in found["tries"]] == [18, 14, 15, 15.5]
+        assert found["checked"] and [t["crf"] for t in found["checks"]] == [15] and found["check_frames"] == 96
         assert found["tries"][0]["kbps"] == pytest.approx(82_000 * 8 / 1000 / (144 / (24000 / 1001)))
         assert done["sample"] is None  # the test encode's own result is apart
         e = client.app.state.queue.get(job)
@@ -154,12 +193,24 @@ def test_crf_search_runs_in_the_index_lane(tmp_path):
         client.patch(f"/api/jobs/{job}", json={"encoder": encoder})
         assert client.get(f"/api/jobs/{job}").json()["search"]["current"]
 
-        # A stricter target from CRF 15: 15 and 14 are reused, 11 and 12 are new.
+        # A stricter target from CRF 15: 15 is reused, 11 and 12 are new.
         client.post("/api/queue/search", json=body | {"target": 76})
         wait_for(client, job, "sampling", "ready", "warn")
         again = wait_for(client, job, "ready", "warn")["search"]
-        assert [t["crf"] for t in again["tries"]] == [15, 11, 12, 13]
-        assert runner.calls[6:] == ["encode 11", "encode 12", "encode 13"] and again["crf"] == 12
+        assert [t["crf"] for t in again["tries"]] == [15, 11, 12, 12.5]
+        assert runner.calls[7:] == ["encode 11", "encode 12", "encode 12.5", "check 12"] and again["crf"] == 12
+
+        # The blocks it didn't see score 3 less: 15 falls short there, and 13.5 is as much lower as that asks for.
+        runner.unseen = 3
+        client.app.state.queue.get(job).state.steps.pop("search.check15.quality")
+        client.post("/api/queue/search", json=body | {"also": {"ssimulacra2_p5": 50}})
+        wait_for(client, job, "sampling", "ready", "warn")
+        lower = wait_for(client, job, "ready", "warn")["search"]
+        assert lower["crf"] == 13.5 and lower["checked"] and lower["also"] == {"ssimulacra2_p5": 50}
+        assert [t["crf"] for t in lower["checks"]] == [15, 13.5]
+        for bad in ({"also": {"vmaf": 1}}, {"also": [1]}, {"also": {"xpsnr": "x"}}, {"target": "nan"}, {"percent": 3}):
+            assert client.post("/api/queue/search", json=body | bad).status_code == 422
+        assert client.post("/api/queue/sample", json={"id": job, "percent": 0}).status_code == 422
 
         abr = encoder | {"rate_control": "abr"}
         client.patch(f"/api/jobs/{job}", json={"encoder": abr})
@@ -266,8 +317,9 @@ def test_a_real_crf_search_finds_a_crf_that_reaches_its_target(tmp_path):
         found = done["search"]
         tries = {t["crf"]: t for t in found["tries"]}
         assert found["done"] and found["crf"] is not None, found
-        assert tries[found["crf"]]["ssimulacra2"] >= 80
+        best = max(c for c, t in tries.items() if t["ssimulacra2"] >= 80)
+        assert found["checks"][0]["crf"] == best and found["crf"] <= best
         if found["exact"]:
-            assert tries[found["crf"] + 1]["ssimulacra2"] < 80
+            assert tries[best + 0.5]["ssimulacra2"] < 80
         ordered = [tries[c]["ssimulacra2"] for c in sorted(tries)]
         assert ordered[0] > ordered[-1]

@@ -251,7 +251,9 @@ class AppState {
 
   async refreshJobs(): Promise<void> {
     const before = new Map(this.jobs.map((j) => [j.id, j.status]))
-    const searched = new Set(this.jobs.filter((j) => j.searching).map((j) => j.id))
+    const sampled = new Map(
+      this.jobs.map((j) => [j.id, j.optimizing ? 'optimizer' : j.searching ? 'search' : 'sample'] as const),
+    )
     this.jobs = await api.jobs()
     keepVideoViews(this.jobs.map((j) => j.id))
     for (const j of this.jobs) {
@@ -260,15 +262,18 @@ class AppState {
       // the lane's index, then its field scan: an error shows once the job is out of both
       if ((was === 'indexing' || was === 'scanning') && j.status !== 'indexing' && j.status !== 'scanning')
         if (j.index_error) toast.error(`${j.name}: indexing failed`, { description: j.index_error })
-      if (before.get(j.id) === 'sampling' && j.status !== 'sampling') this.#sampled(j, searched.has(j.id))
+      if (before.get(j.id) === 'sampling' && j.status !== 'sampling') this.#sampled(j, sampled.get(j.id))
     }
   }
 
-  // A toast when a test encode or a CRF search ends: its result is on the job's Encoder tab.
-  #sampled(job: JobSummary, search = false): void {
+  // A toast when a test encode, a CRF search or the settings optimizer ends: its result is on the job's Encoder tab.
+  #sampled(job: JobSummary, kind: 'sample' | 'search' | 'optimizer' = 'sample'): void {
     const open = { label: 'Open', onClick: () => (location.hash = `#/queue/${encodeURIComponent(job.id)}`) }
-    const what = search ? 'CRF search' : 'test encode'
-    const error = search ? job.search_error : job.sample_error
+    const [what, error] = {
+      sample: ['test encode', job.sample_error],
+      search: ['CRF search', job.search_error],
+      optimizer: ['settings optimizer', job.optimize_error],
+    }[kind]
     if (this.#samplesStopped.delete(job.id)) toast.info(`${job.name}: ${what} stopped`)
     else if (error) toast.error(`${job.name}: ${what} failed`, { description: error, action: open })
     else toast.success(`${job.name}: ${what} done`, { description: 'Its result is on the Encoder tab.', action: open })

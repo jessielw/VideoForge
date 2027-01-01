@@ -231,6 +231,8 @@ export interface JobSummary {
   sample_error: string // the last test encode failed: why
   searching: boolean // the index lane's test encode for the job is a CRF search
   search_error: string // the last CRF search failed: why
+  optimizing: boolean // ... or the settings optimizer
+  optimize_error: string
   audio: string[]
   subs: number
   // the source at a glance (null before the probe); hdr: "DV 7.6 FEL", "HDR10+", "HDR10", "HLG"
@@ -635,6 +637,7 @@ export interface JobDetail extends JobSummary {
   target: SizeBudget | null // where a 2-pass target size goes (null without one, or until planned)
   sample: SampleResult | null // the last test encode (core/pipeline/sample.py)
   search: SearchResult | null // the last CRF search, or the one running (core/pipeline/crfsearch.py)
+  optimized?: OptimizeResult | null // the last settings optimizer, or the one running (core/pipeline/optimize.py)
   compare: { encode: boolean; sample: boolean; filters: boolean } // what the Video tab can compare the script's frames with (filters: without them)
   field_scan?: FieldScanView | null // the source's field scan (lib/fieldScan.ts); null when it gets none
 }
@@ -667,6 +670,7 @@ export interface SampleResult {
 }
 
 export const SAMPLE_PERCENTS = [1, 2, 5, 10] as const
+export const QUICK_SAMPLE = 0 // a search's: a few scenes, as many for any length (sample.QUICK)
 
 // What a CRF search's tries are scored by (core/video/metrics.py)
 // The GPU quality scores measure CVVDP on, or '' and why not, and the ones to pick from
@@ -692,6 +696,44 @@ export interface SearchTry {
   cvvdp_worst?: number | null
 }
 
+// What a CRF search or the settings optimizer is asked for (lib/searchGoal)
+export interface SearchAsked {
+  percent: number
+  metric: SearchMetric
+  target: number
+  also: Partial<Record<SearchMetric, number>>
+  scenes: number // a Quick sample's
+  verify: boolean // check on scenes the tries didn't see
+}
+
+// The settings optimizer: one setting changed at a time, compared at the same score (POST /api/queue/optimize)
+export interface OptimizeResult {
+  percent: number
+  metric: SearchMetric
+  target: number
+  also: Partial<Record<SearchMetric, number>>
+  budget: number
+  gain: number // what a change had to save: 0.01 is 1%
+  settings: string[] // the ones it could try
+  encoder: string
+  frames: number // the sample's
+  total_frames: number
+  started: string // ISO time
+  baseline: SearchTry | null // the job's settings at the CRF they need
+  variants: { label: string; options: Record<string, string>; result: SearchTry; gain: number; kept: boolean }[]
+  skipped: string[] // settings the extra arguments set
+  done: boolean
+  changes: Record<string, string> // the winner's settings that differ: new value
+  was: Record<string, string>
+  options: Record<string, string> | null // for the job's encoder; null: keep what it has
+  crf: number | null
+  winner: SearchTry | null
+  saving: number | null // 0.03: 3% smaller; null: nothing was kept
+  unseen: boolean // the saving is on scenes no try saw
+  checked: boolean | null // the winner reaches the target there
+  current: boolean // the job is as it was for it, or has its settings
+}
+
 // A CRF search: the test encode at several CRFs, for the highest whose metric reaches target (POST /api/queue/search)
 export interface SearchResult {
   percent: number
@@ -704,8 +746,13 @@ export interface SearchResult {
   started: string // ISO time
   tries: SearchTry[] // in the order tried
   done: boolean // false while it runs, or after it failed or was stopped
-  crf: number | null // the highest CRF that reached the target; null when none did
+  crf: number | null // the highest CRF that reached the target, or the last one checked; null when none did
   exact: boolean // the CRF above it was tried and fell short
+  also?: Partial<Record<SearchMetric, number>> // other scores' minimums
+  step?: number // between the CRFs it tries: 0.5, or 1 (VP8, VP9, a search from before half ones)
+  checks?: SearchTry[] // the CRF found, and lower ones when it fell short, on scenes the tries didn't see
+  checked?: boolean | null // crf reached everything there too; null: not checked (too short a video)
+  check_frames?: number // a check's
   current: boolean // the job's script and encoder settings, but its CRF, are as they were
 }
 

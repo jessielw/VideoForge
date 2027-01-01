@@ -1,0 +1,582 @@
+"""The settings optimizer (x264, x265): which encoder settings give the smallest video at the quality a CRF search's
+target asks for, found on the search's sample.
+
+    <job>/sample/optimize/<settings>/crf-<n>/   a try: its encode, MKV and scores (sample.py's names)
+    <job>/sample/optimize/<settings>/check-<n>/ the winner on scenes the tries didn't see
+    <job>/sample/optimize/optimize.json         the settings tried and what was found (Result)
+
+1. A CRF search of the job's settings (crfsearch.search, the search's own files). Its tries say how much bitrate a
+   score is worth (Curve).
+2. One setting at a time is changed from the best so far and encoded once. The bitrates compared are what each would
+   need to *just reach the target* (every minimum of it), so a setting that saves bits by looking worse gains nothing. One that gains at
+   least MIN_GAIN is kept, and the next builds on it. An ordered setting goes on the same way while it gains.
+   B-frames start from a try that allows many: the runs the encoder really uses give the limit to try (limit_of).
+3. A CRF search of the winner. Its size and the job's settings' are compared at the target, on scenes no try saw when
+   the video has them, so a gain that only the sample has doesn't count.
+
+The values the settings have now are read from the baseline's stream, where x264 and x265 write them, so a preset's
+and a tune's are known too. A setting in the job's extra arguments is left alone: those win over the options.
+Tries are steps with records, so the same run again, after a stop too, goes through the ones already made.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from dataclasses import asdict, dataclass, field, fields, replace
+from datetime import datetime
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import sys
+from typing import Any
+
+from videoforge.core.arguments import split_args
+from videoforge.core.config import AppConfig
+from videoforge.core.job import JobSpec, StepRecord
+from videoforge.core.models import Plan
+from videoforge.core.pipeline import crfsearch, sample
+from videoforge.core.pipeline.crfsearch import Metric, Target, Trials, Try
+from videoforge.core.pipeline.steps import Step
+from videoforge.core.video import metrics
+from videoforge.core.video.encoders import output_name
+from videoforge.core.video.settings import Encoder, EncoderSettings
+
+OPTIMIZE_DIR = "optimize"  # in the test encode's folder
+RESULT = "optimize.json"
+ENCODERS = (Encoder.X264, Encoder.X265)
+BUDGET = 24  # encodes, the baseline's and the winner's included
+MIN_BUDGET, MAX_BUDGET = 8, 60
+RESERVE = 4  # of them for the winner's CRF search and its check
+MIN_GAIN = 0.01  # of the bitrate at the target
+LEAST_GAIN, MOST_GAIN = 0.0025, 0.1  # what a run may ask for instead
+TIE = 0.0025  # ... and as good as the same
+MAX_SHIFT = 1.5  # CRF: a try whose score is further off than this is encoded again at a closer one
+MAX_BFRAMES = 16
+BFRAME_SHARE = 5.0  # percent: a limit whose own runs are at least this common is too low
+
+
+@dataclass(frozen=True, slots=True)
+class Goal:
+    """What the lane optimizes for (JobQueue.sample)."""
+
+    target: Target
+    budget: int = BUDGET
+    gain: float = MIN_GAIN  # what a change has to save to be kept
+    settings: tuple[str, ...] | None = None  # the ones to try, in names()' order; None: all but PSY's
+
+    def __post_init__(self) -> None:
+        if not MIN_BUDGET <= self.budget <= MAX_BUDGET:
+            raise ValueError(f"budget: {MIN_BUDGET} to {MAX_BUDGET} encodes")
+        if not LEAST_GAIN <= self.gain <= MOST_GAIN:
+            raise ValueError(f"min_saving: {LEAST_GAIN:.2%} to {MOST_GAIN:.0%}")
+
+
+@dataclass(frozen=True, slots=True)
+class Setting:
+    name: str  # the option, without dashes
+    values: tuple[str, ...]  # in order, when ordered
+    ordered: bool = True
+    aliases: tuple[str, ...] = ()  # other options that set it, which go when it's changed
+
+
+_AQ_STRENGTH = Setting("aq-strength", ("0.5", "0.6", "0.7", "0.8", "0.9", "1", "1.1", "1.2"))
+_QCOMP = Setting("qcomp", ("0.55", "0.6", "0.65", "0.7", "0.75", "0.8"))
+# The sample's blocks are 48 frames and unrelated, so looking further ahead shows nothing on them.
+_LOOKAHEAD = Setting("rc-lookahead", ("20", "30", "40"))
+_DEBLOCK = Setting("deblock", ("-3:-3", "-2:-2", "-1:-1", "0:0", "1:1"), aliases=("no-deblock", "f", "nf"))
+SETTINGS: dict[Encoder, tuple[Setting, ...]] = {  # what usually saves most first: the budget may end before the last
+    Encoder.X264: (
+        Setting("aq-mode", ("1", "2", "3"), ordered=False),
+        _AQ_STRENGTH,
+        _QCOMP,
+        Setting("mbtree", ("0", "1"), ordered=False, aliases=("no-mbtree",)),
+        _LOOKAHEAD,
+    ),
+    Encoder.X265: (
+        Setting("aq-mode", ("1", "2", "3", "4"), ordered=False, aliases=("hevc-aq", "no-hevc-aq")),
+        _AQ_STRENGTH,
+        _QCOMP,
+        Setting("cutree", ("0", "1"), ordered=False, aliases=("no-cutree",)),
+        _LOOKAHEAD,
+    ),
+}
+# They keep grain and sharpness, which scores count as errors: only tried when asked for.
+PSY: dict[Encoder, tuple[Setting, ...]] = {
+    Encoder.X264: (
+        Setting("psy-rd", ("0.6:0", "0.8:0", "1:0", "1.2:0"), aliases=("no-psy",)),
+        _DEBLOCK,
+    ),
+    Encoder.X265: (
+        Setting("psy-rd", ("1", "1.5", "2", "2.5"), aliases=("no-psy-rd",)),
+        Setting("psy-rdoq", ("0", "1", "2", "3"), aliases=("no-psy-rdoq",)),
+        _DEBLOCK,
+    ),
+}
+
+
+def names(encoder: Encoder, psy: bool = True) -> tuple[str, ...]:
+    """The settings a run can try, in order."""
+    return ("bframes", *(s.name for s in SETTINGS[encoder] + (PSY[encoder] if psy else ())))
+
+
+_SWITCHES = ("mbtree", "cutree")  # on and off are two flags: --cutree, --no-cutree
+
+
+def _number(text: str) -> str:
+    """ "1.00" and "1" as one."""
+    try:
+        return f"{float(text):g}"
+    except ValueError:
+        return text
+
+
+def stream_settings(head: bytes) -> dict[str, str]:
+    """The settings x264 and x265 write at the start of their stream, by the options' names; {} without them."""
+    start = head.find(b"options: ")
+    if start < 0:
+        return {}
+    text = re.split(rb"[^\x20-\x7e]", head[start + 9 :], maxsplit=1)[0].decode("ascii")
+    found: dict[str, str] = {}
+    for word in text.split():
+        name, eq, value = word.partition("=")
+        name = name.replace("_", "-")
+        if eq:
+            found.setdefault(name, value)
+        elif name.startswith("no-"):
+            found.setdefault(name[3:], "0")
+        else:
+            found.setdefault(name, "1")
+    out = {
+        k: _number(found[k]) for k in ("bframes", "b-adapt", "rc-lookahead", "qcomp", "mbtree", "cutree") if k in found
+    }
+    for name in ("aq-mode", "aq-strength", "psy-rdoq"):
+        if name in found:
+            out[name] = _number(found[name])
+    if "aq" in found:  # x264's "mode:strength", or 0
+        mode, _, strength = found["aq"].partition(":")
+        out["aq-mode"] = _number(mode)
+        if strength:
+            out["aq-strength"] = _number(strength)
+    if "psy-rd" in found:  # x264's has its trellis part
+        out["psy-rd"] = ":".join(_number(part) for part in found["psy-rd"].split(":"))
+    if "deblock" in found:  # x264's "1:-2:-2" (on, then the two), x265's "-2:-2"
+        out["deblock"] = ":".join(_number(part) for part in found["deblock"].split(":")[-2:])
+    return out
+
+
+def _names(setting: Setting) -> tuple[str, ...]:
+    return (setting.name, *setting.aliases)
+
+
+def locked(setting: Setting, enc: EncoderSettings) -> bool:
+    """The job's extra arguments set it."""
+    try:
+        flags = {arg.partition("=")[0].lstrip("-") for arg in split_args(enc.extra) if arg.startswith("-")}
+    except ValueError:
+        return True
+    return any(name in flags for name in _names(setting))
+
+
+def changed(options: dict[str, str], setting: Setting, value: str) -> dict[str, str]:
+    """The options with the setting at value, in the place it had."""
+    name, text = setting.name, value
+    if setting.name in _SWITCHES:
+        name, text = (setting.name if value == "1" else f"no-{setting.name}"), ""
+    out: dict[str, str] = {}
+    for key, old in options.items():
+        if key.lstrip("-") not in _names(setting):
+            out[key] = old
+        elif name not in out:
+            out[name] = text
+    out.setdefault(name, text)
+    return out
+
+
+BFRAMES = Setting("bframes", tuple(str(n) for n in range(MAX_BFRAMES + 1)), aliases=("b",))
+B_ADAPT = Setting("b-adapt", ("0", "1", "2"))
+
+
+def limit_of(shares: list[float]) -> int | None:
+    """The B-frame limit a histogram asks for: after its main peak, the first length whose runs are under
+    BFRAME_SHARE percent of the frames (exactly that is too many). None when none is: a higher limit has to be seen."""
+    if not shares:
+        return None
+    peak = max(range(len(shares)), key=lambda n: shares[n])
+    return next((n for n in range(peak + 1, len(shares)) if shares[n] < BFRAME_SHARE), None)
+
+
+@dataclass(frozen=True, slots=True)
+class Curve:
+    """What the baseline's tries say around a minimum: how the score falls and the bitrate shrinks with the CRF."""
+
+    metric: Metric
+    minimum: float
+    score_per_crf: float  # below 0
+    log_rate_per_score: float  # above 0: the bitrate's logarithm
+
+    def _lacks(self, t: Try) -> float:
+        return self.minimum - (t.score(self.metric) or 0.0)
+
+    def rate(self, t: Try) -> float:
+        """The bitrate t's settings need for the minimum."""
+        return (t.kbps or 0.0) * math.exp(self.log_rate_per_score * self._lacks(t))
+
+    def crf(self, t: Try) -> float:
+        """The CRF at which t's settings reach it."""
+        return t.crf + self._lacks(t) / self.score_per_crf
+
+
+@dataclass(frozen=True, slots=True)
+class Curves:
+    """One for every minimum of the target: the one that needs the most bits decides."""
+
+    each: tuple[Curve, ...]
+
+    def rate(self, t: Try) -> float:
+        return max(c.rate(t) for c in self.each)
+
+    def crf(self, t: Try, step: float) -> float:
+        return round(min(c.crf(t) for c in self.each) / step) * step
+
+    def gain(self, t: Try, best: Try) -> float:
+        """How much smaller t's settings are than best's, both where they just reach the target."""
+        return 1 - self.rate(t) / self.rate(best)
+
+
+def _curve(tries: list[Try], metric: Metric, minimum: float) -> Curve | None:
+    known = [t for t in tries if t.score(metric) is not None and t.kbps]
+    known.sort(key=lambda t: abs((t.score(metric) or 0.0) - minimum))
+    for other in known[1:]:
+        a, b = sorted((known[0], other), key=lambda t: t.crf)
+        fall = (a.score(metric) or 0.0) - (b.score(metric) or 0.0)
+        rate = math.log((a.kbps or 1.0) / (b.kbps or 1.0))
+        if b.crf - a.crf >= 1 and fall > 0 and rate > 0:
+            return Curve(metric, minimum, -fall / (b.crf - a.crf), rate / fall)
+    return None
+
+
+def curves(tries: list[Try], target: Target) -> Curves | None:
+    """Each from the two tries nearest the minimum; None when they can't say (one try, or equal scores)."""
+    found = [_curve(tries, metric, minimum) for metric, minimum in target.minimums]
+    each = tuple(c for c in found if c is not None)
+    return Curves(each) if len(each) == len(found) else None
+
+
+@dataclass(slots=True)
+class Variant:
+    """One encode with a setting changed from the best so far."""
+
+    label: str  # "aq-mode 3"
+    options: dict[str, str]
+    result: Try
+    gain: float  # smaller than the best so far, both at the target; 0.03 is 3%
+    kept: bool = False
+
+
+@dataclass(slots=True)
+class Result:
+    percent: int
+    metric: Metric
+    target: float
+    also: dict[str, float]
+    budget: int
+    encoder: str  # Encoder.label
+    frames: int  # the sample's
+    total_frames: int
+    key: str  # crfsearch.search_key() when it began
+    started: str  # ISO time
+    gain: float = MIN_GAIN  # Goal.gain
+    settings: list[str] = field(default_factory=list)  # the ones it may try
+    baseline: Try | None = None  # the job's settings at the CRF they need
+    variants: list[Variant] = field(default_factory=list)  # in the order tried
+    skipped: list[str] = field(default_factory=list)  # settings the extra arguments set
+    done: bool = False
+    changes: dict[str, str] = field(default_factory=dict)  # the winner's settings that differ from the job's: new value
+    was: dict[str, str] = field(default_factory=dict)  # the values they had
+    options: dict[str, str] | None = None  # EncoderSettings.options for them; None: keep the job's
+    crf: float | None = None  # for them
+    winner: Try | None = None  # them at that CRF
+    saving: float | None = None  # of the whole video's size, both at the target; None: nothing changed
+    unseen: bool = False  # the saving is on scenes no try saw
+    checked: bool | None = None  # the winner reaches the target there
+
+    def to_json(self) -> dict:
+        return asdict(self)
+
+
+def optimize_dir(spec: JobSpec) -> Path:
+    return sample.sample_dir(spec) / OPTIMIZE_DIR
+
+
+def area(spec: JobSpec) -> crfsearch.Area:
+    """Where a winner's or a variant's tries go: a folder for its options, so each is encoded once."""
+    doc = json.dumps(list(spec.encoder.options.items()))
+    name = hashlib.sha1(doc.encode("utf-8"), usedforsecurity=False).hexdigest()[:10]
+    return crfsearch.Area(optimize_dir(spec) / name, f"optimize.{name}")
+
+
+def check(spec: JobSpec, goal: Goal) -> None:
+    """ValueError when the job's settings can't be optimized, or not the ones asked for."""
+    crfsearch.check(spec)
+    if spec.encoder.encoder not in ENCODERS:
+        raise ValueError("Only x264 and x265 settings can be optimized")
+    if goal.settings is not None:
+        known = names(spec.encoder.encoder)
+        if not goal.settings or (unknown := [n for n in goal.settings if n not in known]):
+            raise ValueError(
+                f"settings: one or more of {', '.join(known)}" + (f", not {unknown[0]}" if goal.settings else "")
+            )
+
+
+class _Spent(Exception):
+    """The budget for variants is used up."""
+
+
+class _Optimizer:
+    def __init__(self, trials: Trials, goal: Goal, result: Result, log: Callable[[str], None]) -> None:
+        self.trials, self.goal, self.result, self.log = trials, goal, result, log
+        self.target = goal.target
+        self.step = crfsearch.step_of(trials.spec.encoder.encoder)
+        self.baseline = trials.spec
+        self.spec = trials.spec  # the best so far
+        self.before: dict[str, str] = {}  # the job's settings
+        self.values: dict[str, str] = {}  # the best's
+        self.crf = 0.0  # where it reaches the target
+        self.best: Try | None = None
+        self.curves: Curves | None = None
+
+    def run(self) -> None:
+        result, target = self.result, self.target
+        search = crfsearch.run_search(self.trials, self.baseline)
+        if search.crf is None:
+            raise ValueError(f"No CRF tried reaches {target}, so there's nothing to compare settings at")
+        first = crfsearch.answer(search.tries, target)
+        self.best = next(t for t in search.tries if t.crf == first)
+        self.curves = curves(search.tries, target)
+        if self.curves is None or self.best.kbps is None:
+            raise ValueError("The tries' scores don't say how the bitrate follows them, so settings can't be compared")
+        self.crf = self.best.crf
+        result.baseline = self.best
+        self._write()
+        self.before = stream_settings(self._stream_head(self.best))
+        self.values = dict(self.before)
+        try:
+            if "bframes" in result.settings:
+                self._bframes()
+            for setting in SETTINGS[self.spec.encoder.encoder] + PSY[self.spec.encoder.encoder]:
+                if setting.name in result.settings:
+                    self._improve(setting)
+        except _Spent:
+            self.log(f"Optimizer: {self.goal.budget} tries used, so the settings left aren't tried")
+        self._finish(search)
+
+    def _stream_head(self, t: Try) -> bytes:
+        where = crfsearch.try_place(self.baseline, t.crf)
+        with (where.home / output_name(self.baseline.encoder)).open("rb") as f:
+            return f.read(65536)
+
+    def _write(self) -> None:
+        crfsearch.write_json(optimize_dir(self.baseline) / RESULT, self.result.to_json())
+
+    def _locked(self, *settings: Setting) -> bool:
+        names = [s.name for s in settings if locked(s, self.baseline.encoder)]
+        for name in names:
+            if name not in self.result.skipped:
+                self.result.skipped.append(name)
+                self.log(f"Optimizer: {name} is in the extra arguments, so it's left alone")
+        return bool(names)
+
+    def _encode(self, spec: JobSpec, crf: float) -> Try:
+        if self.trials.made >= self.goal.budget - RESERVE:
+            raise _Spent
+        low, high = crfsearch.crf_range(spec.encoder.encoder)
+        return self.trials.attempt(spec, min(high, max(low, crf)), area=area(spec))
+
+    def _try(self, label: str, *changes: tuple[Setting, str], least: float | None = None) -> bool:
+        """Encode the best so far with the changes; whether they gained enough to be kept
+        (least; the goal's by default)."""
+        if self.best is None or self.curves is None:
+            raise RuntimeError("optimizer: no baseline")
+        options = self.spec.encoder.options
+        for setting, value in changes:
+            options = changed(options, setting, value)
+        spec = replace(self.spec, encoder=replace(self.spec.encoder, options=options))
+        t = self._encode(spec, self.crf)
+        crf = self.curves.crf(t, self.step)
+        if abs(crf - t.crf) > MAX_SHIFT:  # the line between the scores isn't straight for that long
+            t = self._encode(spec, crf)
+            crf = self.curves.crf(t, self.step)
+        gain = self.curves.gain(t, self.best)
+        kept = gain >= (self.goal.gain if least is None else least)
+        self.result.variants.append(Variant(label, options, t, gain, kept))
+        said = f"{gain:.1%} smaller" if gain >= 0 else f"{-gain:.1%} larger"
+        self.log(f"Optimizer: {label} is {said} for the target, {'kept' if kept else 'not kept'}")
+        if kept:
+            self.spec, self.best, self.crf = spec, t, crf
+            self.values.update({setting.name: value for setting, value in changes})
+        self._write()
+        return kept
+
+    def _improve(self, setting: Setting) -> None:
+        if self._locked(setting):
+            return
+        now = self.values.get(setting.name)
+        if setting.name == "aq-strength" and self.values.get("aq-mode") == "0":
+            return
+        if setting.name == "rc-lookahead" and now is not None:  # never below what the preset chose: only ever worse
+            setting = replace(setting, values=tuple(v for v in setting.values if float(v) >= float(now)))
+        for values in directions(setting, now):
+            gained = False
+            for value in values:
+                label = f"{setting.name} {value}"
+                if setting.name in _SWITCHES:
+                    label = f"{setting.name} {'on' if value == '1' else 'off'}"
+                if self._try(label, (setting, value)):
+                    gained = True
+                elif setting.ordered:
+                    break
+            if gained and setting.ordered:
+                return
+
+    def _bframes(self) -> None:
+        """A try that allows many, then the limit its runs ask for, and one or two more while that one's own are
+        still common. They're kept by what they gain, like the rest."""
+        if self._locked(BFRAMES, B_ADAPT):
+            return
+        now = int(self.values.get("bframes", "3"))
+        adapt = () if self.values.get("b-adapt") == "2" else ((B_ADAPT, "2"),)
+        limit, wide = None, now
+        while limit is None and wide < MAX_BFRAMES:
+            wide = 8 if wide < 8 else MAX_BFRAMES
+            shares = self._shares((BFRAMES, str(wide)), *adapt)
+            limit = limit_of(shares)
+        tried = {now, wide}
+        while limit is not None and limit < wide and limit not in tried:
+            tried.add(limit)
+            # Against the try that allowed many, when that was kept: the lower limit only has to be as good.
+            least = -TIE if self.values.get("bframes") == str(wide) else None
+            shares = self._shares((BFRAMES, str(limit)), *adapt, least=least)
+            if len(shares) <= limit or shares[limit] < BFRAME_SHARE:
+                return
+            limit += 1
+
+    def _shares(self, *changes: tuple[Setting, str], least: float | None = None) -> list[float]:
+        self._try(f"bframes {changes[0][1]}", *changes, least=least)
+        variant = self.result.variants[-1]
+        spec = replace(self.baseline, encoder=replace(self.baseline.encoder, options=variant.options))
+        where = crfsearch.try_place(spec, variant.result.crf, area=area(spec))
+        out = where.home / "bframes.json"
+        mkv = where.home / sample.MKV
+        argv = (sys.executable, "-m", "videoforge.core.video.metrics", "--bframes", str(mkv), str(out))
+        self.trials.run(
+            [Step(f"{where.prefix}.bframes", "Count the B-frames", argvs=(argv,), outputs=(out,), inputs=(mkv,))],
+            self.trials.made,
+        )
+        return [float(x) for x in json.loads(out.read_text(encoding="utf-8"))["shares"]]
+
+    def _finish(self, search: crfsearch.SearchResult) -> None:
+        """The winner's own CRF search, and its size against the job's settings' at the same score."""
+        result, target = self.result, self.target
+        if self.spec is not self.baseline and self.curves is not None:
+            start = replace(self.spec, encoder=replace(self.spec.encoder, crf=self.crf))
+            final = crfsearch.run_search(self.trials, start, area(self.spec))
+            winner = next((t for t in final.tries if t.crf == crfsearch.answer(final.tries, target)), None)
+            if winner is not None and final.crf is not None and result.baseline is not None:
+                pair = (winner, result.baseline)
+                if final.checks and search.checks:
+                    pair, result.unseen = (final.checks[-1], search.checks[-1]), True
+                result.winner, result.checked = winner, final.checked
+                result.saving = self.curves.gain(*pair)
+                names = [n for n in self.values if self.values[n] != self.before.get(n)]
+                result.changes = {n: self.values[n] for n in names}
+                result.was = {n: self.before.get(n, "") for n in names}
+                if result.saving >= self.goal.gain and final.checked is not False:
+                    result.options, result.crf = self.spec.encoder.options, final.crf
+        result.done = True
+        self._write()
+        if result.options is None:
+            self.log("Optimizer: no change saves enough, so keep the job's settings")
+        else:
+            what = ", ".join(f"{name} {value}" for name, value in result.changes.items())
+            self.log(f"Optimizer: {what} at CRF {result.crf:g} is {result.saving or 0:.1%} smaller for {target}")
+
+
+def directions(setting: Setting, now: str | None) -> Iterator[list[str]]:
+    """The values to try from the one it has now: an ordered setting's above it, then below it, nearest first;
+    another's all the others."""
+    if now is None or not setting.ordered:
+        yield [v for v in setting.values if v != now]
+        return
+
+    def place(value: str) -> tuple[float, ...]:
+        return tuple(float(part) for part in value.split(":"))
+
+    here = place(now)[:1]
+    yield [v for v in setting.values if place(v)[:1] > here]
+    yield [v for v in reversed(setting.values) if place(v)[:1] < here]
+
+
+def optimize(
+    spec: JobSpec,
+    plan: Plan,
+    app: AppConfig,
+    container: str,
+    percent: int,
+    goal: Goal,
+    records: dict[str, StepRecord],
+    run: Callable[[list[Step], int], None],
+    log: Callable[[str], None],
+    cvvdp: metrics.Gpu = metrics.NO_GPU,
+) -> Result:
+    """Like crfsearch.search: run(steps, try number) runs a try, and the script info step (sample.prepare_steps) has
+    run. optimize.json is written after every try, and once done."""
+    check(spec, goal)
+    encoder = spec.encoder.encoder
+    wanted = goal.settings if goal.settings is not None else names(encoder, psy=False)
+    trials = Trials(spec, plan, app, container, percent, goal.target, records, run, log, cvvdp)
+    result = Result(
+        percent=percent,
+        metric=goal.target.metric,
+        target=goal.target.value,
+        also={m.value: v for m, v in goal.target.also},
+        budget=goal.budget,
+        gain=goal.gain,
+        settings=[n for n in names(encoder) if n in wanted],
+        encoder=spec.encoder.encoder.label,
+        frames=trials.frames,
+        total_frames=trials.total,
+        key=crfsearch.search_key(spec, plan, app),
+        started=datetime.now().isoformat(timespec="seconds"),
+    )
+    crfsearch.write_json(optimize_dir(spec) / RESULT, result.to_json())
+    _Optimizer(trials, goal, result, log).run()
+    return result
+
+
+def current(result: Result, spec: JobSpec, plan: Plan, app: AppConfig | None = None) -> bool:
+    """Whether the job is as it was for the run but for its CRF, or has the settings the run found."""
+    return result.key == crfsearch.search_key(spec, plan, app) or applied(result, spec)
+
+
+def applied(result: Result, spec: JobSpec) -> bool:
+    return result.options is not None and spec.encoder.options == result.options and spec.encoder.crf == result.crf
+
+
+def read_result(spec: JobSpec) -> Result | None:
+    """The job's last run (or the one running), None without one or one that can't be read."""
+    try:
+        data = json.loads((optimize_dir(spec) / RESULT).read_text(encoding="utf-8"))
+        known = {f.name for f in fields(Result)}
+        rest: dict[str, Any] = {k: v for k, v in data.items() if k in known}
+        for name in ("baseline", "winner"):
+            rest[name] = crfsearch.read_tries([rest[name]])[0] if rest.get(name) else None
+        rest["variants"] = [
+            Variant(v["label"], v["options"], crfsearch.read_tries([v["result"]])[0], v["gain"], v["kept"])
+            for v in data.get("variants", [])
+        ]
+        rest["metric"] = Metric(data["metric"])
+        return Result(**rest)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None

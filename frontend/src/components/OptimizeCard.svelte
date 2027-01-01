@@ -1,0 +1,267 @@
+<script lang="ts">
+  // The Encoder tab's settings optimizer (core/pipeline/optimize.py; x264 and x265): which settings give the smallest
+  // video at the CRF search card's target, one changed at a time on the same sample. It runs in the index lane; each
+  // try shows as it ends, and Use puts the settings found and their CRF on the job.
+  import { toast } from 'svelte-sonner'
+  import { api } from '../lib/api'
+  import { app } from '../lib/state.svelte'
+  import { saves } from '../lib/saves'
+  import { duration } from '../lib/format'
+  import { goalText, LIMITS, searchGoal as goal, TUNE } from '../lib/searchGoal.svelte'
+  import { QUICK_SAMPLE, type JobDetail, type OptimizeResult } from '../lib/types'
+  import CheckIcon from '@lucide/svelte/icons/check'
+  import SlidersIcon from '@lucide/svelte/icons/sliders-horizontal'
+  import SquareIcon from '@lucide/svelte/icons/square'
+  import { Badge } from '$lib/components/ui/badge'
+  import { Button } from '$lib/components/ui/button'
+  import { Checkbox } from '$lib/components/ui/checkbox'
+  import { Input } from '$lib/components/ui/input'
+  import FineTune from './FineTune.svelte'
+  import Tip from './Tip.svelte'
+
+  let {
+    job,
+    editable,
+    onapply,
+  }: { job: JobDetail; editable: boolean; onapply: (options: Record<string, string>, crf: number) => void } = $props()
+
+  let starting = $state(false)
+  const live = $derived(app.jobs.find((j) => j.id === job.id)) // live status and progress
+  const status = $derived(live?.status ?? job.status)
+  const mine = $derived(!!live?.optimizing) // the lane's test encode for the job is this
+  const running = $derived(status === 'sampling' && mine)
+  const waiting = $derived(!!live?.sample_waiting && mine)
+  const error = $derived(live?.optimize_error ?? job.optimize_error)
+  const r = $derived(job.optimized)
+  const crfMode = $derived(job.spec.encoder.rate_control === 'crf')
+  const asked = $derived(goalText(goal.asked))
+  const choices = $derived(goal.settings(job.spec.encoder.encoder))
+  const tried = $derived(choices.filter((s) => s.on).map((s) => s.name))
+  const tuned = $derived(
+    goal.tune.budget !== TUNE.budget || goal.tune.saving !== TUNE.saving || choices.some((s) => s.on === s.psy),
+  )
+  const used = $derived(
+    !!r?.options &&
+      job.spec.encoder.crf === r.crf &&
+      JSON.stringify(job.spec.encoder.options) === JSON.stringify(r.options),
+  )
+
+  async function run() {
+    starting = true
+    try {
+      await saves.flush()
+      const res = await api.optimize(job.id, goal.asked, goal.tune.budget, goal.tune.saving, tried)
+      if (!res.taken)
+        toast.info('No optimizer run', {
+          description:
+            "The optimizer can't start while the job is queued, running, being indexed or already testing, or before its tracks are read.",
+        })
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e))
+    } finally {
+      starting = false
+    }
+  }
+
+  function percent(v: number): string {
+    return `${(Math.abs(v) * 100).toFixed(1)}%`
+  }
+
+  function found(r: OptimizeResult): string {
+    return Object.entries(r.changes)
+      .map(([name, value]) => `${name} ${value}${r.was[name] ? ` (was ${r.was[name]})` : ''}`)
+      .join(', ')
+  }
+</script>
+
+<section class="space-y-3 rounded-lg border bg-card p-3" aria-label="Settings optimizer">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="section-label">Settings optimizer</span>
+    {#if r && !r.current && !running}<Badge variant="outline" class="border-warning/40 bg-warning/10 text-warning"
+        >settings changed since</Badge
+      >{/if}
+  </div>
+  <p class="text-xs text-muted-foreground">
+    Looks for encoder settings that make a smaller video at the CRF search's target. It runs that search, then changes
+    one setting at a time, and keeps a change only when it saves {goal.tune.saving}% or more at that target. The preset
+    and the extra arguments stay as they are.
+  </p>
+
+  {#if !crfMode}
+    <p class="text-xs text-muted-foreground">Set the rate control to CRF to optimize the settings.</p>
+  {:else if running || waiting}
+    {@const p = live?.progress}
+    <div class="flex items-center gap-3 text-xs text-info">
+      <div class="h-1.5 flex-1 overflow-hidden rounded bg-muted">
+        <div class="h-full bg-info transition-[width]" style="width:{(p?.overall ?? 0) * 100}%"></div>
+      </div>
+      <span class="readout"
+        >{#if !running}{status === 'indexing'
+            ? 'Indexing first'
+            : status === 'scanning'
+              ? 'After the field scan'
+              : 'Waiting its turn'}{:else if p}{p.step}{p.fps != null ? ` · ${p.fps.toFixed(1)} fps` : ''}{p.left !=
+          null
+            ? ` · at most ${duration(p.left)} left`
+            : ''}{:else}Starting…{/if}</span
+      >
+      <Button variant="outline" size="sm" onclick={() => app.stopSample(job.id)}><SquareIcon />Stop</Button>
+    </div>
+  {:else}
+    <div class="flex flex-wrap items-center gap-2">
+      <Tip text={editable ? "Starts from the job's settings as they are now" : `Not while ${status}`}>
+        <Button variant="outline" onclick={run} disabled={!editable || starting || !job.plan || !tried.length}>
+          <SlidersIcon />{r ? 'Optimize again' : 'Optimize'}
+        </Button>
+      </Tip>
+      <span class="text-xs text-muted-foreground"
+        >for {asked}, {goal.percent === QUICK_SAMPLE ? 'Quick sample' : `${goal.percent}% sample`}, {goal.tune.budget} encodes
+        at most</span
+      >
+    </div>
+    <FineTune changed={tuned} keys={['budget', 'saving', 'settings']}>
+      <div class="flex flex-wrap items-center gap-2">
+        <span>Encodes at most</span>
+        <Input
+          class="w-20"
+          type="number"
+          aria-label="Encodes at most"
+          min={LIMITS.budget[0]}
+          max={LIMITS.budget[1]}
+          value={goal.tune.budget}
+          onchange={(e) => {
+            goal.setNumber('budget', e.currentTarget.valueAsNumber)
+            e.currentTarget.value = String(goal.tune.budget)
+          }}
+        />
+        <span class="text-xs text-muted-foreground">{LIMITS.budget.join(' to ')}, the CRF searches' included.</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span>Keep a change that saves</span>
+        <Input
+          class="w-20"
+          type="number"
+          aria-label="Percent a change has to save"
+          min={LIMITS.saving[0]}
+          max={LIMITS.saving[1]}
+          step={0.25}
+          value={goal.tune.saving}
+          onchange={(e) => {
+            goal.setNumber('saving', e.currentTarget.valueAsNumber)
+            e.currentTarget.value = String(goal.tune.saving)
+          }}
+        />
+        <span>% or more</span>
+      </div>
+      <fieldset class="space-y-2">
+        <legend>Settings to try</legend>
+        <div class="flex flex-wrap gap-x-4 gap-y-2">
+          {#each choices as s (s.name)}
+            <label class="readout flex items-center gap-2">
+              <Checkbox
+                checked={s.on}
+                onCheckedChange={(on) => goal.setTune({ settings: { ...goal.tune.settings, [s.name]: on } })}
+              />{s.name}
+            </label>
+          {/each}
+        </div>
+      </fieldset>
+      {#if !tried.length}<p class="text-xs text-destructive">Tick at least one setting.</p>{/if}
+    </FineTune>
+    {#if choices.some((s) => s.psy && s.on)}
+      <p class="text-xs text-warning">
+        psy-rd{job.spec.encoder.encoder === 'x265' ? ', psy-rdoq' : ''} and deblock keep grain and sharpness. Scores often
+        count that as error, so the optimizer tends to turn them down. Compare the picture before you use its settings.
+      </p>
+    {/if}
+  {/if}
+  {#if error && !running}<p class="text-xs text-destructive">The last optimizer run failed: {error}</p>{/if}
+
+  {#if r}
+    {#if r.done}
+      <div class="flex flex-wrap items-center gap-2 text-sm">
+        {#if r.options && r.crf != null && r.saving != null}
+          {@const options = r.options}
+          {@const crf = r.crf}
+          <span>
+            <strong class="tabular-nums">{percent(r.saving)} smaller</strong> for {goalText(r)}, {r.unseen
+              ? "measured on scenes the tries didn't see"
+              : 'measured on the sample only'}: {found(r)}, at CRF {crf}.
+          </span>
+          {#if used}
+            <Badge variant="outline">the job's settings</Badge>
+          {:else}
+            <Tip text={editable ? 'Set these and the CRF on the job' : `Not while ${status}`}>
+              <Button size="sm" variant="outline" disabled={!editable} onclick={() => onapply(options, crf)}>
+                <CheckIcon />Use these settings
+              </Button>
+            </Tip>
+          {/if}
+        {:else if r.saving != null}
+          <span>
+            Keep your settings: the best found ({found(r)}) {r.checked === false
+              ? `doesn't reach ${goalText(r)} on other scenes`
+              : `is ${percent(r.saving)} ${r.saving >= 0 ? 'smaller' : 'larger'}${r.unseen ? ' on other scenes' : ''}`}.
+          </span>
+        {:else}
+          <span>Keep your settings: nothing tried saves {+(100 * r.gain).toFixed(2)}% for {goalText(r)}.</span>
+        {/if}
+      </div>
+    {:else if !running && !waiting}
+      <p class="text-xs text-muted-foreground">
+        Stopped after {r.variants.length} changes, for {goalText(r)}. The next run reuses them.
+      </p>
+    {/if}
+    {#if r.skipped.length}
+      <p class="text-xs text-muted-foreground">Left alone, set in the extra arguments: {r.skipped.join(', ')}.</p>
+    {/if}
+    {#if r.baseline || r.variants.length}
+      <div class="overflow-x-auto">
+        <table class="readout w-full text-sm">
+          <thead class="text-xs text-muted-foreground">
+            <tr class="text-left">
+              <th class="py-1 pr-3 font-normal">Change</th>
+              <th class="py-1 pr-3 font-normal">
+                <Tip text="Against the best so far, both at the target">Size</Tip>
+              </th>
+              <th class="py-1 pr-3 font-normal">Bitrate</th>
+              <th class="py-1 font-normal">
+                <Tip text="The sample's encode, against your settings'">Encode time</Tip>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {#if r.baseline}
+              <tr>
+                <td class="py-0.5 pr-3">your settings, CRF {r.baseline.crf}</td>
+                <td class="py-0.5 pr-3">—</td>
+                <td class="py-0.5 pr-3">{Math.round(r.baseline.kbps ?? 0).toLocaleString()} kb/s</td>
+                <td class="py-0.5">{duration(r.baseline.seconds)}</td>
+              </tr>
+            {/if}
+            {#each r.variants as v, i (i)}
+              <tr class={v.kept ? 'font-medium text-primary' : 'text-muted-foreground'}>
+                <td class="py-0.5 pr-3"
+                  >{v.label}{#if v.kept}<CheckIcon
+                      class="ml-1 inline size-3.5 align-[-2px]"
+                      role="img"
+                      aria-label="Kept"
+                    />{/if}</td
+                >
+                <td class="py-0.5 pr-3">{percent(v.gain)} {v.gain >= 0 ? 'smaller' : 'larger'}</td>
+                <td class="py-0.5 pr-3">{Math.round(v.result.kbps ?? 0).toLocaleString()} kb/s</td>
+                <td class="py-0.5">{duration(v.result.seconds)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      <p class="readout text-xs text-muted-foreground">
+        {r.frames.toLocaleString()} of {r.total_frames.toLocaleString()} frames ({r.percent
+          ? `${r.percent}%`
+          : 'Quick'}), {r.encoder}
+        · {new Date(r.started).toLocaleString()}
+      </p>
+    {/if}
+  {/if}
+</section>
