@@ -13,9 +13,12 @@ target asks for, found on the search's sample.
    The sample is a few scenes, so a gain can be chance: Curves.at_least says what nearly every other mix of the same
    scenes gives. It's shown, not asked for: on one of two films, asking for it here left out changes that saved 2% on
    unseen scenes.
+   With Goal.grain, one that leaves much less grain than the job's settings do isn't kept either (grain_kept), and
+   without grain to measure the PSY settings aren't tried.
    B-frames start from a try that allows many: the runs the encoder really uses give the limit to try (limit_of).
 3. Up to Goal.combos more tries at what nearly gained: two settings that didn't on their own, changed together, and one
-   that didn't before a later change was kept, once more on top of it. The most promising first (_combine).
+   that didn't before a later change was kept, once more on top of it. The most promising first (_combine). Off by
+   default: on two films, the one combination that was kept did worse on other scenes than the single change did.
 4. A CRF search of the winner. Its size and the job's settings' are compared at the target, on scenes no try saw when
    the video has them, so a gain that only the sample has doesn't count.
 
@@ -64,6 +67,8 @@ LEAST_SURE, MOST_SURE = 0.5, 0.99
 MIXES = 1000  # of the scenes, to tell
 MAX_COMBOS = 20
 NEAR = -0.02  # a change whose gain was above this may still help next to another
+LEAST_LOSS, MOST_LOSS = 0.02, 0.2  # of the grain
+LEAST_GRAINY = 4  # scenes whose grain can be measured, and a quarter of them: fewer say nothing
 MISSES = 4  # combinations in a row that gain nothing: the rest promise less
 MAX_SHIFT = 1.5  # CRF: a try whose score is further off than this is encoded again at a closer one
 MAX_BFRAMES = 16
@@ -80,6 +85,7 @@ class Goal:
     settings: tuple[str, ...] | None = None  # the ones to try, in names()' order; None: all but PSY's
     sure: float = 0.0  # how sure the winner has to be to save anything; 0: what it saves is enough
     combos: int = 0  # tries at most at what nearly gained, together or again
+    grain: float = 0.0  # how much of the grain the job's settings keep may be lost; 0: not looked at
 
     def __post_init__(self) -> None:
         if not MIN_BUDGET <= self.budget <= MAX_BUDGET:
@@ -90,6 +96,8 @@ class Goal:
             raise ValueError(f"sure: 0, or {LEAST_SURE:.0%} to {MOST_SURE:.0%}")
         if not 0 <= self.combos <= MAX_COMBOS:
             raise ValueError(f"combos: 0 to {MAX_COMBOS}")
+        if self.grain and not LEAST_LOSS <= self.grain <= MOST_LOSS:
+            raise ValueError(f"grain: 0, or {LEAST_LOSS:.0%} to {MOST_LOSS:.0%}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,10 +129,11 @@ SETTINGS: dict[Encoder, tuple[Setting, ...]] = {  # what usually saves most firs
         _LOOKAHEAD,
     ),
 }
-# They keep grain and sharpness, which scores count as errors: only tried when asked for.
+# They keep grain and sharpness, which scores count as errors: only tried when asked for. x264's psy-rd has its trellis
+# part too, which stays as it is (_improve).
 PSY: dict[Encoder, tuple[Setting, ...]] = {
     Encoder.X264: (
-        Setting("psy-rd", ("0.6:0", "0.8:0", "1:0", "1.2:0"), aliases=("no-psy",)),
+        Setting("psy-rd", ("0.6", "0.8", "1", "1.2"), aliases=("no-psy",)),
         _DEBLOCK,
     ),
     Encoder.X265: (
@@ -308,6 +317,17 @@ def _scorer(scenes: tuple[metrics.Scene, ...], metric: Metric) -> Callable[[list
     return lambda draw: fmean(each[n] for n in draw)
 
 
+def grain_kept(t: Try, base: Try) -> float | None:
+    """How much of the grain base has t has, over the scenes where it can be measured; None with too few."""
+    if len(t.scenes) != len(base.scenes):
+        return None
+    scenes = zip(t.scenes, base.scenes, strict=True)
+    pairs = [(a.grain, b.grain) for a, b in scenes if a.grain is not None and b.grain]
+    if len(pairs) < max(LEAST_GRAINY, len(base.scenes) / 4):
+        return None
+    return sum(a for a, _ in pairs) / sum(b for _, b in pairs)
+
+
 def _curve(tries: list[Try], metric: Metric, minimum: float) -> Curve | None:
     known = [t for t in tries if t.score(metric) is not None and t.kbps]
     known.sort(key=lambda t: abs((t.score(metric) or 0.0) - minimum))
@@ -337,6 +357,8 @@ class Variant:
     gain: float  # smaller than the best so far, both at the target; 0.03 is 3%
     kept: bool = False
     least: float | None = None  # the gain it has for sure (Curves.at_least); None: not known
+    grain: float | None = None  # of what the job's settings keep (grain_kept); None: can't be measured
+    grainless: bool = False  # it gained enough, but lost too much of it
 
 
 @dataclass(slots=True)
@@ -354,6 +376,8 @@ class Result:
     gain: float = MIN_GAIN  # Goal.gain
     sure: float = 0.0  # Goal.sure
     combos: int = 0  # Goal.combos
+    grain_loss: float = 0.0  # Goal.grain
+    grainy: bool | None = None  # its scenes have grain to measure; None: not looked at
     settings: list[str] = field(default_factory=list)  # the ones it may try
     baseline: Try | None = None  # the job's settings at the CRF they need
     variants: list[Variant] = field(default_factory=list)  # in the order tried
@@ -366,6 +390,7 @@ class Result:
     winner: Try | None = None  # them at that CRF
     saving: float | None = None  # of the whole video's size, both at the target; None: nothing changed
     least: float | None = None  # the saving it has for sure, as Variant.least
+    grain: float | None = None  # as Variant.grain, where the saving was measured
     unseen: bool = False  # the saving is on scenes no try saw
     checked: bool | None = None  # the winner reaches the target there
 
@@ -422,6 +447,7 @@ class _Optimizer:
         self.values: dict[str, str] = {}  # the best's
         self.crf = 0.0  # where it reaches the target
         self.best: Try | None = None
+        self.first: Try | None = None  # the job's settings, whose grain counts
         self.curves: Curves | None = None
         self.near: dict[str, _Near] = {}  # by the setting's name
 
@@ -436,14 +462,22 @@ class _Optimizer:
         if self.curves is None or self.best.kbps is None:
             raise ValueError("The tries' scores don't say how the bitrate follows them, so settings can't be compared")
         self.crf = self.best.crf
-        result.baseline = self.best
+        result.baseline = self.first = self.best
+        if self.goal.grain:
+            result.grainy = grain_kept(self.best, self.best) is not None
+            if not result.grainy:
+                self.log(
+                    "Optimizer: too little of the scenes is flat and still to measure grain on, so it isn't checked"
+                )
         self._write()
         self.before = stream_settings(self._stream_head(self.best))
         self.values = dict(self.before)
         try:
             if "bframes" in result.settings:
                 self._bframes()
-            for setting in SETTINGS[self.spec.encoder.encoder] + PSY[self.spec.encoder.encoder]:
+            encoder = self.spec.encoder.encoder
+            blind = result.grainy is False  # asked to keep grain, and can't tell
+            for setting in SETTINGS[encoder] + (() if blind else PSY[encoder]):
                 if setting.name in result.settings:
                     self._improve(setting)
             self._combine()
@@ -488,15 +522,25 @@ class _Optimizer:
             t = self._encode(spec, crf)
             crf = self.curves.crf(t, self.step)
         gain = self.curves.gain(t, self.best)
-        kept = gain >= (self.goal.gain if least is None else least)
-        self.result.variants.append(Variant(label, options, t, gain, kept, self._least(t, self.best)))
+        enough = gain >= (self.goal.gain if least is None else least)
+        grain = grain_kept(t, self.first) if self.first is not None else None
+        kept = enough and not self._lost(grain)
+        self.result.variants.append(
+            Variant(label, options, t, gain, kept, self._least(t, self.best), grain, enough and not kept)
+        )
         said = f"{gain:.1%} smaller" if gain >= 0 else f"{-gain:.1%} larger"
-        self.log(f"Optimizer: {label} is {said} for the target, {'kept' if kept else 'not kept'}")
+        self.log(
+            f"Optimizer: {label} is {said} for the target, {'kept' if kept else 'not kept'}"
+            + (f": it has {grain:.0%} of the grain" if enough and not kept else "")
+        )
         if kept:
             self.spec, self.best, self.crf = spec, t, crf
             self.values.update({setting.name: value for setting, value in changes})
         self._write()
         return kept
+
+    def _lost(self, grain: float | None) -> bool:
+        return self.goal.grain > 0 and grain is not None and grain < 1 - self.goal.grain
 
     def _single(self, label: str, *changes: tuple[Setting, str], least: float | None = None) -> bool:
         """_try() for one setting, which is remembered when it came close."""
@@ -505,6 +549,8 @@ class _Optimizer:
             self.near.pop(name, None)  # what it was before is worse than this
             return True
         gain, known = self.result.variants[-1].gain, self.near.get(name)
+        if self.result.variants[-1].grainless:
+            return False
         if gain > NEAR and (known is None or known.label == label or gain > known.gain):
             self.near[name] = _Near(label, changes, gain, on)
         return False
@@ -543,6 +589,9 @@ class _Optimizer:
             return
         if setting.name == "rc-lookahead" and now is not None:  # never below what the preset chose: only ever worse
             setting = replace(setting, values=tuple(v for v in setting.values if float(v) >= float(now)))
+        if setting.name == "psy-rd" and now is not None and ":" in now:  # x264's "strength:trellis"
+            trellis = now.partition(":")[2]
+            setting = replace(setting, values=tuple(f"{v}:{trellis}" for v in setting.values))
         for values in directions(setting, now):
             gained = False
             for value in values:
@@ -609,7 +658,9 @@ class _Optimizer:
                 result.changes = {n: self.values[n] for n in names}
                 result.was = {n: self.before.get(n, "") for n in names}
                 chance = self.goal.sure > 0 and result.least is not None and result.least <= 0
-                if result.saving >= self.goal.gain and not chance and final.checked is not False:
+                result.grain = grain_kept(*pair)
+                lost = self._lost(result.grain)
+                if result.saving >= self.goal.gain and not chance and not lost and final.checked is not False:
                     result.options, result.crf = self.spec.encoder.options, final.crf
         result.done = True
         self._write()
@@ -662,6 +713,7 @@ def optimize(
         gain=goal.gain,
         sure=goal.sure,
         combos=goal.combos,
+        grain_loss=goal.grain,
         settings=[n for n in names(encoder) if n in wanted],
         encoder=spec.encoder.encoder.label,
         frames=trials.frames,
@@ -693,7 +745,14 @@ def read_result(spec: JobSpec) -> Result | None:
             rest[name] = crfsearch.read_tries([rest[name]])[0] if rest.get(name) else None
         rest["variants"] = [
             Variant(
-                v["label"], v["options"], crfsearch.read_tries([v["result"]])[0], v["gain"], v["kept"], v.get("least")
+                v["label"],
+                v["options"],
+                crfsearch.read_tries([v["result"]])[0],
+                v["gain"],
+                v["kept"],
+                v.get("least"),
+                v.get("grain"),
+                v.get("grainless", False),
             )
             for v in data.get("variants", [])
         ]

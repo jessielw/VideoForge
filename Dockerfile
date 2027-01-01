@@ -218,6 +218,7 @@ COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/videoforge-entrypoint
 WORKDIR /app
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 COPY pyproject.toml uv.lock README.md LICENSE ./
+COPY licenses/ licenses/
 RUN uv sync --frozen --no-dev --extra filters --no-install-project
 COPY vsplugins/manifest.toml vsplugins/manifest.toml
 COPY scripts/fetch_plugins.py scripts/fetch_plugins.py

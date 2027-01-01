@@ -171,6 +171,7 @@ class FakeEncoders:
         self.useless = False
         self.lucky = False
         self.together = False
+        self.grainy = False  # the scenes have grain, and psy-rd keeps it for 5% of the bits each 0.2
 
     def __call__(self, argvs, log, cancel=None):
         argv = [str(a) for a in argvs[-1]]
@@ -192,14 +193,20 @@ class FakeEncoders:
                 curve, tree = option("qcomp", "0.6") == "0.65", "--no-mbtree" in argv
                 rate *= 0.96 if curve and tree else 0.995 if curve or tree else 1
                 rate *= 0.98 if tree and strength == 0.9 else 1
+            psy = float(option("psy-rd", "1").partition(":")[0])
+            rate *= 1 - 0.25 * (1 - psy)
             scenes = [rate / 8] * 8
             if self.lucky and option("qcomp", "0.6") == "0.65":
                 scenes = [rate / 8 * 1.01] * 7 + [rate / 8 * 0.69]
                 rate *= 0.97
-            (out.parent / "scenes").write_text(json.dumps([round(x) for x in scenes] if self.lucky else []))
+            (out.parent / "scenes").write_text(
+                json.dumps([round(x) for x in scenes] if self.lucky or self.grainy else [])
+            )
+            grain = (0.48 if aq == "3" else 0.5) * psy
+            (out.parent / "grain").write_text(json.dumps(grain if self.grainy else None))
             self.calls.append(f"{out.parent.name} aq {aq}:{strength:g} b {b}")
             head = _head(
-                f"options: bframes={b} b-adapt=2 qcomp=0.60 aq-mode={aq} aq-strength={strength:.2f} cutree rc-lookahead=20"
+                f"options: bframes={b} b-adapt=2 qcomp=0.60 aq-mode={aq} aq-strength={strength:.2f} cutree rc-lookahead=20 psy_rd={psy:.2f}:0.10"
             )
             out.write_bytes(head + b"\0" * (int(rate) - len(head)))
             (out.parent / "score").write_text(str(score))
@@ -209,7 +216,8 @@ class FakeEncoders:
         elif "videoforge.core.video.metrics" in argv:
             s = float((Path(argv[-1]).parent / "score").read_text())
             sizes = json.loads((Path(argv[-1]).parent / "scenes").read_text())
-            scenes = [{"bytes": size, "ssimulacra2": [s], "xpsnr": [], "cvvdp": None} for size in sizes]
+            grain = json.loads((Path(argv[-1]).parent / "grain").read_text())
+            scenes = [{"bytes": size, "ssimulacra2": [s], "xpsnr": [], "cvvdp": None, "grain": grain} for size in sizes]
             scores = {"frames": 144, "ssimulacra2": s, "ssimulacra2_p5": s - 8, "xpsnr": 40, "scenes": scenes}
             Path(argv[-1]).write_text(json.dumps(scores))
         elif "--info" in argv:
@@ -241,6 +249,7 @@ def test_optimizer_runs_in_the_index_lane(tmp_path):
             {"sure": 30},
             {"sure": "x"},
             {"combos": 21},
+            {"grain": 1},
         ):
             assert client.post("/api/queue/optimize", json=body | bad).status_code == 422
         assert client.post("/api/queue/optimize", json=body | {"id": "nope"}).status_code == 404
@@ -397,6 +406,42 @@ def test_settings_that_only_help_together_are_found(tmp_path, combos, changes):
     assert len(set(labels)) == len(labels)
     with pytest.raises(ValueError, match="combos"):
         optimize.Goal(goal.target, combos=21)
+
+
+@pytest.mark.parametrize(
+    ("grain", "grainy", "changes"),
+    [
+        (0, True, {"aq-mode": "3", "psy-rd": "0.6:0.1"}),  # the scores don't miss it
+        (0.05, True, {"aq-mode": "3"}),
+        (0.02, True, {}),  # aq-mode 3 loses 4%
+        (0.05, False, {"aq-mode": "3"}),
+    ],
+)
+def test_a_change_that_loses_grain_is_not_kept(tmp_path, grain, grainy, changes):
+    """psy-rd keeps the trellis the job has; where grain can't be measured it isn't tried."""
+    spec, plan = _plan(tmp_path)
+    spec.encoder = EncoderSettings(Encoder.X264, RateControl.CRF, crf=18)
+    spec.job_dir.mkdir(parents=True)
+    (spec.job_dir / "video.info.txt").write_text("Frames: 2400\nFPS: 24000/1001 (23.976 fps)\n")
+    runner = FakeEncoders()
+    runner.grainy = grainy
+
+    def run(steps, number):
+        for step in steps:
+            if step.call is not None:
+                step.call(print)
+            else:
+                runner(step.argvs, print)
+
+    goal = optimize.Goal(Target(Metric.SSIMULACRA2, 70), 40, settings=("aq-mode", "psy-rd"), grain=grain, combos=4)
+    result = optimize.optimize(spec, plan, APP, "mkv", 5, goal, {}, run, print)
+    assert result.changes == changes and optimize.read_result(spec) == result
+    psy = [v for v in result.variants if v.label.startswith("psy-rd")]
+    assert result.grainy is (grainy if grain else None) and bool(psy) is grainy
+    lost = [v.label for v in result.variants if v.grainless]
+    assert ("psy-rd 0.8:0.1" in lost) is bool(grain and grainy) and ("aq-mode 3" in lost) is (grain == 0.02)
+    if grain == 0.05:
+        assert result.grain == (pytest.approx(0.96) if grainy else None)
 
 
 @pytest.mark.parametrize("extra", ["", "--aq-mode 2 --bframes 4"])

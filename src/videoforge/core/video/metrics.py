@@ -19,7 +19,7 @@ that is all of them has none (None). --every 3 scores SSIMULACRA2 on every 3rd f
 nearly the same mean, and leaves XPSNR out, which compares each frame with the one before.
 
 --scenes writes what each of the sample's blocks has of it all (Scene): its bytes and its own scores, by which the
-optimizer tells a saving from chance.
+optimizer tells a saving from chance, and how much of the grain is left (texture.py).
 
 CVVDP (ColorVideoVDP) models a display and its viewer, HDR ones too, and compares the frames over time, in JOD (10
 is identical). It gives one score for a clip, so each of the sample's blocks (<block> frames each) is scored alone:
@@ -53,7 +53,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, TextIO
 
-from videoforge.core.video import cvvdp_pool
+from videoforge.core.video import cvvdp_pool, texture
 
 if TYPE_CHECKING:
     import vapoursynth as vs
@@ -78,6 +78,7 @@ class Scene:
     ssimulacra2: tuple[float, ...]  # the frames' (every nth one's)
     xpsnr: tuple[float | None, ...] = ()  # the frames', dB; None: identical
     cvvdp: float | None = None
+    grain: float | None = None  # of the source's, how much is left (texture.py); None: none to measure
 
 
 @dataclass(frozen=True, slots=True)
@@ -581,7 +582,7 @@ def read(path: Path) -> Scores | None:
             data.get("cvvdp_worst"),
             data.get("cvvdp_error", ""),
             tuple(
-                Scene(s["bytes"], tuple(s["ssimulacra2"]), tuple(s["xpsnr"]), s["cvvdp"])
+                Scene(s["bytes"], tuple(s["ssimulacra2"]), tuple(s["xpsnr"]), s["cvvdp"], s.get("grain"))
                 for s in data.get("scenes", ())
             ),
         )
@@ -702,6 +703,10 @@ def main() -> None:
         scores = measure(reference, encoded, progress, every, sizes, args.scenes)
         if cvvdp is not None:
             scores = cvvdp.added(scores)
+        if scores.scenes:
+            grain = texture.measure(reference, _aligned(reference, encoded), blocks(scores.frames, args.scenes))
+            each = tuple(replace(s, grain=g) for s, g in zip(scores.scenes, grain, strict=True))
+            scores = replace(scores, scenes=each)
         partial = result.with_name(result.name + ".partial")
         partial.write_text(json.dumps(asdict(scores)), encoding="utf-8")
         os.replace(partial, result)

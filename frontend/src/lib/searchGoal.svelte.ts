@@ -35,19 +35,35 @@ export type Tune = {
   saving: number // percent a change has to save to be kept
   sure: number // percent: how sure the result has to be to save anything; 0: don't ask
   combos: number // tries at settings that nearly saved enough, together or again
+  grain: number // percent of the grain that may be lost; 0: don't look
   settings: Record<string, boolean> // the optimizer's ticks changed from OPTIMIZER_SETTINGS' on
 }
-export const LIMITS = { scenes: [6, 60], budget: [8, 120], saving: [0.25, 10], combos: [0, 20] } as const
+export const LIMITS = {
+  scenes: [6, 60],
+  budget: [8, 120],
+  saving: [0.25, 10],
+  combos: [0, 20],
+  grain: [2, 20],
+} as const
 export const SURE = [0, 80, 90, 95]
-export const TUNE: Tune = { scenes: 18, verify: true, budget: 24, saving: 1, sure: 0, combos: 0, settings: {} }
+export const TUNE: Tune = {
+  scenes: 18,
+  verify: true,
+  budget: 24,
+  saving: 1,
+  sure: 0,
+  combos: 0,
+  grain: 0,
+  settings: {},
+}
 // The optimizer's two ways to run: what each sets. Other values are "custom".
 export const MODES = {
-  quick: { scenes: 18, budget: 24, saving: 1, sure: 0, combos: 0 },
-  deep: { scenes: 30, budget: 48, saving: 1, sure: 0, combos: 6 },
+  quick: { scenes: 18, budget: 24, saving: 1, sure: 0, combos: 0, grain: 0 },
+  deep: { scenes: 30, budget: 48, saving: 1, sure: 0, combos: 0, grain: 5 },
 } as const
 export type Mode = keyof typeof MODES
 
-/** What the optimizer can try, in its order (optimize.names); psy: off until ticked. */
+/** What the optimizer can try, in its order (optimize.names); psy: off until ticked, or while grain is kept. */
 export const OPTIMIZER_SETTINGS: Record<string, { name: string; psy?: boolean }[]> = {
   x264: [
     ...['bframes', 'aq-mode', 'aq-strength', 'qcomp', 'mbtree', 'rc-lookahead'].map((name) => ({ name })),
@@ -72,6 +88,7 @@ function readTune(v: unknown): Tune {
     saving: within('saving'),
     sure: typeof t.sure === 'number' && SURE.includes(t.sure) ? t.sure : TUNE.sure,
     combos: within('combos'),
+    grain: within('grain'),
     settings: t.settings && typeof t.settings === 'object' ? t.settings : {},
   }
 }
@@ -143,7 +160,7 @@ class SearchGoal {
     return (OPTIMIZER_SETTINGS[encoder] ?? []).map(({ name, psy = false }) => ({
       name,
       psy,
-      on: this.tune.settings[name] ?? !psy,
+      on: this.tune.settings[name] ?? (!psy || this.tune.grain > 0),
     }))
   }
 

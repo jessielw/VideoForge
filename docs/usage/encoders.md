@@ -109,11 +109,11 @@ A short sample scores differently from the whole video, and the scores compare w
 
 **Settings optimizer**, under the CRF search, looks for x264 or x265 settings that give a smaller video at the same score. It uses the CRF search card's target and sample. Pick how far to look, then select **Optimize**:
 
-|                          | Quick (default) | Deep |
-| ------------------------ | --------------- | ---- |
-| Encodes at most          | 24              | 48   |
-| Scenes in a Quick sample | 18              | 30   |
-| Combinations to try      | 0               | 6    |
+|                          | Quick (default) | Deep            |
+| ------------------------ | --------------- | --------------- |
+| Encodes at most          | 24              | 48              |
+| Scenes in a Quick sample | 18              | 30              |
+| Keep grain               | Off             | lose at most 5% |
 
 Deep takes about three times as long. Every value can be changed under **Fine-tune**; the card then says **Custom**. A run does this:
 
@@ -124,7 +124,7 @@ Deep takes about three times as long. Every value can be changed under **Fine-tu
 
 If the saving is under 1% there, or the target isn't reached, it says to keep your settings. Otherwise **Use these settings** puts them and their CRF on the job.
 
-Expect a few percent. In four test videos, at 1080p and CVVDP 9.6, the one-by-one changes saved 2.1% and 4.2% (animation, x264) and 2.5% and 6.2% (film, x265) on scenes they hadn't used. Combinations, tried on two of them, took the 2.1% to 3.9% and left the 6.2% as it was. The settings it picks can encode slower; the card shows each try's time.
+Expect a few percent. In four test videos, at 1080p and CVVDP 9.6, Quick saved 2.1% and 4.2% (animation, x264) and 2.5% and 6.2% (film, x265) on scenes it hadn't used. With [Keep grain](#keep-grain), which lets it try `psy-rd` too, the 6.2% became 9.8% and the picture stayed as grainy. The settings it picks can encode slower; the card shows each try's time.
 
 It tries `bframes`, `aq-mode`, `aq-strength`, `qcomp`, `mbtree` (x264) or `cutree` (x265), and `rc-lookahead`, in that order, so a run with few encodes may not get to the last ones. For B-frames it first allows many, then counts how many the encoder used in a row: the limit is the first length, after the most common one, that under 5% of the frames use. It sets `b-adapt 2` with them. `rc-lookahead` goes to 40 at most, because the sample's scenes are only 48 frames long and can't show what a longer one does. The preset never changes, and a setting in the extra arguments is left alone.
 
@@ -133,10 +133,11 @@ It tries `bframes`, `aq-mode`, `aq-strength`, `qcomp`, `mbtree` (x264) or `cutre
 - **Encodes at most**: 8 to 120, 24 by default, the CRF searches' included.
 - **Keep a change that saves**: 0.25 to 10%, 1% by default. The whole result has to save that much too. Below 1%, a difference between two encodes may be chance.
 - **Be sure the result saves**: Off, 80%, 90% or 95%, Off by default. See [below](#what-it-saves-at-least).
-- **Combinations to try**: 0 to 20, 0 by default.
+- **Combinations to try**: 0 to 20, 0 by default. In our tests they added nothing that held on other scenes, so both modes leave them off.
+- **Keep grain**: Off, or lose at most 2 to 20%. See [below](#keep-grain).
 - **Settings to try**: one tick each.
 
-`psy-rd`, `deblock` and x265's `psy-rdoq` start unticked. They keep grain and sharpness, which scores often count as error, so the optimizer tends to turn them down. Compare the picture by eye before you use the result.
+`psy-rd`, `deblock` and x265's `psy-rdoq` start unticked in Quick. They keep grain and sharpness, which scores often count as error, so without [Keep grain](#keep-grain) the optimizer tends to turn them down. Then compare the picture by eye before you use the result.
 
 It runs in the index lane like the search, but lets other jobs there go first: after the try under way it waits for them, then goes on where it was. **Stop** keeps the tries, which are in `sample/optimize/`, and the next run reuses them.
 
@@ -145,6 +146,14 @@ It runs in the index lane like the search, but lets other jobs there go first: a
 A sample is a few scenes of the video, and a change can look good because of one or two of them. So the optimizer compares the two encodes 1000 times, each time on a random mix of the same scenes, with some counted twice and others left out. "4.2% smaller, at least 2.9%" means that 90% of the mixes saved 2.9% or more. When fewer than 90% saved anything, the card says it could be chance. That covers which scenes were picked, not everything that can differ in the whole video.
 
 A change that could be chance is still kept while the optimizer looks, and the result still offered: it's more likely to save than not. On one of our test films, leaving such changes out lost a real saving of about 2%. With **Be sure the result saves** on, a result that fails this is dropped and the card says to keep your settings. The percent you pick is then also the one "at least" uses. More scenes make it surer.
+
+### Keep grain
+
+With **Keep grain** on, the optimizer also measures how grainy the picture still looks, and doesn't keep a change that leaves too little of the grain your own settings leave. It looks at parts of the picture that are flat and still, where what changes from one frame to the next is grain. `psy-rd`, `deblock` and `psy-rdoq` are tried too, since it can now tell when they cost grain.
+
+The card shows the grain of each change and of the result next to your settings': 96% means 4% less. New noise counts as grain too, so this says how grainy the picture looks, not whether it's the source's own grain. Too few flat and still scenes, or a source without grain, can't be measured. The card says so, and those settings aren't tried.
+
+The measure is ported from EncodeOptimizer by umbrarum.
 
 ## Options and extra arguments
 

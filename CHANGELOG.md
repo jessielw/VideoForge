@@ -9,11 +9,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - The settings optimizer shows what a result saves at least, and marks a saving that could be chance because only a few of the sample's scenes give it. **Be sure the result saves**, under **Fine-tune**, drops a result like that.
-- The settings optimizer has a **Deep** mode. It uses more scenes and encodes, and tries together the changes that nearly saved enough on their own. **Quick** stays the default.
+- The settings optimizer has a **Deep** mode. It uses more scenes and encodes, and keeps grain. **Combinations to try**, under **Fine-tune**, also tries together the changes that nearly saved enough on their own; it's off in both modes. **Quick** stays the default.
+- **Keep grain** in the settings optimizer, on in Deep: it measures how grainy the picture still looks, and doesn't keep a change that loses more of it than you allow. With it, `psy-rd`, `psy-rdoq` and `deblock` are tried too. The measure is ported from EncodeOptimizer by umbrarum.
 
 ### Changed
 
 - A settings optimizer run lets other jobs in the index lane go first, after the encode under way, and then goes on where it was.
+
+### Fixed
+
+- The settings optimizer set x264's `psy-trellis` to 0 when it tried another `psy-rd`. It keeps the job's value now.
 
 ## [0.5.4] - 2027-01-01
 

@@ -39,7 +39,7 @@
   const asked = $derived(goalText(goal.asked))
   const choices = $derived(goal.settings(job.spec.encoder.encoder))
   const tried = $derived(choices.filter((s) => s.on).map((s) => s.name))
-  const tuned = $derived(goal.mode === 'custom' || choices.some((s) => s.on === s.psy))
+  const tuned = $derived(goal.mode === 'custom' || Object.keys(goal.tune.settings).length > 0)
   const used = $derived(
     !!r?.options &&
       job.spec.encoder.crf === r.crf &&
@@ -50,8 +50,15 @@
     starting = true
     try {
       await saves.flush()
-      const { budget, saving, sure, combos } = goal.tune
-      const res = await api.optimize(job.id, goal.asked, { budget, min_saving: saving, sure, combos, settings: tried })
+      const { budget, saving, sure, combos, grain } = goal.tune
+      const res = await api.optimize(job.id, goal.asked, {
+        grain,
+        budget,
+        min_saving: saving,
+        sure,
+        combos,
+        settings: tried,
+      })
       if (!res.taken)
         toast.info('No optimizer run', {
           description:
@@ -76,6 +83,10 @@
   // Saves enough, but some mixes of the scenes don't
   function chance(v: OptimizeVariant, r: OptimizeResult): boolean {
     return v.gain >= r.gain && v.least != null && v.least <= 0
+  }
+
+  function lostGrain(r: OptimizeResult): boolean {
+    return !!r.grain_loss && r.grain != null && r.grain < 1 - r.grain_loss
   }
 
   function found(r: OptimizeResult): string {
@@ -139,8 +150,8 @@
       </ToggleGroup.Root>
       {#if goal.mode === 'custom'}<Badge variant="outline">Custom</Badge>{/if}
       <span id="optimize-mode-help" class="text-xs text-muted-foreground"
-        >Deep uses more scenes, and also tries together what nearly saved enough alone. It takes about three times as
-        long.</span
+        >Deep uses more scenes, and tries the settings that keep grain while checking that it stays. It takes about
+        three times as long.</span
       >
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -221,6 +232,33 @@
           >{LIMITS.combos.join(' to ')}, of changes that came close.</span
         >
       </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="flex items-center gap-2">
+          <Checkbox
+            checked={goal.tune.grain > 0}
+            onCheckedChange={(on) => goal.setTune({ grain: on ? MODES.deep.grain : 0 })}
+          />Keep grain:
+        </label>
+        <label for="optimize-grain">lose at most</label>
+        <Input
+          id="optimize-grain"
+          class="w-20"
+          type="number"
+          aria-describedby="optimize-grain-help"
+          disabled={!goal.tune.grain}
+          min={LIMITS.grain[0]}
+          max={LIMITS.grain[1]}
+          value={goal.tune.grain || MODES.deep.grain}
+          onchange={(e) => {
+            goal.setNumber('grain', e.currentTarget.valueAsNumber)
+            e.currentTarget.value = String(goal.tune.grain)
+          }}
+        />
+        <span>%</span>
+        <span id="optimize-grain-help" class="text-xs text-muted-foreground"
+          >Of what your settings keep, {LIMITS.grain.join(' to ')}. Also tries the settings that keep grain.</span
+        >
+      </div>
       <fieldset class="space-y-2">
         <legend>Settings to try</legend>
         <div class="flex flex-wrap gap-x-4 gap-y-2">
@@ -236,7 +274,7 @@
       </fieldset>
       {#if !tried.length}<p class="text-xs text-destructive">Tick at least one setting.</p>{/if}
     </FineTune>
-    {#if choices.some((s) => s.psy && s.on)}
+    {#if !goal.tune.grain && choices.some((s) => s.psy && s.on)}
       <p class="text-xs text-warning">
         psy-rd{job.spec.encoder.encoder === 'x265' ? ', psy-rdoq' : ''} and deblock keep grain and sharpness. Scores often
         count that as error, so the optimizer tends to turn them down. Compare the picture before you use its settings.
@@ -254,7 +292,9 @@
           <span>
             <strong class="tabular-nums">{percent(r.saving)} smaller</strong>{atLeast(r.least)} for {goalText(r)}, {r.unseen
               ? "measured on scenes the tries didn't see"
-              : 'measured on the sample only'}: {found(r)}, at CRF {crf}.
+              : 'measured on the sample only'}: {found(r)}, at CRF {crf}.{r.grain != null
+              ? ` It has ${Math.round(100 * r.grain)}% of the grain your settings keep.`
+              : ''}
           </span>
           {#if used}
             <Badge variant="outline">the job's settings</Badge>
@@ -269,9 +309,11 @@
           <span>
             Keep your settings: the best found ({found(r)}) {r.checked === false
               ? `doesn't reach ${goalText(r)} on other scenes`
-              : `is ${percent(r.saving)} ${r.saving >= 0 ? 'smaller' : 'larger'}${r.unseen ? ' on other scenes' : ''}${
-                  r.saving >= r.gain && r.least != null && r.least <= 0 ? ', which could be chance' : ''
-                }`}.
+              : lostGrain(r)
+                ? `has only ${Math.round(100 * (r.grain ?? 0))}% of the grain your settings keep`
+                : `is ${percent(r.saving)} ${r.saving >= 0 ? 'smaller' : 'larger'}${r.unseen ? ' on other scenes' : ''}${
+                    r.saving >= r.gain && r.least != null && r.least <= 0 ? ', which could be chance' : ''
+                  }`}.
           </span>
         {:else}
           <span>Keep your settings: nothing tried saves {+(100 * r.gain).toFixed(2)}% for {goalText(r)}.</span>
@@ -280,6 +322,12 @@
     {:else if !running && !waiting}
       <p class="text-xs text-muted-foreground">
         Stopped after {r.variants.length} changes, for {goalText(r)}. The next run reuses them.
+      </p>
+    {/if}
+    {#if r.grainy === false}
+      <p class="text-xs text-muted-foreground">
+        Grain can't be measured here: too little of the scenes is flat and still, or has any. So it wasn't checked, and
+        the settings that keep it weren't tried.
       </p>
     {/if}
     {#if r.skipped.length}
@@ -319,7 +367,12 @@
                     />{/if}</td
                 >
                 <td class="py-0.5 pr-3"
-                  >{percent(v.gain)} {v.gain >= 0 ? 'smaller' : 'larger'}{chance(v, r) ? ', could be chance' : ''}</td
+                  >{percent(v.gain)}
+                  {v.gain >= 0 ? 'smaller' : 'larger'}{v.grainless
+                    ? `, but ${Math.round(100 * (v.grain ?? 0))}% of the grain`
+                    : chance(v, r)
+                      ? ', could be chance'
+                      : ''}</td
                 >
                 <td class="py-0.5 pr-3">{Math.round(v.result.kbps ?? 0).toLocaleString()} kb/s</td>
                 <td class="py-0.5">{duration(v.result.seconds)}</td>

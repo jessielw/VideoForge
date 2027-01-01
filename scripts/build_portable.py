@@ -127,6 +127,7 @@ def main() -> int:
     shutil.copytree(dist, folder / "frontend" / "dist")
     for name in ("videoforge.toml", "README.md", "CHANGELOG.md", "LICENSE"):
         shutil.copy2(ROOT / name, folder / name)
+    shutil.copytree(ROOT / "licenses", folder / "licenses")
     (folder / "tools").mkdir()
     run(sys.executable, ROOT / "scripts" / "fetch_plugins.py", "--plugins", folder / "tools" / "vs-plugins",
         "--scripts", folder / "runtime" / "Lib" / "site-packages")  # fmt: skip
