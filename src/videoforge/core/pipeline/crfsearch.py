@@ -197,11 +197,20 @@ def search_dir(spec: JobSpec) -> Path:
     return sample.sample_dir(spec) / SEARCH_DIR
 
 
-def try_place(spec: JobSpec, crf: float, check: bool = False) -> sample.Place:
-    home = search_dir(spec)
-    if check:
-        return sample.Place(home / f"check-{crf:g}", home / CHECK_SCRIPT, "search.check.script", f"search.check{crf:g}")
-    return sample.Place(home / f"crf-{crf:g}", home / sample.SCRIPT, "search.script", f"search.crf{crf:g}")
+@dataclass(frozen=True, slots=True)
+class Area:
+    """Where a search's tries go, and what their steps are called."""
+
+    home: Path
+    prefix: str
+
+
+def try_place(spec: JobSpec, crf: float, check: bool = False, area: Area | None = None) -> sample.Place:
+    """A try's place: in the search's own folder, or area. The scripts are the search's for every area."""
+    area = area or Area(search_dir(spec), "search")
+    scripts, kind = search_dir(spec), "check" if check else "crf"
+    script, script_id = (CHECK_SCRIPT, "search.check.script") if check else (sample.SCRIPT, "search.script")
+    return sample.Place(area.home / f"{kind}-{crf:g}", scripts / script, script_id, f"{area.prefix}.{kind}{crf:g}")
 
 
 def try_spec(spec: JobSpec, crf: float) -> JobSpec:
@@ -271,14 +280,13 @@ class SearchResult:
         return asdict(self)
 
 
-def _write(spec: JobSpec, result: SearchResult) -> None:
-    home = search_dir(spec)
-    home.mkdir(parents=True, exist_ok=True)
-    partial = home / f"{RESULT}.partial"
-    partial.write_text(json.dumps(result.to_json(), indent=2), encoding="utf-8")
+def write_json(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(f"{path.name}.partial")
+    partial.write_text(json.dumps(data, indent=2), encoding="utf-8")
     for wait in _REPLACE_WAITS:  # Windows refuses while a job view reads the last one
         try:
-            partial.replace(home / RESULT)
+            partial.replace(path)
             return
         except PermissionError:
             if wait is None:
@@ -318,6 +326,113 @@ def read_try(
     )
 
 
+class Trials:
+    """The encodes of a job's sample for a target, one per CRF and settings: run(steps, number) runs one's steps, whose
+    records go to records. cvvdp: the GPU for CVVDP, which is measured when the target asks for it. The script info
+    step (sample.prepare_steps) has run."""
+
+    def __init__(
+        self,
+        spec: JobSpec,
+        plan: Plan,
+        app: AppConfig,
+        container: str,
+        percent: int,
+        target: Target,
+        records: dict[str, StepRecord],
+        run: Callable[[list[Step], int], None],
+        log: Callable[[str], None],
+        cvvdp: metrics.Gpu = metrics.NO_GPU,
+    ) -> None:
+        found = info.read(spec.job_dir / info.SCRIPT_INFO)
+        if found is None:
+            raise ValueError("The script's frame count isn't known yet, because its info step hasn't run")
+        self.spec, self.plan, self.app, self.container, self.percent = spec, plan, app, container, percent
+        self.target, self.records, self.run, self.log = target, records, run, log
+        self.gpu = cvvdp if target.needs_gpu else metrics.NO_GPU
+        v = plan.source.video
+        source_fps = frame_rate(v.default_duration_ns) if v is not None and v.default_duration_ns else None
+        self.fps, self.total = found.fps or source_fps, found.frames
+        sel = sample.selection(found, percent, source_fps)
+        unseen = sample.check_selection(sel, percent)
+        self.frames = sel.frames(found.frames)
+        self.check_frames = unseen.frames(found.frames) if unseen is not None else 0  # 0: there are none
+        self.made = 0  # encodes asked for, reused ones too
+
+    def attempt(self, spec: JobSpec, crf: float, *, check: bool = False, area: Area | None = None) -> Try:
+        """spec's settings at a CRF, on the sample or with check on the blocks it leaves out. ValueError when a
+        score the target needs can't be measured."""
+        where = try_place(spec, crf, check, area)
+        where.home.mkdir(parents=True, exist_ok=True)  # the shared script step made only the first
+        number, self.made = self.made, self.made + 1
+        steps = sample.sample_steps(
+            try_spec(spec, crf),
+            self.plan,
+            self.app,
+            self.container,
+            self.percent,
+            True,
+            where,
+            self.gpu,
+            thin=self.target.thin,
+            check=check,
+        )
+        self.run(steps, number)
+        frames = self.check_frames if check else self.frames
+        t = read_try(spec, crf, frames, self.total, self.fps, self.records, where)
+        for metric, _ in self.target.minimums:
+            if t.score(metric) is None and metric.needs_gpu:
+                raise ValueError(f"CVVDP can't be measured: {t.cvvdp_error or 'it needs a GPU'}")
+            if t.score(metric) is None:
+                raise ValueError(
+                    f"{metric.label} can't be measured on this script, because it needs YUV video with an even size"
+                )
+        rate = f"{t.kbps:.0f} kb/s" if t.kbps is not None else "no bitrate"
+        scores = ", ".join(f"{m.label} {t.score(m):.2f}" for m, _ in self.target.minimums)
+        verdict = "reaches" if passes(t, self.target) else "is below"
+        place = " on other scenes" if check else ""
+        self.log(f"CRF {crf:g}{place}, {rate}, {scores} {verdict} {self.target}")
+        return t
+
+
+def run_search(trials: Trials, spec: JobSpec, area: Area | None = None) -> SearchResult:
+    """The search for spec's settings, from its CRF. Its search.json is written after every try, and once done."""
+    target, encoder = trials.target, spec.encoder.encoder
+    result = SearchResult(
+        percent=trials.percent,
+        metric=target.metric,
+        target=target.value,
+        start=spec.encoder.crf,
+        encoder=encoder.label,
+        frames=trials.frames,
+        total_frames=trials.total,
+        key=search_key(spec, trials.plan, trials.app),
+        started=datetime.now().isoformat(timespec="seconds"),
+        also={m.value: v for m, v in target.also},
+        step=step_of(encoder),
+    )
+    path = (area.home if area is not None else search_dir(spec)) / RESULT
+    write_json(path, result.to_json())
+    while (crf := next_crf(result.tries, target, spec.encoder.crf, encoder)) is not None:
+        result.tries.append(trials.attempt(spec, crf, area=area))
+        write_json(path, result.to_json())
+    crf = answer(result.tries, target)
+    result.crf = crf
+    result.exact = crf is not None and any(t.crf == crf + result.step and not passes(t, target) for t in result.tries)
+    result.check_frames = trials.check_frames
+    while trials.check_frames and crf is not None and len(result.checks) < CHECKS:
+        t = trials.attempt(spec, crf, check=True, area=area)
+        result.checks.append(t)
+        result.crf, result.checked = crf, passes(t, target)
+        write_json(path, result.to_json())
+        if result.checked:
+            break
+        crf = lower_crf(t, result.tries, target, encoder)
+    result.done = True
+    write_json(path, result.to_json())
+    return result
+
+
 def search(
     spec: JobSpec,
     plan: Plan,
@@ -330,84 +445,22 @@ def search(
     log: Callable[[str], None],
     cvvdp: metrics.Gpu = metrics.NO_GPU,
 ) -> SearchResult:
-    """The search, its tries run by run(steps, try number) (their records go to records); the script info step
-    (sample.prepare_steps) has run. cvvdp: the GPU for CVVDP, which is measured when the target asks for it.
-    search.json is written after every try, and once done."""
+    """The search of a job's CRF (Trials' arguments)."""
     check(spec)
-    found = info.read(spec.job_dir / info.SCRIPT_INFO)
-    if found is None:
-        raise ValueError("The script's frame count isn't known yet, because its info step hasn't run")
-    v = plan.source.video
-    source_fps = frame_rate(v.default_duration_ns) if v is not None and v.default_duration_ns else None
-    sel = sample.selection(found, percent, source_fps)
-    fps = found.fps or source_fps
-    result = SearchResult(
-        percent=percent,
-        metric=target.metric,
-        target=target.value,
-        start=spec.encoder.crf,
-        encoder=spec.encoder.encoder.label,
-        frames=sel.frames(found.frames),
-        total_frames=found.frames,
-        key=search_key(spec, plan, app),
-        started=datetime.now().isoformat(timespec="seconds"),
-        also={m.value: v for m, v in target.also},
-        step=step_of(spec.encoder.encoder),
-    )
-    _write(spec, result)
-    gpu = cvvdp if target.needs_gpu else metrics.NO_GPU
+    trials = Trials(spec, plan, app, container, percent, target, records, run, log, cvvdp)
+    return run_search(trials, spec)
 
-    def attempt(crf: float, check: bool, frames: int) -> Try:
-        where = try_place(spec, crf, check)
-        where.home.mkdir(parents=True, exist_ok=True)  # the shared script step made only the first
-        steps = try_steps(spec, plan, app, container, percent, crf, gpu, thin=target.thin, check=check)
-        run(steps, len(result.tries) + len(result.checks))
-        t = read_try(spec, crf, frames, found.frames, fps, records, where)
-        for metric, _ in target.minimums:
-            if t.score(metric) is None and metric.needs_gpu:
-                raise ValueError(f"CVVDP can't be measured: {t.cvvdp_error or 'it needs a GPU'}")
-            if t.score(metric) is None:
-                raise ValueError(
-                    f"{metric.label} can't be measured on this script, because it needs YUV video with an even size"
-                )
-        rate = f"{t.kbps:.0f} kb/s" if t.kbps is not None else "no bitrate"
-        scores = ", ".join(f"{m.label} {t.score(m):.2f}" for m, _ in target.minimums)
-        verdict = "reaches" if passes(t, target) else "is below"
-        place = " on other scenes" if check else ""
-        log(f"CRF search: CRF {crf:g}{place}, {rate}, {scores} {verdict} {target}")
-        return t
 
-    while (crf := next_crf(result.tries, target, spec.encoder.crf, spec.encoder.encoder)) is not None:
-        result.tries.append(attempt(crf, False, result.frames))
-        _write(spec, result)
-    crf = answer(result.tries, target)
-    result.crf = crf
-    result.exact = crf is not None and any(t.crf == crf + result.step and not passes(t, target) for t in result.tries)
-    unseen = sample.check_selection(sel, percent)
-    if unseen is not None and unseen.frames(found.frames):
-        result.check_frames = unseen.frames(found.frames)
-        while crf is not None and len(result.checks) < CHECKS:
-            t = attempt(crf, True, result.check_frames)
-            result.checks.append(t)
-            result.crf, result.checked = crf, passes(t, target)
-            _write(spec, result)
-            if result.checked:
-                break
-            crf = lower_crf(t, result.tries, target, spec.encoder.encoder)
-    result.done = True
-    _write(spec, result)
-    return result
+def read_tries(data: list[dict]) -> list[Try]:
+    known = {f.name for f in fields(Try)}
+    return [Try(**{k: v for k, v in t.items() if k in known}) for t in data]
 
 
 def read_result(spec: JobSpec) -> SearchResult | None:
     """The job's last search (or the one running), None without one or one that can't be read."""
     try:
         data = json.loads((search_dir(spec) / RESULT).read_text(encoding="utf-8"))
-        known = {f.name for f in fields(Try)}
-        tries, checks = (
-            [Try(**{k: v for k, v in t.items() if k in known}) for t in data.get(name, [])]
-            for name in ("tries", "checks")
-        )
+        tries, checks = (read_tries(data.get(name, [])) for name in ("tries", "checks"))
         names = {f.name for f in fields(SearchResult)} - {"tries", "checks", "metric"}
         rest = {k: data[k] for k in names if k in data}
         return SearchResult(metric=Metric(data["metric"]), tries=tries, checks=checks, **rest)

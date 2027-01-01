@@ -148,6 +148,8 @@ async function fixture(page: Page, empty = false) {
     sample_error: '',
     searching: false,
     search_error: '',
+    optimizing: false,
+    optimize_error: '',
     audio: [],
     subs: 0,
     issues: [],

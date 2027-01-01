@@ -19,6 +19,7 @@
   import NameSettings from './NameSettings.svelte'
   import SampleCard from './SampleCard.svelte'
   import CrfSearchCard from './CrfSearchCard.svelte'
+  import OptimizeCard from './OptimizeCard.svelte'
   import CommandList from './CommandList.svelte'
   import { videoView } from '../lib/videoView.svelte'
   import CheckIcon from '@lucide/svelte/icons/check'
@@ -389,6 +390,13 @@
                 {editable}
                 onapply={(crf) => job && save({ encoder: { ...job.spec.encoder, crf } })}
               />
+              {#if ['x264', 'x265'].includes(job.spec.encoder.encoder)}
+                <OptimizeCard
+                  {job}
+                  {editable}
+                  onapply={(options, crf) => job && save({ encoder: { ...job.spec.encoder, options, crf } })}
+                />
+              {/if}
             {/if}
             <p class="text-sm text-muted-foreground">
               Every command this job runs, and the encodes to edit, are on the

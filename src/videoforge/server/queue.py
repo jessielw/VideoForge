@@ -81,7 +81,7 @@ from videoforge.core.naming import NamePolicy
 from videoforge.core.notify import Sender, send as notify_send
 from videoforge.core.original import find_original
 from videoforge.core.path_map import Access, Outgoing, Unreachable
-from videoforge.core.pipeline import claims, crfsearch, edits
+from videoforge.core.pipeline import claims, crfsearch, edits, optimize
 from videoforge.core.pipeline.build import (
     JobSteps,
     auto_crop,
@@ -242,8 +242,10 @@ class Entry:
     # doesn't read its settings; not runnable until it's done, as for a test encode)
     scanning: bool = False
     sample_error: str = ""
-    search: crfsearch.Target | None = None  # the lane's sample is a CRF search for it (core/pipeline/crfsearch.py)
+    # the lane's sample is a CRF search for it (core/pipeline/crfsearch.py), or the optimizer (optimize.py)
+    search: crfsearch.Target | optimize.Goal | None = None
     search_error: str = ""
+    optimize_error: str = ""
     # Held by whatever may build the source's index: the index lane, auto-crop, and a preview request
     # for a clip the preview worker doesn't hold yet. Two processes never index one source at once.
     # Every job on the source shares it (JobQueue._attach): they share the work folder.
@@ -2602,27 +2604,33 @@ class JobQueue:
         self._queue_changed()
         return taken
 
-    def sample(self, job_id: str, percent: int, search: crfsearch.Target | None = None) -> bool:
+    def sample(self, job_id: str, percent: int, search: crfsearch.Target | optimize.Goal | None = None) -> bool:
         """A test encode of the job (core/pipeline/sample.py): first in the index lane, which indexes it if it
         has to, then encodes percent of the video. The job is locked meanwhile, but its preview opens once it's
         indexed (one waiting in the lane moves up). With search, a CRF search for that target instead
-        (core/pipeline/crfsearch.py; ValueError for a job that doesn't encode at a CRF). False for a job that
+        (core/pipeline/crfsearch.py; ValueError for a job that doesn't encode at a CRF), or the settings optimizer
+        (optimize.py; x264 and x265 only). False for a job that
         reuses an encode, has no plan yet, or is queued, running or being indexed. During its field scan it follows
         the scan."""
         percents = PERCENTS if search is None else (QUICK, *PERCENTS)
         if percent not in percents:
             raise ValueError(f"percent: one of {', '.join(map(str, percents))}")
-        if search is not None and search.needs_gpu and not (gpu := self.cvvdp_gpu()):
+        target = search.target if isinstance(search, optimize.Goal) else search
+        if target is not None and target.needs_gpu and not (gpu := self.cvvdp_gpu()):
             raise ValueError(f"CVVDP needs a GPU: {gpu.error}")
         with self._lock:
             e = self.get(job_id)
-            if search is not None:
+            if isinstance(search, optimize.Goal):
+                optimize.check(e.spec)
+            elif search is not None:
                 crfsearch.check(e.spec)
             if e.plan is None or e.probe_error or e.busy or e.indexing or e.cropping or e.sampling:
                 return False
             e.sample_percent, e.search = percent, search
             if search is None:
                 e.sample_error = ""
+            elif isinstance(search, optimize.Goal):
+                e.optimize_error = ""
             else:
                 e.search_error = ""
             if e.scanning:  # the lane is on the job: _index reads it when the scan ends
@@ -2970,19 +2978,21 @@ class JobQueue:
         self,
         e: Entry,
         percent: int,
-        target: crfsearch.Target,
+        wanted: crfsearch.Target | optimize.Goal,
         log: Callable[[str], None],
         progress: ProgressFn,
         on_record: Callable,
     ) -> None:
-        """The lane's CRF search of an indexed job: the script's info, then the tries (each a sample with its
-        quality score, their records the job's, so a CRF tried before is reused). The result goes to
-        search.json, after every try too; a failure to e.search_error."""
+        """The lane's CRF search of an indexed job, or its settings optimizer: the script's info, then the tries (each
+        a sample with its quality score, their records the job's, so one made before is reused). The result goes to
+        search.json or optimize.json, after every try too; a failure to e.search_error or e.optimize_error."""
         error = ""
-        self._queue_event("search.started", e, percent=percent, metric=target.metric.value, target=target.value)
-        log(
-            f"### {_variant(e)}: CRF search for {target}, {amount(percent)} ({datetime.now().isoformat(timespec='seconds')})"
-        )
+        goal, target = (wanted, wanted.target) if isinstance(wanted, optimize.Goal) else (None, wanted)
+        what, event = ("Optimizer", "optimize") if goal is not None else ("CRF search", "search")
+        most = goal.budget if goal is not None else crfsearch.MAX_TRIES + crfsearch.CHECKS
+        self._queue_event(f"{event}.started", e, percent=percent, metric=target.metric.value, target=target.value)
+        started = datetime.now().isoformat(timespec="seconds")
+        log(f"### {_variant(e)}: {what} for {target}, {amount(percent)} ({started})")
         try:
             with self._lock:
                 if e.plan is None:
@@ -3002,36 +3012,44 @@ class JobQueue:
             run(prepare_steps(spec, plan, app), progress=progress)
 
             def run_try(steps: list[Step], n: int) -> None:
-                def tried(p: StepProgress) -> None:  # the tries share the bar, MAX_TRIES at most
-                    label = f"CRF search, try {n + 1}: {p.step.label}"
-                    overall = (n + p.overall) / (crfsearch.MAX_TRIES + crfsearch.CHECKS)
+                def tried(p: StepProgress) -> None:  # the tries share the bar, as many as there can be
+                    label = f"{what}, try {n + 1}: {p.step.label}"
+                    overall = min(1.0, (n + p.overall) / most)
                     progress(replace(p, step=replace(p.step, label=label), overall=overall, eta=None))
 
                 run(steps, progress=tried)
                 self._changed(e)  # the try shows on the job
 
             gpu = self.cvvdp_gpu() if target.needs_gpu else NO_GPU
-            result = crfsearch.search(spec, plan, app, container, percent, target, e.state.steps, run_try, log, gpu)
-            if result.crf is None:
-                log(f"CRF search: no CRF tried reaches {target} (the lowest: {min(t.crf for t in result.tries):g})")
+            if goal is not None:
+                optimize.optimize(spec, plan, app, container, percent, goal, e.state.steps, run_try, log, gpu)
             else:
+                result = crfsearch.search(spec, plan, app, container, percent, target, e.state.steps, run_try, log, gpu)
                 found = crfsearch.answer(result.tries, target)
-                log(f"CRF search: CRF {found:g} is the highest that reaches {target}")
-                if result.checked:
-                    log(f"CRF search: CRF {result.crf:g} reaches it on other scenes too")
-                elif result.checked is not None:
-                    log(f"CRF search: on other scenes not even CRF {result.crf:g} reaches it")
+                if found is None:
+                    lowest = min(t.crf for t in result.tries)
+                    log(f"CRF search: no CRF tried reaches {target} (the lowest: {lowest:g})")
+                else:
+                    log(f"CRF search: CRF {found:g} is the highest that reaches {target}")
+                    if result.checked:
+                        log(f"CRF search: CRF {result.crf:g} reaches it on other scenes too")
+                    elif result.checked is not None:
+                        log(f"CRF search: on other scenes not even CRF {result.crf:g} reaches it")
         except Cancelled:
             error = "Cancelled"
         except (ToolError, OSError, ValueError) as ex:
             error = str(ex)
         except Exception as ex:  # a bug must not stop the lane
-            logger.exception("%s: CRF search raised", e.spec.name)
+            logger.exception("%s: %s raised", e.spec.name, what)
             error = f"{type(ex).__name__}: {ex}"
-        log(f"{e.spec.name}: CRF search " + (f"failed ({error})" if error else "done"))
-        self._queue_event("search.finished", e, error=error or None)
+        log(f"{e.spec.name}: {what} " + (f"failed ({error})" if error else "done"))
+        self._queue_event(f"{event}.finished", e, error=error or None)
         with self._lock:
-            e.search_error = "" if error == "Cancelled" else error
+            said = "" if error == "Cancelled" else error
+            if goal is not None:
+                e.optimize_error = said
+            else:
+                e.search_error = said
 
     def _versions(self, names: Sequence[str]) -> dict[str, str]:
         return self.services.versions(self.app.tools, names) if self.services.versions else {}

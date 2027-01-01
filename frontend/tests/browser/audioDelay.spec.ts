@@ -57,6 +57,8 @@ async function fixture(page: Page, delay: number, correction = 0, title = '', tr
     sample_error: '',
     searching: false,
     search_error: '',
+    optimizing: false,
+    optimize_error: '',
     audio: [],
     subs: 0,
     issues: [],

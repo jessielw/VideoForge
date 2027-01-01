@@ -488,6 +488,16 @@ export const api = {
     target: number,
     also: Partial<Record<SearchMetric, number>> = {},
   ) => post<QueueState & { taken: boolean }>('/api/queue/search', { id, percent, metric, target, also }),
+  // The settings optimizer for that target: budget encodes at most; psy: the settings that keep grain too
+  optimize: (
+    id: string,
+    percent: number,
+    metric: SearchMetric,
+    target: number,
+    also: Partial<Record<SearchMetric, number>>,
+    budget: number,
+    psy: boolean,
+  ) => post<QueueState & { taken: boolean }>('/api/queue/optimize', { id, percent, metric, target, also, budget, psy }),
 
   clipInfo: (id: string, stage: PreviewStage) => get<ClipInfo>(`/api/jobs/${id}/video/info?stage=${stage}`),
   frameUrl: (id: string, n: number, stage: PreviewStage, version: number, fmt: 'jpeg' | 'png' = 'jpeg') =>

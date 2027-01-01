@@ -11,8 +11,8 @@ from pydantic import ValidationError
 
 from videoforge.core.execute.control import Priority
 from videoforge.core.idle import IdleStart
-from videoforge.core.pipeline import crfsearch
-from videoforge.core.pipeline.sample import DEFAULT_PERCENT
+from videoforge.core.pipeline import crfsearch, optimize
+from videoforge.core.pipeline.sample import DEFAULT_PERCENT, QUICK
 from videoforge.server.queue import JobQueue
 
 router = APIRouter(prefix="/api/queue")
@@ -252,8 +252,27 @@ def search(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]
     that doesn't encode at a CRF, or a CVVDP one without a GPU for it."""
     q = queue_of(request)
     try:
-        goal = _goal(body)
+        goal: crfsearch.Target | optimize.Goal = _goal(body)
         taken = q.sample(str(body.get("id")), int(body.get("percent", DEFAULT_PERCENT)), goal)
+    except KeyError:
+        raise HTTPException(404, f"No job {body.get('id')}") from None
+    except (TypeError, ValueError) as ex:
+        raise HTTPException(422, str(ex)) from None
+    return {**q.queue_state(), "taken": taken}
+
+
+@router.post("/optimize")
+def optimize_settings(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
+    """The settings optimizer of job `id` (core/pipeline/optimize.py): /search's `percent`, `metric`, `target` and
+    `also`, the encodes it may take (`budget`: 12 or 24) and whether it tries the settings that keep grain too (`psy`).
+    The queue's state, plus `taken` as for /sample; 422 as for /search, and for an encoder other than x264 and x265."""
+    q = queue_of(request)
+    try:
+        budget = int(body.get("budget", optimize.BUDGETS[0]))
+        if budget not in optimize.BUDGETS:
+            raise ValueError(f"budget: one of {', '.join(map(str, optimize.BUDGETS))}")
+        goal = optimize.Goal(_goal(body), budget, bool(body.get("psy")))
+        taken = q.sample(str(body.get("id")), int(body.get("percent", QUICK)), goal)
     except KeyError:
         raise HTTPException(404, f"No job {body.get('id')}") from None
     except (TypeError, ValueError) as ex:

@@ -1,13 +1,14 @@
 <script lang="ts">
   // The Encoder tab's CRF search (core/pipeline/crfsearch.py): the test encode (SampleCard) at several CRFs, each
   // scored against the encoder's input, for the highest CRF whose score still reaches a target. It runs in the
-  // index lane like the test encode; each try shows as it ends, and Use puts the CRF found on the job. The metric,
-  // its targets and the percent are kept in the browser.
+  // index lane like the test encode; each try shows as it ends, and Use puts the CRF found on the job. What it
+  // looks for is lib/searchGoal's, which the settings optimizer (OptimizeCard) uses too.
   import { toast } from 'svelte-sonner'
   import { api } from '../lib/api'
   import { app } from '../lib/state.svelte'
   import { saves } from '../lib/saves'
   import { duration } from '../lib/format'
+  import { goalText, reaches, searchGoal as goal } from '../lib/searchGoal.svelte'
   import { QUICK_SAMPLE, SAMPLE_PERCENTS, type JobDetail, type SearchMetric, type SearchTry } from '../lib/types'
   import CheckIcon from '@lucide/svelte/icons/check'
   import CrosshairIcon from '@lucide/svelte/icons/crosshair'
@@ -21,56 +22,10 @@
 
   let { job, editable, onapply }: { job: JobDetail; editable: boolean; onapply: (crf: number) => void } = $props()
 
-  // fallback: the target until one is typed; gpu: offered with a GPU for it
-  const METRICS: { value: SearchMetric; label: string; unit: string; fallback: number; gpu?: boolean }[] = [
-    { value: 'ssimulacra2', label: 'SSIMULACRA2', unit: '', fallback: 80 },
-    { value: 'ssimulacra2_p5', label: 'SSIMULACRA2, worst 5%', unit: '', fallback: 70 },
-    { value: 'xpsnr', label: 'XPSNR', unit: ' dB', fallback: 42 },
-    { value: 'cvvdp', label: 'CVVDP', unit: '', fallback: 9.6, gpu: true },
-    { value: 'cvvdp_worst', label: 'CVVDP, worst block', unit: '', fallback: 9.55, gpu: true },
-  ]
-  // Other scores' minimums, offered next to some targets
-  const MINIMUMS: { value: SearchMetric; label: string; next: SearchMetric[]; on: boolean }[] = [
-    { value: 'ssimulacra2', label: 'SSIMULACRA2 at least', next: ['cvvdp', 'cvvdp_worst'], on: true },
-    { value: 'cvvdp_worst', label: 'worst block at least', next: ['cvvdp'], on: false },
-  ]
-  type Minimum = { on?: boolean; value?: number }
-  // { metric, percent, targets: { [metric]: number }, also: { [metric]: Minimum } }
-  const KEY = 'videoforge.crfSearch'
   const MAX_TRIES = 8 // crfsearch.MAX_TRIES
 
-  type Saved = {
-    metric: SearchMetric
-    percent: number
-    targets: Partial<Record<SearchMetric, number>>
-    also: Partial<Record<SearchMetric, Minimum>>
-  }
-  const saved = readSaved()
-  let wanted = $state<SearchMetric>(saved.metric)
-  let percent = $state(saved.percent)
-  let targets = $state(saved.targets)
-  let also = $state(saved.also)
   let starting = $state(false)
-
-  let gpu = $state('') // what CVVDP runs on; '' without one
-  $effect(() => {
-    api.cvvdp().then(
-      (found) => (gpu = found.gpu ?? ''),
-      () => {}, // CVVDP isn't offered
-    )
-  })
-  const offered = $derived(METRICS.filter((m) => !m.gpu || gpu))
-  const metric = $derived<SearchMetric>(offered.some((m) => m.value === wanted) ? wanted : 'ssimulacra2')
-  const info = $derived(METRICS.find((m) => m.value === metric) ?? METRICS[0])
-  const target = $derived(targets[metric] ?? info.fallback)
-  const minimums = $derived(
-    MINIMUMS.filter((m) => m.next.includes(metric)).map((m) => ({
-      ...m,
-      on: also[m.value]?.on ?? m.on,
-      // the worst block's follows the target until one is typed
-      min: also[m.value]?.value ?? (m.value === 'cvvdp_worst' ? Math.round((target - 0.05) * 100) / 100 : 70),
-    })),
-  )
+  $effect(() => goal.findGpu())
   const live = $derived(app.jobs.find((j) => j.id === job.id)) // live status and progress
   const status = $derived(live?.status ?? job.status)
   const mine = $derived(!!live?.searching) // the lane's test encode for the job is this search
@@ -85,63 +40,13 @@
   const withXpsnr = $derived(tries.some((t) => t.xpsnr != null))
   const checks = $derived(r?.checks ?? [])
   const best = $derived(Math.max(...tries.filter(passes).map((t) => t.crf))) // before the check
-  const goal = $derived(
-    r ? [[r.metric, r.target] as const, ...Object.entries(r.also ?? {})].map(([m, v]) => named(m, v)).join(', ') : '',
-  )
-
-  function named(metric: string, value: number): string {
-    const m = METRICS.find((m) => m.value === metric) ?? METRICS[0]
-    return `${m.label} ${value}${m.unit}`
-  }
-
-  function readSaved(): Saved {
-    const fallback: Saved = { metric: 'ssimulacra2', percent: QUICK_SAMPLE, targets: {}, also: {} }
-    try {
-      const v = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-      if (!v || typeof v !== 'object') return fallback
-      return {
-        metric: METRICS.some((m) => m.value === v.metric) ? v.metric : fallback.metric,
-        percent: [QUICK_SAMPLE, ...SAMPLE_PERCENTS].includes(v.percent) ? v.percent : fallback.percent,
-        targets: v.targets && typeof v.targets === 'object' ? v.targets : {},
-        also: v.also && typeof v.also === 'object' ? v.also : {},
-      }
-    } catch {
-      return fallback // storage blocked, or not ours
-    }
-  }
-
-  function keep() {
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ metric: wanted, percent, targets, also }))
-    } catch {
-      /* storage blocked */
-    }
-  }
-
-  function setTarget(v: number) {
-    if (!Number.isFinite(v)) return
-    wanted = metric
-    targets = { ...targets, [metric]: v }
-    keep()
-  }
-
-  function setMinimum(m: SearchMetric, change: Minimum) {
-    if (change.value !== undefined && !Number.isFinite(change.value)) return
-    also = { ...also, [m]: { ...also[m], ...change } }
-    keep()
-  }
+  const target = $derived(r ? goalText(r) : '')
 
   async function run() {
     starting = true
     try {
       await saves.flush()
-      const res = await api.search(
-        job.id,
-        percent,
-        metric,
-        target,
-        Object.fromEntries(minimums.filter((m) => m.on).map((m) => [m.value, m.min])),
-      )
+      const res = await api.search(job.id, goal.percent, goal.metric, goal.target, goal.also)
       if (!res.taken)
         toast.info('No CRF search', {
           description:
@@ -164,11 +69,7 @@
   }
 
   function passes(t: SearchTry): boolean {
-    if (!r) return false
-    return [[r.metric, r.target] as const, ...Object.entries(r.also ?? {})].every(([m, min]) => {
-      const v = t[m as SearchMetric]
-      return v != null && v >= min
-    })
+    return !!r && reaches(t, r)
   }
 </script>
 
@@ -209,30 +110,24 @@
     <div class="flex flex-wrap items-center gap-2">
       <NativeSelect
         aria-label="Score to reach"
-        value={metric}
-        onchange={(e) => {
-          wanted = e.currentTarget.value as SearchMetric
-          keep()
-        }}
+        value={goal.metric}
+        onchange={(e) => goal.setMetric(e.currentTarget.value as SearchMetric)}
       >
-        {#each offered as m (m.value)}<option value={m.value}>{m.label}</option>{/each}
+        {#each goal.offered as m (m.value)}<option value={m.value}>{m.label}</option>{/each}
       </NativeSelect>
       <span class="text-sm text-muted-foreground">≥</span>
       <Input
         class="w-20"
         type="number"
         aria-label="Target score"
-        step={info.gpu ? 0.05 : 0.5}
-        value={target}
-        onchange={(e) => setTarget(e.currentTarget.valueAsNumber)}
+        step={goal.info.gpu ? 0.05 : 0.5}
+        value={goal.target}
+        onchange={(e) => goal.setTarget(e.currentTarget.valueAsNumber)}
       />
       <NativeSelect
         aria-label="How much of the video"
-        value={percent}
-        onchange={(e) => {
-          percent = +e.currentTarget.value
-          keep()
-        }}
+        value={goal.percent}
+        onchange={(e) => goal.setPercent(+e.currentTarget.value)}
       >
         <option value={QUICK_SAMPLE}>Quick, 18 scenes</option>
         {#each SAMPLE_PERCENTS as v (v)}<option value={v}>{v}%</option>{/each}
@@ -243,12 +138,12 @@
         </Button>
       </Tip>
     </div>
-    {#if minimums.length}
+    {#if goal.minimums.length}
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        {#each minimums as m (m.value)}
+        {#each goal.minimums as m (m.value)}
           <div class="flex items-center gap-2">
             <label class="flex items-center gap-2">
-              <Checkbox checked={m.on} onCheckedChange={(on) => setMinimum(m.value, { on })} />{m.label}
+              <Checkbox checked={m.on} onCheckedChange={(on) => goal.setMinimum(m.value, { on })} />{m.label}
             </label>
             <Input
               class="w-20"
@@ -257,7 +152,7 @@
               step={m.value === 'ssimulacra2' ? 1 : 0.05}
               disabled={!m.on}
               value={m.min}
-              onchange={(e) => setMinimum(m.value, { value: e.currentTarget.valueAsNumber })}
+              onchange={(e) => goal.setMinimum(m.value, { value: e.currentTarget.valueAsNumber })}
             />
           </div>
         {/each}
@@ -265,7 +160,8 @@
     {/if}
     <p class="text-xs text-muted-foreground">
       SSIMULACRA2: 90 visually lossless, 80 very high, 70 high quality. XPSNR: higher is closer to the input.
-      {#if gpu}CVVDP (on {gpu}): 10 identical. Its targets are starting points: set the one that looks right to you.{/if}
+      {#if goal.gpu}CVVDP (on {goal.gpu}): 10 identical. Its targets are starting points: set the one that looks right
+        to you.{/if}
     </p>
   {/if}
   {#if error && !searching}<p class="text-xs text-destructive">The last CRF search failed: {error}</p>{/if}
@@ -275,7 +171,7 @@
       <div class="flex flex-wrap items-center gap-2 text-sm">
         {#if r.crf != null}
           <span>
-            <strong class="tabular-nums">CRF {best}</strong> is the highest that reaches {goal}{r.exact
+            <strong class="tabular-nums">CRF {best}</strong> is the highest that reaches {target}{r.exact
               ? ''
               : r.tries.length >= MAX_TRIES
                 ? ` (stopped after ${MAX_TRIES} tries, so a CRF between it and the lowest one that failed may also reach it)`
@@ -298,11 +194,11 @@
             </Tip>
           {/if}
         {:else}
-          <span>No CRF tried reaches {goal}, not even CRF {tries[0]?.crf}.</span>
+          <span>No CRF tried reaches {target}, not even CRF {tries[0]?.crf}.</span>
         {/if}
       </div>
     {:else if !searching && !waiting}
-      <p class="text-xs text-muted-foreground">Stopped after {r.tries.length} tries, for {goal}.</p>
+      <p class="text-xs text-muted-foreground">Stopped after {r.tries.length} tries, for {target}.</p>
     {/if}
     {#if tries.length}
       <div class="overflow-x-auto">
@@ -330,11 +226,11 @@
             {#each [...tries.map( (t) => ({ t, other: false }) ), ...checks.map( (t) => ({ t, other: true }) )] as { t, other } (`${other} ${t.crf}`)}
               <tr class={t.crf === r.crf ? 'font-medium text-primary' : passes(t) ? '' : 'text-muted-foreground'}>
                 <td class="py-0.5 pr-3">
-                  <Tip text={passes(t) ? `Reaches ${goal}` : `Below ${goal}`}>
+                  <Tip text={passes(t) ? `Reaches ${target}` : `Below ${target}`}>
                     {t.crf}{other ? ', other scenes' : ''}{#if passes(t)}<CheckIcon
                         class="ml-1 inline size-3.5 align-[-2px]"
                         role="img"
-                        aria-label={`Reaches ${goal}`}
+                        aria-label={`Reaches ${target}`}
                       />{/if}
                   </Tip>
                 </td>

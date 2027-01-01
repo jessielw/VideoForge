@@ -5,6 +5,7 @@ never imports VapourSynth):
     python -m videoforge.core.video.metrics [--cvvdp <block> [--on <gpu>]] [--every <n>] <reference.vpy> <encode.mkv>
                                             <out.json>
     python -m videoforge.core.video.metrics --cvvdp-worker <gpu> <reference.vpy> <encode.mkv>  (--cvvdp starts them)
+    python -m videoforge.core.video.metrics --bframes <encode.mkv> <out.json>   (the optimizer does, for x264 and x265)
     python -m videoforge.core.video.metrics --gpus                                             (list_gpus() does)
     python -m videoforge.core.video.metrics --speed <gpu>                                      (find_gpu() does)
 
@@ -571,6 +572,35 @@ def _work(argv: list[str]) -> None:
         say(error=_plain(e))
 
 
+def bframe_shares(types: str) -> list[float]:
+    """The encoders' "consecutive B-frames" statistic, from the frames' types in display order ("IBBPBP"): the percent
+    of the frames in runs of 0, 1, 2... B-frames with the I or P they lead to."""
+    counts: dict[int, int] = {}
+    run = total = 0
+    for kind in types.upper():
+        if kind == "B":
+            run += 1
+            continue
+        counts[run] = counts.get(run, 0) + run + 1
+        total += run + 1
+        run = 0
+    return [100 * counts.get(n, 0) / total for n in range(max(counts) + 1)] if total else []
+
+
+def _bframes(mkv: Path, out: Path) -> None:
+    from videoforge.core.video.script import encoded_script
+    from videoforge.core.video.vs import load_clip
+
+    clip = load_clip(encoded_script(mkv, mkv.parent))
+    progress = _Progress(sys.stdout, clip.num_frames)
+    types = ""
+    for frame in clip.frames(close=True):
+        kind = frame.props.get("_PictType", "?")
+        types += kind.decode() if isinstance(kind, bytes) else str(kind)
+        progress.add(1)
+    out.write_text(json.dumps({"shares": bframe_shares(types)}), encoding="utf-8")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m videoforge.core.video.metrics")
     parser.add_argument(
@@ -584,6 +614,13 @@ def main() -> None:
     argv = sys.argv[1:]
     if argv[:1] == ["--cvvdp-worker"] and len(argv) == 4:
         _work(argv)
+        return
+    if argv[:1] == ["--bframes"] and len(argv) == 3:
+        try:
+            _bframes(Path(argv[1]), Path(argv[2]))
+        except Exception as e:  # the message is the step's error
+            print(e, file=sys.stderr)
+            sys.exit(1)
         return
     if (argv[:1], len(argv)) in ((["--gpus"], 1), (["--speed"], 2)):
         _child(argv)

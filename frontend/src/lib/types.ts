@@ -231,6 +231,8 @@ export interface JobSummary {
   sample_error: string // the last test encode failed: why
   searching: boolean // the index lane's test encode for the job is a CRF search
   search_error: string // the last CRF search failed: why
+  optimizing: boolean // ... or the settings optimizer
+  optimize_error: string
   audio: string[]
   subs: number
   // the source at a glance (null before the probe); hdr: "DV 7.6 FEL", "HDR10+", "HDR10", "HLG"
@@ -635,6 +637,7 @@ export interface JobDetail extends JobSummary {
   target: SizeBudget | null // where a 2-pass target size goes (null without one, or until planned)
   sample: SampleResult | null // the last test encode (core/pipeline/sample.py)
   search: SearchResult | null // the last CRF search, or the one running (core/pipeline/crfsearch.py)
+  optimized?: OptimizeResult | null // the last settings optimizer, or the one running (core/pipeline/optimize.py)
   compare: { encode: boolean; sample: boolean; filters: boolean } // what the Video tab can compare the script's frames with (filters: without them)
   field_scan?: FieldScanView | null // the source's field scan (lib/fieldScan.ts); null when it gets none
 }
@@ -691,6 +694,33 @@ export interface SearchTry {
   xpsnr: number | null
   cvvdp?: number | null
   cvvdp_worst?: number | null
+}
+
+// The settings optimizer: one setting changed at a time, compared at the same score (POST /api/queue/optimize)
+export interface OptimizeResult {
+  percent: number
+  metric: SearchMetric
+  target: number
+  also: Partial<Record<SearchMetric, number>>
+  budget: number
+  psy: boolean
+  encoder: string
+  frames: number // the sample's
+  total_frames: number
+  started: string // ISO time
+  baseline: SearchTry | null // the job's settings at the CRF they need
+  variants: { label: string; options: Record<string, string>; result: SearchTry; gain: number; kept: boolean }[]
+  skipped: string[] // settings the extra arguments set
+  done: boolean
+  changes: Record<string, string> // the winner's settings that differ: new value
+  was: Record<string, string>
+  options: Record<string, string> | null // for the job's encoder; null: keep what it has
+  crf: number | null
+  winner: SearchTry | null
+  saving: number | null // 0.03: 3% smaller; null: nothing was kept
+  unseen: boolean // the saving is on scenes no try saw
+  checked: boolean | null // the winner reaches the target there
+  current: boolean // the job is as it was for it, or has its settings
 }
 
 // A CRF search: the test encode at several CRFs, for the highest whose metric reaches target (POST /api/queue/search)

@@ -10,7 +10,7 @@ from typing import Any
 from videoforge.core import naming
 from videoforge.core.job import JobStatus, field_scan, track_defaults
 from videoforge.core.models import AudioTrack, Issue, Severity, SubTrack, track_key, with_copies
-from videoforge.core.pipeline import crfsearch
+from videoforge.core.pipeline import crfsearch, optimize
 from videoforge.core.pipeline.build import indexed, output_path
 from videoforge.core.pipeline.sample import MKV, read_result, sample_dir, sample_key
 from videoforge.core.plan_io import to_json
@@ -146,8 +146,10 @@ def summary(e: Entry, groups: Mapping[str, str] | None = None) -> dict[str, Any]
         "sample_waiting": e.sample_percent is not None and not e.sampling,  # in the lane for a test encode
         "queue_after_crop": e.queue_after_crop,  # queued with its auto crop pending: queued once it's cropped
         "sample_error": e.sample_error,
-        "searching": e.search is not None,  # the lane's test encode is a CRF search
+        "searching": isinstance(e.search, crfsearch.Target),  # the lane's test encode is a CRF search
         "search_error": e.search_error,
+        "optimizing": isinstance(e.search, optimize.Goal),  # ... or the settings optimizer
+        "optimize_error": e.optimize_error,
         "audio": [f"{a.title} ({a.language})" for a in e.plan.audio] if e.plan else [],
         "subs": len(e.plan.subs) if e.plan else 0,
         "source_facts": source_facts(e),
@@ -210,6 +212,7 @@ def detail(e: Entry, queue: JobQueue) -> dict[str, Any]:
     out["target"] = None  # where a 2-pass target size goes, and the bitrate it leaves the video
     out["sample"] = None  # the last test encode (core/pipeline/sample.py)
     out["search"] = None  # the last CRF search, or the one running (core/pipeline/crfsearch.py)
+    out["optimized"] = None  # the last settings optimizer, or the one running (core/pipeline/optimize.py)
     # What the Video tab can compare the script's frames with: the encoded output (a done run's), the sample, or
     # the script without its filters.
     out["compare"] = {
@@ -243,6 +246,8 @@ def detail(e: Entry, queue: JobQueue) -> dict[str, Any]:
             out["compare"]["sample"] = True
         if e.spec.encodes_video and (found := crfsearch.read_result(e.spec)) is not None:
             out["search"] = found.to_json() | {"current": found.key == crfsearch.search_key(e.spec, e.plan, app)}
+        if e.spec.encodes_video and (best := optimize.read_result(e.spec)) is not None:
+            out["optimized"] = best.to_json() | {"current": optimize.current(best, e.spec, e.plan, app)}
     if e.probed is not None:
         src = e.probed.source
         tracks = [*src.audio, *e.probed.external_audio, *src.subs, *e.probed.external_subs]

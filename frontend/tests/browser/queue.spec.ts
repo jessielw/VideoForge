@@ -3,6 +3,18 @@ import AxeBuilder from '@axe-core/playwright'
 import type { JobDetail, JobSummary, Status, Template, Tracks, VideoColor, VideoHdr } from '../../src/lib/types.ts'
 import { authStatus } from './authStatus.ts'
 
+const PLAN: JobDetail['plan'] = {
+  encode_path: null,
+  resolution: '1080p',
+  original_language: '',
+  chapters_path: null,
+  audio: [],
+  subs: [],
+  burn: null,
+  issues: [],
+  rule_set: 'manual',
+}
+
 async function queueFixture(
   page: Page,
   count = 10_000,
@@ -12,6 +24,7 @@ async function queueFixture(
   made: JobDetail['made'] = null,
   facts: (i: number) => JobSummary['source_facts'] = () => null,
   plan: JobDetail['plan'] = null,
+  optimized: JobDetail['optimized'] = null,
 ) {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -41,6 +54,8 @@ async function queueFixture(
     sample_error: '',
     searching: false,
     search_error: '',
+    optimizing: false,
+    optimize_error: '',
     audio: [],
     subs: 0,
   }))
@@ -57,6 +72,7 @@ async function queueFixture(
     target: null,
     sample,
     search,
+    optimized,
     compare: { encode: false, sample: !!sample, filters: false },
     spec: {
       id: job.id,
@@ -136,7 +152,7 @@ async function queueFixture(
     else if (path === '/api/jobs/apply-filters') json = { updated: request.postDataJSON().ids, skipped: {}, failed: {} }
     else if (path === '/api/jobs/remove') json = { removed: request.postDataJSON().ids, deleted: [], kept: {} }
     else if (path === '/api/queue/start') json = {}
-    else if (path === '/api/queue/search') json = { taken: true }
+    else if (path === '/api/queue/search' || path === '/api/queue/optimize') json = { taken: true }
     else if (path === '/api/queue/enqueue') json = { enqueued: request.postDataJSON().ids }
     else if (['/api/rule-sets', '/api/config/encoders', '/api/filter-presets'].includes(path)) json = []
     else if (path === '/api/settings') json = { output_dir: '', last_dir: '' }
@@ -453,17 +469,7 @@ test('a test encode shows its quality score only when it has one', async ({ page
 
 test('a CRF search offers CVVDP only with a GPU, and keeps the target typed for it', async ({ page }) => {
   let gpu = ''
-  const fixture = await queueFixture(page, 1, ['ready'], null, null, null, undefined, {
-    encode_path: null,
-    resolution: '1080p',
-    original_language: '',
-    chapters_path: null,
-    audio: [],
-    subs: [],
-    burn: null,
-    issues: [],
-    rule_set: 'manual',
-  })
+  const fixture = await queueFixture(page, 1, ['ready'], null, null, null, undefined, PLAN)
   await page.route('**/api/config/cvvdp', (route) => route.fulfill({ json: { gpu, error: gpu ? '' : 'No GPU' } }))
   const open = async () => {
     await page.goto('/#/queue/job-0')
@@ -509,6 +515,82 @@ test('a CRF search offers CVVDP only with a GPU, and keeps the target typed for 
   await expect(card.getByLabel('Target score')).toHaveValue('80')
   await expect(card.getByRole('checkbox')).toHaveCount(0)
   expect(fixture.errors).toEqual([])
+})
+
+test('the settings optimizer runs for the search target and puts what it found on the job', async ({
+  page,
+}, testInfo) => {
+  const tried = (crf: number, kbps: number, seconds: number) => ({
+    crf,
+    bytes: 1,
+    seconds,
+    kbps,
+    estimate_mb: 50,
+    ssimulacra2: 80.2,
+    ssimulacra2_p5: 72,
+    xpsnr: 44,
+  })
+  const optimized: JobDetail['optimized'] = {
+    percent: 0,
+    metric: 'ssimulacra2',
+    target: 80,
+    also: {},
+    budget: 24,
+    psy: false,
+    encoder: 'x265',
+    frames: 864,
+    total_frames: 172_800,
+    started: '2027-01-01T12:00:00',
+    baseline: tried(18, 2200, 21),
+    variants: [
+      { label: 'bframes 8', options: { bframes: '8' }, result: tried(18, 2100, 24), gain: 0.034, kept: true },
+      { label: 'qcomp 0.65', options: { qcomp: '0.65' }, result: tried(18, 2300, 24), gain: -0.021, kept: false },
+    ],
+    skipped: ['aq-mode'],
+    done: true,
+    changes: { bframes: '8' },
+    was: { bframes: '4' },
+    options: { bframes: '8' },
+    crf: 18.5,
+    winner: tried(18.5, 2050, 24),
+    saving: 0.031,
+    unseen: true,
+    checked: true,
+    current: true,
+  }
+  const fixture = await queueFixture(page, 1, ['ready'], null, null, null, undefined, PLAN, optimized)
+  await page.route('**/api/jobs/job-0', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback()
+    fixture.calls.push({ path: '/api/jobs/job-0', body: route.request().postDataJSON() })
+    await route.fulfill({ status: 409, json: { detail: 'not in this test' } })
+  })
+  await page.goto('/#/queue/job-0')
+  await page.getByRole('tab', { name: 'Encoder', exact: true }).click()
+  const card = page.getByRole('region', { name: 'Settings optimizer' })
+  await expect(card).toContainText(
+    "3.1% smaller for SSIMULACRA2 80, measured on scenes the tries didn't see: bframes 8 (was 4), at CRF 18.5.",
+  )
+  await expect(card).toContainText('Left alone, set in the extra arguments: aq-mode.')
+  await expect(card.getByRole('row', { name: /bframes 8/ })).toContainText('3.4% smaller')
+  await expect(card.getByRole('row', { name: /qcomp 0.65/ })).toContainText('2.1% larger')
+
+  // It looks for what the CRF search card says.
+  await page.getByRole('region', { name: 'CRF search' }).getByLabel('Target score').fill('82')
+  await page.getByRole('region', { name: 'CRF search' }).getByLabel('Target score').blur()
+  await expect(card).toContainText('for SSIMULACRA2 82, Quick sample')
+  await card.getByLabel(/Also try psy-rd/).click()
+  await expect(card).toContainText('These keep grain and sharpness.')
+  const axe = await new AxeBuilder({ page }).include('[aria-label="Settings optimizer"]').analyze()
+  expect(axe.violations).toEqual([])
+  await card.screenshot({ path: testInfo.outputPath('optimize.png') })
+  await card.getByRole('button', { name: 'Optimize again' }).click()
+  await expect
+    .poll(() => fixture.calls.find((c) => c.path === '/api/queue/optimize')?.body)
+    .toMatchObject({ id: 'job-0', percent: 0, metric: 'ssimulacra2', target: 82, also: {}, budget: 24, psy: true })
+  await card.getByRole('button', { name: 'Use these settings' }).click()
+  await expect
+    .poll(() => fixture.calls.find((c) => c.path === '/api/jobs/job-0')?.body)
+    .toMatchObject({ encoder: { options: { bframes: '8' }, crf: 18.5 } })
 })
 
 test('a CRF search lists its tries, marks the CRF found and puts it on the job', async ({ page }, testInfo) => {

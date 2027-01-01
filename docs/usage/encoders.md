@@ -103,6 +103,24 @@ The size is the sample's bitrate over the whole video. In our test film a Quick 
 
 A short sample scores differently from the whole video, and the scores compare with the encoder's input, not the source, so treat the CRF found as a starting point and check the encode by eye ([Compare](video.md#compare-frames)).
 
+## Settings optimizer
+
+**Settings optimizer**, under the CRF search, looks for x264 or x265 settings that give a smaller video at the same score. It uses the CRF search card's target and sample. Pick how many encodes it may take (12 or 24, the search's own included) and **Optimize**.
+
+1. It runs the [CRF search](#crf-search) with the job's settings.
+2. It changes one setting and encodes the sample once. From the search's tries it knows how much bitrate a score is worth, so it compares what this and the best settings so far need to reach the target. A change that saves bits only by looking worse gains nothing. One that saves 1% or more is kept, and the next one builds on it.
+3. It runs a CRF search with the settings it ended with, then compares the two sizes at the target. When the video is long enough, that's on scenes no try used.
+
+If the saving is under 1% there, or the target isn't reached, it says to keep your settings. Otherwise **Use these settings** puts them and their CRF on the job.
+
+Expect a few percent: in our two test films, at 1080p and CVVDP 9.6, it saved 4.2% (animation, x264) and 2.5% (film grain, x265) on scenes it hadn't used. The settings it picks can encode slower; the card shows each try's time.
+
+It tries `bframes`, `aq-mode`, `aq-strength`, `qcomp`, `mbtree` (x264) or `cutree` (x265), and `rc-lookahead`, in that order, so 12 encodes may not get to the last ones. For B-frames it first allows many, then counts how many the encoder used in a row: the limit is the first length, after the most common one, that under 5% of the frames use. It sets `b-adapt 2` with them. The preset never changes, and a setting in the extra arguments is left alone.
+
+**Also try psy-rd and deblock** (with `psy-rdoq` for x265) is off. Those settings keep grain and sharpness, which scores often count as error, so the optimizer tends to turn them down. Compare the picture by eye before you use the result.
+
+It runs in the index lane like the search. **Stop** keeps the tries, which are in `sample/optimize/`, and the next run reuses them.
+
 ## Options and extra arguments
 
 The color settings, the options, and the extra arguments are in **Advanced settings**, which starts closed. The browser remembers whether it's open; the job's Encoder tab, the preset manager, the template editor, and the Queue's batch panel share that choice. Closed, its title counts what in it differs from VideoForge's defaults: each option, the extra arguments, **Color from the source** turned off, and **Override the source's color** turned on, as in **Advanced settings (3)**. It counts warnings apart, such as an option the encoder's help doesn't list.
