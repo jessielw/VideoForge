@@ -18,6 +18,7 @@ def state(client) -> dict:
 def queued_job(client, tmp_path) -> str:
     make_files(tmp_path)
     (job,) = add(client, tmp_path)
+    wait_for(client, job, "ready", "warn")  # inspected in the background: not runnable before
     assert client.post("/api/queue/enqueue", json={"ids": [job]}).json()["enqueued"] == [job]
     return job
 
