@@ -706,7 +706,25 @@ export interface SearchAsked {
   verify: boolean // check on scenes the tries didn't see
 }
 
+// How the settings optimizer looks for it
+export interface OptimizeAsked {
+  budget: number // encodes at most
+  min_saving: number // percent a change has to save
+  sure: number // percent: how sure the result has to be to save anything; 0: don't ask
+  combos: number // tries at settings that nearly saved enough, together or again
+  settings: string[] // the ones to try
+}
+
 // The settings optimizer: one setting changed at a time, compared at the same score (POST /api/queue/optimize)
+export interface OptimizeVariant {
+  label: string // "aq-mode 3"
+  options: Record<string, string>
+  result: SearchTry
+  gain: number // against the best so far, both at the target; 0.03: 3% smaller
+  kept: boolean
+  least?: number | null // the gain it has for sure (90%, or what was asked for); null: not known
+}
+
 export interface OptimizeResult {
   percent: number
   metric: SearchMetric
@@ -714,13 +732,14 @@ export interface OptimizeResult {
   also: Partial<Record<SearchMetric, number>>
   budget: number
   gain: number // what a change had to save: 0.01 is 1%
+  sure?: number // how sure the result had to be to save anything: 0.9 is 90%; 0: not asked for
   settings: string[] // the ones it could try
   encoder: string
   frames: number // the sample's
   total_frames: number
   started: string // ISO time
   baseline: SearchTry | null // the job's settings at the CRF they need
-  variants: { label: string; options: Record<string, string>; result: SearchTry; gain: number; kept: boolean }[]
+  variants: OptimizeVariant[]
   skipped: string[] // settings the extra arguments set
   done: boolean
   changes: Record<string, string> // the winner's settings that differ: new value
@@ -729,6 +748,7 @@ export interface OptimizeResult {
   crf: number | null
   winner: SearchTry | null
   saving: number | null // 0.03: 3% smaller; null: nothing was kept
+  least?: number | null // the saving it has for sure
   unseen: boolean // the saving is on scenes no try saw
   checked: boolean | null // the winner reaches the target there
   current: boolean // the job is as it was for it, or has its settings

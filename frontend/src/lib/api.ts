@@ -1,5 +1,6 @@
 // Thin typed client for /api. Errors carry the server's `detail` message.
 import type {
+  OptimizeAsked,
   TemplateSubs,
   ActionSetting,
   CustomAudioEncoder,
@@ -483,9 +484,9 @@ export const api = {
   // A CRF search on that test encode: the highest CRF whose metric reaches target
   search: (id: string, asked: SearchAsked) =>
     post<QueueState & { taken: boolean }>('/api/queue/search', { id, ...asked }),
-  // The settings optimizer for that target: budget encodes, the percent a change has to save, the settings to try
-  optimize: (id: string, asked: SearchAsked, budget: number, min_saving: number, settings: string[]) =>
-    post<QueueState & { taken: boolean }>('/api/queue/optimize', { id, ...asked, budget, min_saving, settings }),
+  // The settings optimizer for that target
+  optimize: (id: string, asked: SearchAsked, how: OptimizeAsked) =>
+    post<QueueState & { taken: boolean }>('/api/queue/optimize', { id, ...asked, ...how }),
 
   clipInfo: (id: string, stage: PreviewStage) => get<ClipInfo>(`/api/jobs/${id}/video/info?stage=${stage}`),
   frameUrl: (id: string, n: number, stage: PreviewStage, version: number, fmt: 'jpeg' | 'png' = 'jpeg') =>

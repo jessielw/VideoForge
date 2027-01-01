@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 import pytest
 from test_crfsearch import _plan
@@ -113,13 +114,63 @@ def test_the_minimum_that_needs_the_most_bits_decides():
     assert both.gain(replace(tries[1], ssimulacra2=69), tries[1]) < -0.05
 
 
+def _scenes(kbps: list[float], score: float = 80, cvvdp: float | None = None) -> Try:
+    found = tuple(metrics.Scene(round(1000 * k), (score, score - 1, score + 1), (40.0,) * 3, cvvdp) for k in kbps)
+    return replace(_try(20, sum(kbps) / len(kbps), score), scenes=found, cvvdp=cvvdp, cvvdp_worst=cvvdp)
+
+
+def test_a_gain_few_scenes_give_is_told_from_one_they_all_do():
+    """Both save 5% in all: in every scene, or only because of one of them."""
+    found = optimize.curves([_try(18, 1000, 82), _try(20, 800, 80), _try(24, 500, 70)], Target(Metric.SSIMULACRA2, 80))
+    assert found is not None
+    before = _scenes([100, 200, 300, 400, 200, 100, 300, 400])
+    steady = _scenes([95, 190, 285, 380, 190, 95, 285, 380])
+    lucky = _scenes([102, 204, 306, 408, 204, 102, 306, 268])
+    assert found.gain(steady, before) == found.gain(lucky, before) == pytest.approx(0.05)
+    assert found.at_least(steady, before, 0.9) == pytest.approx(0.05, abs=1e-3)
+    least = found.at_least(lucky, before, 0.9)
+    assert least is not None and least < 0 and least == found.at_least(lucky, before, 0.9)  # the same every time
+    assert (found.at_least(lucky, before, 0.5) or 0) > least
+    # A lower score costs what it does in gain(), and scenes that aren't known say nothing.
+    assert found.at_least(_scenes([100] * 8, 79), _scenes([100] * 8), 0.9) == pytest.approx(
+        found.gain(_scenes([100] * 8, 79), _scenes([100] * 8)), abs=1e-6
+    )
+    assert found.at_least(_try(20, 760, 80), before, 0.9) is None
+
+
+@pytest.mark.parametrize("metric", list(Metric))
+def test_every_score_is_known_by_scene(metric):
+    """All the scenes once give the sample's own score, as metrics.py has it."""
+    scenes = tuple(
+        metrics.Scene(10, tuple(80.0 + n + k for k in range(4)), (40.0 + n, None, 42.0, 43.0), 9 + n / 10)
+        for n in range(6)
+    )
+    ssim = [x for s in scenes for x in s.ssimulacra2]
+    decibels = [math.inf if x is None else x for s in scenes for x in s.xpsnr]
+    want = {
+        Metric.SSIMULACRA2: sum(ssim) / len(ssim),
+        Metric.SSIMULACRA2_P5: metrics.percentile(ssim, 5),
+        Metric.XPSNR: metrics.xpsnr_average(decibels),
+        Metric.CVVDP: 9.25,
+        Metric.CVVDP_WORST: 9,
+    }
+    score = optimize._scorer(scenes, metric)
+    assert score is not None and score(list(range(6))) == pytest.approx(want[metric])
+    bare = (metrics.Scene(10, ()), *scenes)
+    assert optimize._scorer(bare, metric) is None
+
+
 class FakeEncoders:
     """The index lane's runner: bitrate and SSIMULACRA2 from the CRF and the options. aq-mode 3 saves 6%, a lower
-    aq-strength saves bits only by its score, B-frames up to 5 save 2% each, the rest does nothing."""
+    aq-strength saves bits only by its score, B-frames up to 5 save 2% each, the rest does nothing. With lucky, the
+    scenes are known and qcomp 0.65 saves 3%, all of it in one of them. With together, qcomp 0.65 and no mbtree save
+    0.5% each and 4% as a pair, and aq-strength 0.9 saves 2% next to no mbtree only."""
 
     def __init__(self) -> None:
         self.calls: list[str] = []
         self.useless = False
+        self.lucky = False
+        self.together = False
 
     def __call__(self, argvs, log, cancel=None):
         argv = [str(a) for a in argvs[-1]]
@@ -137,6 +188,15 @@ class FakeEncoders:
                 rate *= 0.98 ** (min(b, 5) - 4)
             score -= 2 * (1 - strength)
             rate *= math.exp(-0.1 * (1 - strength))
+            if self.together:
+                curve, tree = option("qcomp", "0.6") == "0.65", "--no-mbtree" in argv
+                rate *= 0.96 if curve and tree else 0.995 if curve or tree else 1
+                rate *= 0.98 if tree and strength == 0.9 else 1
+            scenes = [rate / 8] * 8
+            if self.lucky and option("qcomp", "0.6") == "0.65":
+                scenes = [rate / 8 * 1.01] * 7 + [rate / 8 * 0.69]
+                rate *= 0.97
+            (out.parent / "scenes").write_text(json.dumps([round(x) for x in scenes] if self.lucky else []))
             self.calls.append(f"{out.parent.name} aq {aq}:{strength:g} b {b}")
             head = _head(
                 f"options: bframes={b} b-adapt=2 qcomp=0.60 aq-mode={aq} aq-strength={strength:.2f} cutree rc-lookahead=20"
@@ -148,9 +208,10 @@ class FakeEncoders:
             Path(argv[-1]).write_text(json.dumps({"shares": ([2, 10, 40, 25, 15, 5.0, 2, 1, 0][: b + 1])}))
         elif "videoforge.core.video.metrics" in argv:
             s = float((Path(argv[-1]).parent / "score").read_text())
-            Path(argv[-1]).write_text(
-                json.dumps({"frames": 144, "ssimulacra2": s, "ssimulacra2_p5": s - 8, "xpsnr": 40})
-            )
+            sizes = json.loads((Path(argv[-1]).parent / "scenes").read_text())
+            scenes = [{"bytes": size, "ssimulacra2": [s], "xpsnr": [], "cvvdp": None} for size in sizes]
+            scores = {"frames": 144, "ssimulacra2": s, "ssimulacra2_p5": s - 8, "xpsnr": 40, "scenes": scenes}
+            Path(argv[-1]).write_text(json.dumps(scores))
         elif "--info" in argv:
             Path(argv[-1]).write_text("Frames: 2400\nFPS: 24000/1001 (23.976 fps)\n")
         elif "--output" in argv:
@@ -177,6 +238,9 @@ def test_optimizer_runs_in_the_index_lane(tmp_path):
             {"settings": []},
             {"settings": ["cutree"]},
             {"settings": "bframes"},
+            {"sure": 30},
+            {"sure": "x"},
+            {"combos": 21},
         ):
             assert client.post("/api/queue/optimize", json=body | bad).status_code == 422
         assert client.post("/api/queue/optimize", json=body | {"id": "nope"}).status_code == 404
@@ -237,6 +301,102 @@ def test_a_run_can_be_tuned(tmp_path):
         }
         assert found["settings"] == ["aq-mode"] and not found["unseen"] and found["checked"] is None
         assert run(min_saving=8)["options"] is None  # it saves 6%
+
+
+def test_a_saving_from_one_scene_is_marked(tmp_path):
+    """qcomp 0.65 saves 3%, but without one scene nothing: that's said, and asked to be sure it isn't offered."""
+    make_files(tmp_path)
+    runner = FakeEncoders()
+    runner.lucky = True
+    with make_client(tmp_path, runner=runner) as client:
+        (job,) = add(client, tmp_path)
+        wait_for(client, job, "ready", "warn")
+        body = {"id": job, "percent": 5, "metric": "ssimulacra2", "target": 70}
+
+        def run(*settings, **more):
+            asked = body | {"settings": settings} | more
+            assert client.post("/api/queue/optimize", json=asked).json()["taken"]
+            wait_for(client, job, "sampling", "ready", "warn")
+            return wait_for(client, job, "ready", "warn")["optimized"]
+
+        found = run("qcomp")
+        (one,) = [v for v in found["variants"] if v["label"] == "qcomp 0.65"]
+        assert one["kept"] and one["gain"] > 0.02 and one["least"] < 0 and "scenes" not in one["result"]
+        assert found["sure"] == 0 and found["options"] and found["saving"] > 0.02 and found["least"] < 0
+        found = run("qcomp", sure=90)
+        assert found["sure"] == 0.9 and found["options"] is None and found["saving"] > 0.02 and found["least"] < 0
+        found = run("aq-mode", sure=90)  # in every scene
+        assert found["changes"] == {"aq-mode": "3"} and found["least"] == pytest.approx(found["saving"], abs=0.01)
+
+
+def test_other_jobs_in_the_lane_go_first(tmp_path):
+    """A test encode asked for while another job's optimizer runs is made after the try under way, then the optimizer
+    goes on: no try is made twice, and it starts and ends once."""
+    make_files(tmp_path, "S01E01", "S01E02")
+    runner = FakeEncoders()
+    with make_client(tmp_path, runner=runner) as client:
+        job, other = add(client, tmp_path)
+        for one in (job, other):
+            wait_for(client, one, "ready", "warn")
+        events: list[str] = []
+        queue = client.app.state.queue
+        told = queue._queue_event
+        queue._queue_event = lambda name, *args, **more: (events.append(name), told(name, *args, **more))
+        queue.concurrency = queue.concurrency.model_copy(update={"enabled": True, "total": 1, "limit_samples": True})
+        asked = []
+
+        def run(argvs, log, cancel=None):
+            runner(argvs, log, cancel)
+            if len(runner.calls) == 5 and not asked:
+                asked.append(client.post("/api/queue/sample", json={"id": other, "percent": 2}).json()["taken"])
+
+        client.app.state.queue.services.runner = run
+        body = {"id": job, "percent": 5, "metric": "ssimulacra2", "target": 70, "settings": ["aq-mode"]}
+        assert client.post("/api/queue/optimize", json=body).json()["taken"]
+        deadline = time.monotonic() + 20
+        while not (found := client.get(f"/api/jobs/{job}").json()["optimized"]) or not found["done"]:
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        wait_for(client, job, "ready", "warn")
+        assert asked == [True] and found["changes"] == {"aq-mode": "3"}
+        places = [c.split()[0] for c in runner.calls]
+        assert places.index("sample") == 5 and len(set(runner.calls)) == len(runner.calls)
+        assert client.get(f"/api/jobs/{other}").json()["sample"]
+        assert events.count("optimize.started") == events.count("optimize.finished") == 1
+
+
+@pytest.mark.parametrize(("combos", "changes"), [(0, {}), (1, {"qcomp": "0.65", "mbtree": "0"}), (6, None)])
+def test_settings_that_only_help_together_are_found(tmp_path, combos, changes):
+    """Two near misses are tried as a pair, and one that missed before a change was kept is tried again after it."""
+    spec, plan = _plan(tmp_path)
+    spec.encoder = EncoderSettings(Encoder.X264, RateControl.CRF, crf=18)
+    spec.job_dir.mkdir(parents=True)
+    (spec.job_dir / "video.info.txt").write_text("Frames: 2400\nFPS: 24000/1001 (23.976 fps)\n")
+    runner = FakeEncoders()
+    runner.together = True
+
+    def run(steps, number):
+        for step in steps:
+            if step.call is not None:
+                step.call(print)
+            else:
+                runner(step.argvs, print)
+
+    names = ("aq-strength", "qcomp", "mbtree")
+    goal = optimize.Goal(Target(Metric.SSIMULACRA2, 70), 60, settings=names, combos=combos)
+    result = optimize.optimize(spec, plan, APP, "mkv", 5, goal, {}, run, print)
+    labels = [v.label for v in result.variants]
+    assert result.combos == combos and optimize.read_result(spec) == result
+    if changes is None:
+        assert result.changes == {"qcomp": "0.65", "mbtree": "0", "aq-strength": "0.9"}
+        assert "aq-strength 0.9, again" in labels
+        assert result.saving == pytest.approx(1 - 0.96 * 0.98, abs=0.005)
+    else:
+        assert result.changes == changes
+        assert ("qcomp 0.65 + mbtree off" in labels) == bool(combos)
+    assert len(set(labels)) == len(labels)
+    with pytest.raises(ValueError, match="combos"):
+        optimize.Goal(goal.target, combos=21)
 
 
 @pytest.mark.parametrize("extra", ["", "--aq-mode 2 --bframes 4"])

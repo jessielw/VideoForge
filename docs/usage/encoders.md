@@ -107,27 +107,44 @@ A short sample scores differently from the whole video, and the scores compare w
 
 ## Settings optimizer
 
-**Settings optimizer**, under the CRF search, looks for x264 or x265 settings that give a smaller video at the same score. It uses the CRF search card's target and sample. Select **Optimize** to start it.
+**Settings optimizer**, under the CRF search, looks for x264 or x265 settings that give a smaller video at the same score. It uses the CRF search card's target and sample. Pick how far to look, then select **Optimize**:
+
+|                          | Quick (default) | Deep |
+| ------------------------ | --------------- | ---- |
+| Encodes at most          | 24              | 48   |
+| Scenes in a Quick sample | 18              | 30   |
+| Combinations to try      | 0               | 6    |
+
+Deep takes about three times as long. Every value can be changed under **Fine-tune**; the card then says **Custom**. A run does this:
 
 1. It runs the [CRF search](#crf-search) with the job's settings.
 2. It changes one setting and encodes the sample once. From the search's tries it knows how much bitrate a score is worth, so it compares what this and the best settings so far need to reach the target. A change that saves bits only by looking worse gains nothing. One that saves 1% or more is kept, and the next one builds on it.
-3. It runs a CRF search with the settings it ended with, then compares the two sizes at the target. When the video is long enough, that's on scenes no try used.
+3. With **Combinations to try** above 0, it goes back to the changes that came close: two of them together, or one again when a later change was kept after it. It starts with the most promising and stops after four in a row that don't help.
+4. It runs a CRF search with the settings it ended with, then compares the two sizes at the target. When the video is long enough, that's on scenes no try used.
 
 If the saving is under 1% there, or the target isn't reached, it says to keep your settings. Otherwise **Use these settings** puts them and their CRF on the job.
 
-Expect a few percent: in our two test films, at 1080p and CVVDP 9.6, it saved 4.2% (animation, x264) and 2.5% (film grain, x265) on scenes it hadn't used. The settings it picks can encode slower; the card shows each try's time.
+Expect a few percent. In four test videos, at 1080p and CVVDP 9.6, the one-by-one changes saved 2.1% and 4.2% (animation, x264) and 2.5% and 6.2% (film, x265) on scenes they hadn't used. Combinations, tried on two of them, took the 2.1% to 3.9% and left the 6.2% as it was. The settings it picks can encode slower; the card shows each try's time.
 
 It tries `bframes`, `aq-mode`, `aq-strength`, `qcomp`, `mbtree` (x264) or `cutree` (x265), and `rc-lookahead`, in that order, so a run with few encodes may not get to the last ones. For B-frames it first allows many, then counts how many the encoder used in a row: the limit is the first length, after the most common one, that under 5% of the frames use. It sets `b-adapt 2` with them. `rc-lookahead` goes to 40 at most, because the sample's scenes are only 48 frames long and can't show what a longer one does. The preset never changes, and a setting in the extra arguments is left alone.
 
 **Fine-tune** changes what a run does, and the browser remembers it:
 
-- **Encodes at most**: 8 to 60, 24 by default, the CRF searches' included.
+- **Encodes at most**: 8 to 120, 24 by default, the CRF searches' included.
 - **Keep a change that saves**: 0.25 to 10%, 1% by default. The whole result has to save that much too. Below 1%, a difference between two encodes may be chance.
+- **Be sure the result saves**: Off, 80%, 90% or 95%, Off by default. See [below](#what-it-saves-at-least).
+- **Combinations to try**: 0 to 20, 0 by default.
 - **Settings to try**: one tick each.
 
 `psy-rd`, `deblock` and x265's `psy-rdoq` start unticked. They keep grain and sharpness, which scores often count as error, so the optimizer tends to turn them down. Compare the picture by eye before you use the result.
 
-It runs in the index lane like the search. **Stop** keeps the tries, which are in `sample/optimize/`, and the next run reuses them.
+It runs in the index lane like the search, but lets other jobs there go first: after the try under way it waits for them, then goes on where it was. **Stop** keeps the tries, which are in `sample/optimize/`, and the next run reuses them.
+
+### What it saves at least
+
+A sample is a few scenes of the video, and a change can look good because of one or two of them. So the optimizer compares the two encodes 1000 times, each time on a random mix of the same scenes, with some counted twice and others left out. "4.2% smaller, at least 2.9%" means that 90% of the mixes saved 2.9% or more. When fewer than 90% saved anything, the card says it could be chance. That covers which scenes were picked, not everything that can differ in the whole video.
+
+A change that could be chance is still kept while the optimizer looks, and the result still offered: it's more likely to save than not. On one of our test films, leaving such changes out lost a real saving of about 2%. With **Be sure the result saves** on, a result that fails this is dropped and the card says to keep your settings. The percent you pick is then also the one "at least" uses. More scenes make it surer.
 
 ## Options and extra arguments
 

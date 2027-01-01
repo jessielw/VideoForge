@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 import pytest
 from test_server import APP, FakeScanner, add, fake_probe, interlaced_probe, make_client, make_files, wait_for
 
+from videoforge.core import matroska
 from videoforge.core.config import AppConfig, load_app_config
 from videoforge.core.execute.process import Cancelled
 from videoforge.core.job import JobSpec, JobStatus
@@ -199,6 +200,8 @@ def test_quality_step_only_when_asked(tmp_path):
     assert step.argvs[0][1:] == (
         "-m",
         "videoforge.core.video.metrics",
+        "--scenes",
+        "48",
         str(home / "sample.vpy"),
         str(home / "sample.mkv"),
         str(home / "sample.quality.json"),
@@ -227,8 +230,10 @@ def test_quality_step_measures_cvvdp_with_a_gpu(tmp_path):
         )[-1]
 
     step = quality(True)
-    assert step.argvs[0][1:5] == ("-m", "videoforge.core.video.metrics", "--cvvdp", "48") and "CVVDP" in step.label
-    assert "--on" not in step.argvs[0] and quality(True, gpu=1).argvs[0][4:7] == ("48", "--on", "1")
+    argv, other = step.argvs[0], quality(True, gpu=1).argvs[0]
+    at = argv.index("--cvvdp")
+    assert argv[1:3] == ("-m", "videoforge.core.video.metrics") and argv[at + 1] == "48" and "CVVDP" in step.label
+    assert "--on" not in argv and other[at + 1 : at + 4] == ("48", "--on", "1")
     assert step.argvs[0][-1] == str(scores) and step.key != quality(False).key
     old = {"frames": 144, "ssimulacra2": 82.4, "ssimulacra2_p5": 74.1, "xpsnr": 44.1}
     scores.write_text(json.dumps(old | {"cvvdp": 9.4, "cvvdp_worst": 9.1, "cvvdp_error": ""}))
@@ -661,6 +666,14 @@ def test_a_real_quality_score_ranks_crf_18_above_crf_40(tmp_path):
             return done["sample"]
 
         good, bad = scores(18), scores(40)
+        home = sample.sample_dir(client.app.state.queue.get(job).spec)
+        found = metrics.read(home / sample.QUALITY)
+        with matroska.MatroskaFile(home / sample.MKV) as mkv:
+            sizes = mkv.frame_sizes(1)
+        assert found is not None and len(sizes) == found.frames and len(found.scenes) == math.ceil(len(sizes) / 48)
+        assert sum(s.bytes for s in found.scenes) == sum(sizes)
+        every = [x for s in found.scenes for x in s.ssimulacra2]
+        assert sum(every) / len(every) == pytest.approx(found.ssimulacra2, abs=1e-3)
         assert good["ssimulacra2"] > bad["ssimulacra2"] and good["xpsnr"] > bad["xpsnr"]
         assert good["ssimulacra2_p5"] <= good["ssimulacra2"] <= 100
         quality = client.app.state.queue.get(job).state.steps["sample.quality"]

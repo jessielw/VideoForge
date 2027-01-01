@@ -10,8 +10,13 @@ target asks for, found on the search's sample.
 2. One setting at a time is changed from the best so far and encoded once. The bitrates compared are what each would
    need to *just reach the target* (every minimum of it), so a setting that saves bits by looking worse gains nothing. One that gains at
    least MIN_GAIN is kept, and the next builds on it. An ordered setting goes on the same way while it gains.
+   The sample is a few scenes, so a gain can be chance: Curves.at_least says what nearly every other mix of the same
+   scenes gives. It's shown, not asked for: on one of two films, asking for it here left out changes that saved 2% on
+   unseen scenes.
    B-frames start from a try that allows many: the runs the encoder really uses give the limit to try (limit_of).
-3. A CRF search of the winner. Its size and the job's settings' are compared at the target, on scenes no try saw when
+3. Up to Goal.combos more tries at what nearly gained: two settings that didn't on their own, changed together, and one
+   that didn't before a later change was kept, once more on top of it. The most promising first (_combine).
+4. A CRF search of the winner. Its size and the job's settings' are compared at the target, on scenes no try saw when
    the video has them, so a gain that only the sample has doesn't count.
 
 The values the settings have now are read from the baseline's stream, where x264 and x265 write them, so a preset's
@@ -28,7 +33,9 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import random
 import re
+from statistics import fmean
 import sys
 from typing import Any
 
@@ -47,11 +54,17 @@ OPTIMIZE_DIR = "optimize"  # in the test encode's folder
 RESULT = "optimize.json"
 ENCODERS = (Encoder.X264, Encoder.X265)
 BUDGET = 24  # encodes, the baseline's and the winner's included
-MIN_BUDGET, MAX_BUDGET = 8, 60
+MIN_BUDGET, MAX_BUDGET = 8, 120
 RESERVE = 4  # of them for the winner's CRF search and its check
 MIN_GAIN = 0.01  # of the bitrate at the target
 LEAST_GAIN, MOST_GAIN = 0.0025, 0.1  # what a run may ask for instead
 TIE = 0.0025  # ... and as good as the same
+SURE = 0.9  # how sure the gain said to be there "at least" is
+LEAST_SURE, MOST_SURE = 0.5, 0.99
+MIXES = 1000  # of the scenes, to tell
+MAX_COMBOS = 20
+NEAR = -0.02  # a change whose gain was above this may still help next to another
+MISSES = 4  # combinations in a row that gain nothing: the rest promise less
 MAX_SHIFT = 1.5  # CRF: a try whose score is further off than this is encoded again at a closer one
 MAX_BFRAMES = 16
 BFRAME_SHARE = 5.0  # percent: a limit whose own runs are at least this common is too low
@@ -65,12 +78,18 @@ class Goal:
     budget: int = BUDGET
     gain: float = MIN_GAIN  # what a change has to save to be kept
     settings: tuple[str, ...] | None = None  # the ones to try, in names()' order; None: all but PSY's
+    sure: float = 0.0  # how sure the winner has to be to save anything; 0: what it saves is enough
+    combos: int = 0  # tries at most at what nearly gained, together or again
 
     def __post_init__(self) -> None:
         if not MIN_BUDGET <= self.budget <= MAX_BUDGET:
             raise ValueError(f"budget: {MIN_BUDGET} to {MAX_BUDGET} encodes")
         if not LEAST_GAIN <= self.gain <= MOST_GAIN:
             raise ValueError(f"min_saving: {LEAST_GAIN:.2%} to {MOST_GAIN:.0%}")
+        if self.sure and not LEAST_SURE <= self.sure <= MOST_SURE:
+            raise ValueError(f"sure: 0, or {LEAST_SURE:.0%} to {MOST_SURE:.0%}")
+        if not 0 <= self.combos <= MAX_COMBOS:
+            raise ValueError(f"combos: 0 to {MAX_COMBOS}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,6 +263,50 @@ class Curves:
         """How much smaller t's settings are than best's, both where they just reach the target."""
         return 1 - self.rate(t) / self.rate(best)
 
+    def at_least(self, t: Try, best: Try, sure: float) -> float | None:
+        """The gain t's settings have with this much certainty: the same scenes are drawn for both, again and again
+        and some more than once, and this is what all but 1 - sure of the draws reach. What a few scenes alone give
+        falls with it. None when the scenes aren't known."""
+        count = len(t.scenes)
+        if count < 2 or count != len(best.scenes):
+            return None
+        scores = [(c, _scorer(t.scenes, c.metric), _scorer(best.scenes, c.metric)) for c in self.each]
+        sizes, known = [s.bytes for s in t.scenes], [s.bytes for s in best.scenes]
+        mix = random.Random(0)  # noqa: S311 - the same draws every time, so a run again decides the same
+        gains = []
+        for _ in range(MIXES):
+            draw = mix.choices(range(count), k=count)
+            need = other = -math.inf  # the bitrate's logarithm, for the minimum that needs the most
+            for c, mine, its in scores:
+                if mine is None or its is None:
+                    return None
+                need = max(need, c.log_rate_per_score * (c.minimum - mine(draw)))
+                other = max(other, c.log_rate_per_score * (c.minimum - its(draw)))
+            rate = sum(sizes[n] for n in draw) / max(1, sum(known[n] for n in draw))
+            gains.append(1 - rate * math.exp(need - other))
+        return sorted(gains)[int((1 - sure) * MIXES)]
+
+
+def _scorer(scenes: tuple[metrics.Scene, ...], metric: Metric) -> Callable[[list[int]], float] | None:
+    """What gives the metric's score of some of the scenes (their numbers), as metrics.py works it out for the whole
+    sample; None when a scene has none."""
+    if metric is Metric.SSIMULACRA2_P5:
+        frames = [s.ssimulacra2 for s in scenes]
+        return (lambda draw: metrics.percentile([x for n in draw for x in frames[n]], 5)) if all(frames) else None
+    if metric.needs_gpu:
+        each = [s.cvvdp for s in scenes if s.cvvdp is not None]
+    elif metric is Metric.XPSNR:
+        each = [fmean(0.0 if x is None else 10 ** (-x / 20) for x in s.xpsnr) for s in scenes if s.xpsnr]
+    else:
+        each = [fmean(s.ssimulacra2) for s in scenes if s.ssimulacra2]
+    if len(each) != len(scenes):
+        return None
+    if metric is Metric.CVVDP_WORST:
+        return lambda draw: min(each[n] for n in draw)
+    if metric is Metric.XPSNR:
+        return lambda draw: -20 * math.log10(max(1e-9, fmean(each[n] for n in draw)))
+    return lambda draw: fmean(each[n] for n in draw)
+
 
 def _curve(tries: list[Try], metric: Metric, minimum: float) -> Curve | None:
     known = [t for t in tries if t.score(metric) is not None and t.kbps]
@@ -273,6 +336,7 @@ class Variant:
     result: Try
     gain: float  # smaller than the best so far, both at the target; 0.03 is 3%
     kept: bool = False
+    least: float | None = None  # the gain it has for sure (Curves.at_least); None: not known
 
 
 @dataclass(slots=True)
@@ -288,6 +352,8 @@ class Result:
     key: str  # crfsearch.search_key() when it began
     started: str  # ISO time
     gain: float = MIN_GAIN  # Goal.gain
+    sure: float = 0.0  # Goal.sure
+    combos: int = 0  # Goal.combos
     settings: list[str] = field(default_factory=list)  # the ones it may try
     baseline: Try | None = None  # the job's settings at the CRF they need
     variants: list[Variant] = field(default_factory=list)  # in the order tried
@@ -299,11 +365,12 @@ class Result:
     crf: float | None = None  # for them
     winner: Try | None = None  # them at that CRF
     saving: float | None = None  # of the whole video's size, both at the target; None: nothing changed
+    least: float | None = None  # the saving it has for sure, as Variant.least
     unseen: bool = False  # the saving is on scenes no try saw
     checked: bool | None = None  # the winner reaches the target there
 
     def to_json(self) -> dict:
-        return asdict(self)
+        return asdict(self, dict_factory=crfsearch.saved)
 
 
 def optimize_dir(spec: JobSpec) -> Path:
@@ -334,6 +401,16 @@ class _Spent(Exception):
     """The budget for variants is used up."""
 
 
+@dataclass(frozen=True, slots=True)
+class _Near:
+    """A setting's best value that wasn't kept but came close."""
+
+    label: str
+    changes: tuple[tuple[Setting, str], ...]
+    gain: float
+    on: dict[str, str]  # the options it was changed from
+
+
 class _Optimizer:
     def __init__(self, trials: Trials, goal: Goal, result: Result, log: Callable[[str], None]) -> None:
         self.trials, self.goal, self.result, self.log = trials, goal, result, log
@@ -346,6 +423,7 @@ class _Optimizer:
         self.crf = 0.0  # where it reaches the target
         self.best: Try | None = None
         self.curves: Curves | None = None
+        self.near: dict[str, _Near] = {}  # by the setting's name
 
     def run(self) -> None:
         result, target = self.result, self.target
@@ -368,6 +446,7 @@ class _Optimizer:
             for setting in SETTINGS[self.spec.encoder.encoder] + PSY[self.spec.encoder.encoder]:
                 if setting.name in result.settings:
                     self._improve(setting)
+            self._combine()
         except _Spent:
             self.log(f"Optimizer: {self.goal.budget} tries used, so the settings left aren't tried")
         self._finish(search)
@@ -410,7 +489,7 @@ class _Optimizer:
             crf = self.curves.crf(t, self.step)
         gain = self.curves.gain(t, self.best)
         kept = gain >= (self.goal.gain if least is None else least)
-        self.result.variants.append(Variant(label, options, t, gain, kept))
+        self.result.variants.append(Variant(label, options, t, gain, kept, self._least(t, self.best)))
         said = f"{gain:.1%} smaller" if gain >= 0 else f"{-gain:.1%} larger"
         self.log(f"Optimizer: {label} is {said} for the target, {'kept' if kept else 'not kept'}")
         if kept:
@@ -418,6 +497,43 @@ class _Optimizer:
             self.values.update({setting.name: value for setting, value in changes})
         self._write()
         return kept
+
+    def _single(self, label: str, *changes: tuple[Setting, str], least: float | None = None) -> bool:
+        """_try() for one setting, which is remembered when it came close."""
+        name, on = changes[0][0].name, self.spec.encoder.options
+        if self._try(label, *changes, least=least):
+            self.near.pop(name, None)  # what it was before is worse than this
+            return True
+        gain, known = self.result.variants[-1].gain, self.near.get(name)
+        if gain > NEAR and (known is None or known.label == label or gain > known.gain):
+            self.near[name] = _Near(label, changes, gain, on)
+        return False
+
+    def _combine(self) -> None:
+        """Changes that came close, two at a time or once more when another was kept since. By what they gained
+        before, so the first are the likeliest, and a few that don't help end it."""
+        done: set[frozenset[str]] = set()
+        misses = 0
+        while len(done) < self.goal.combos and misses < MISSES:
+            near = list(self.near.values())
+            groups: list[tuple[_Near, ...]] = [(n,) for n in near if n.on != self.spec.encoder.options]
+            groups += [(a, b) for i, a in enumerate(near) for b in near[i + 1 :]]
+            left = [g for g in groups if frozenset(n.label for n in g) not in done]
+            if not left:
+                return
+            group = max(left, key=lambda g: sum(n.gain for n in g))
+            done.add(frozenset(n.label for n in group))
+            if len(group) == 1:
+                kept = self._single(f"{group[0].label}, again", *group[0].changes)
+            else:
+                kept = self._try(" + ".join(n.label for n in group), *(c for n in group for c in n.changes))
+            misses = 0 if kept else misses + 1
+            if kept:
+                for n in group:
+                    self.near.pop(n.changes[0][0].name, None)
+
+    def _least(self, t: Try, best: Try) -> float | None:
+        return self.curves.at_least(t, best, self.goal.sure or SURE) if self.curves is not None else None
 
     def _improve(self, setting: Setting) -> None:
         if self._locked(setting):
@@ -433,7 +549,7 @@ class _Optimizer:
                 label = f"{setting.name} {value}"
                 if setting.name in _SWITCHES:
                     label = f"{setting.name} {'on' if value == '1' else 'off'}"
-                if self._try(label, (setting, value)):
+                if self._single(label, (setting, value)):
                     gained = True
                 elif setting.ordered:
                     break
@@ -463,7 +579,7 @@ class _Optimizer:
             limit += 1
 
     def _shares(self, *changes: tuple[Setting, str], least: float | None = None) -> list[float]:
-        self._try(f"bframes {changes[0][1]}", *changes, least=least)
+        self._single(f"bframes {changes[0][1]}", *changes, least=least)
         variant = self.result.variants[-1]
         spec = replace(self.baseline, encoder=replace(self.baseline.encoder, options=variant.options))
         where = crfsearch.try_place(spec, variant.result.crf, area=area(spec))
@@ -488,11 +604,12 @@ class _Optimizer:
                 if final.checks and search.checks:
                     pair, result.unseen = (final.checks[-1], search.checks[-1]), True
                 result.winner, result.checked = winner, final.checked
-                result.saving = self.curves.gain(*pair)
+                result.saving, result.least = self.curves.gain(*pair), self._least(*pair)
                 names = [n for n in self.values if self.values[n] != self.before.get(n)]
                 result.changes = {n: self.values[n] for n in names}
                 result.was = {n: self.before.get(n, "") for n in names}
-                if result.saving >= self.goal.gain and final.checked is not False:
+                chance = self.goal.sure > 0 and result.least is not None and result.least <= 0
+                if result.saving >= self.goal.gain and not chance and final.checked is not False:
                     result.options, result.crf = self.spec.encoder.options, final.crf
         result.done = True
         self._write()
@@ -543,6 +660,8 @@ def optimize(
         also={m.value: v for m, v in goal.target.also},
         budget=goal.budget,
         gain=goal.gain,
+        sure=goal.sure,
+        combos=goal.combos,
         settings=[n for n in names(encoder) if n in wanted],
         encoder=spec.encoder.encoder.label,
         frames=trials.frames,
@@ -573,7 +692,9 @@ def read_result(spec: JobSpec) -> Result | None:
         for name in ("baseline", "winner"):
             rest[name] = crfsearch.read_tries([rest[name]])[0] if rest.get(name) else None
         rest["variants"] = [
-            Variant(v["label"], v["options"], crfsearch.read_tries([v["result"]])[0], v["gain"], v["kept"])
+            Variant(
+                v["label"], v["options"], crfsearch.read_tries([v["result"]])[0], v["gain"], v["kept"], v.get("least")
+            )
             for v in data.get("variants", [])
         ]
         rest["metric"] = Metric(data["metric"])

@@ -263,6 +263,48 @@ class MatroskaFile:
             for _, (ts, raw, duration) in sorted(out.items(), key=lambda kv: (kv[1][0], kv[0]))
         ]
 
+    def frame_sizes(self, number: int) -> list[int]:
+        """The bytes of each of the track's frames, in display order: every cluster's block headers are read, so this
+        is for short files."""
+        found: list[tuple[int, int]] = []
+        pos, end = self._segment, self.path.stat().st_size
+        while pos < end:
+            eid, size, data = self._element(pos)
+            if size is None:
+                raise MatroskaError("element of unknown size")
+            if eid == CLUSTER:
+                found += self._cluster_sizes(data, data + size, number)
+            pos = data + size
+        return [size for _, size in sorted(found)]
+
+    def _cluster_sizes(self, pos: int, end: int, number: int) -> list[tuple[int, int]]:
+        """(timestamp, bytes) of a cluster's frames of the track."""
+        found, cluster_ts = [], 0
+        while pos < end:
+            eid, size, data = self._element(pos)
+            if size is None:
+                raise MatroskaError("element of unknown size in a cluster")
+            if eid == CLUSTER_TIMESTAMP:
+                cluster_ts = _uint(self._read(data, size))
+            at, length = data, size
+            if eid == BLOCK_GROUP:
+                inner = data
+                while inner < data + size:
+                    bid, length_, body = self._element(inner)
+                    if length_ is None:
+                        raise MatroskaError("block of unknown size")
+                    if bid == BLOCK:
+                        at, length = body, length_
+                        break
+                    inner = body + length_
+            if eid in (SIMPLE_BLOCK, BLOCK_GROUP):
+                head = self._read(at, 12)
+                tn, j, _ = _vint(head, 0, False)
+                if tn == number:
+                    found.append((cluster_ts + int.from_bytes(head[j : j + 2], "big", signed=True), length - j - 3))
+            pos = data + size
+        return found
+
     def _cluster_data(self, pos: int) -> tuple[int, int | None]:
         eid, size, data = self._element(pos)
         if eid != CLUSTER:

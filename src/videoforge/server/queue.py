@@ -211,6 +211,10 @@ class Busy(RuntimeError):
     """The job is queued or running, so it can't be edited or removed."""
 
 
+class _GiveWay(Exception):
+    """A try of the optimizer is done and other jobs wait in the index lane."""
+
+
 class _Unchanged(StrEnum):
     VALUE = "unchanged"
 
@@ -246,6 +250,7 @@ class Entry:
     search: crfsearch.Target | optimize.Goal | None = None
     search_error: str = ""
     optimize_error: str = ""
+    gave_way: bool = False  # its optimizer stopped for other jobs in the lane, and goes on after them (_search)
     # Held by whatever may build the source's index: the index lane, auto-crop, and a preview request
     # for a clip the preview worker doesn't hold yet. Two processes never index one source at once.
     # Every job on the source shares it (JobQueue._attach): they share the work folder.
@@ -2665,7 +2670,7 @@ class JobQueue:
         with self._lock:
             dropped = [e for e in self.entries() if e.index_queued and (wanted is None or e.id in wanted)]
             for e in dropped:
-                e.index_queued = e.index_now = e.index_held = False
+                e.index_queued = e.index_now = e.index_held = e.gave_way = False
                 e.sample_percent = e.search = None
                 e.crop_pending = e.queue_after_crop = False  # its auto crop stays pending (spec.autocrop): enqueue
             if dropped:
@@ -2763,6 +2768,22 @@ class JobQueue:
                 return None, False, changed
             return None, True, changed
 
+    def _lane_waits(self) -> bool:
+        """Whether the lane could take a job now that isn't an optimizer's."""
+        with self._lock:
+            busy = self._encode_disks() if self.index_waits_for_disk else frozenset()
+            kind, self._sample_kind = self._sample_kind, None  # the place the optimizer would leave
+            try:
+                return any(
+                    o.index_queued
+                    and not o.probing
+                    and not isinstance(o.search, optimize.Goal)
+                    and not self._index_wait(o, busy)
+                    for o in self._entries.values()
+                )
+            finally:
+                self._sample_kind = kind
+
     def _index_work(self) -> None:
         while True:
             self._index_wake.clear()
@@ -2783,9 +2804,11 @@ class JobQueue:
                 finally:
                     with self._lock:
                         e.indexing = e.sampling = e.scanning = e.crop_pending = False
-                        e.progress = e.sample_percent = e.search = None
-                        self._index_cancel = None
+                        e.progress = self._index_cancel = None
                         self._sample_kind = self._lane_paths = None
+                        if not (e.gave_way and self.index([e.id])):  # else it's in the lane again, behind the others
+                            e.sample_percent = e.search = None
+                            e.gave_way = False
                         self._queue_cropped(e)
                         self._save(e)
                         self._save_lane()
@@ -2985,12 +3008,15 @@ class JobQueue:
     ) -> None:
         """The lane's CRF search of an indexed job, or its settings optimizer: the script's info, then the tries (each
         a sample with its quality score, their records the job's, so one made before is reused). The result goes to
-        search.json or optimize.json, after every try too; a failure to e.search_error or e.optimize_error."""
+        search.json or optimize.json, after every try too; a failure to e.search_error or e.optimize_error.
+        An optimizer takes an hour or more, so after a try it lets the other jobs in the lane go first (gave_way)."""
         error = ""
         goal, target = (wanted, wanted.target) if isinstance(wanted, optimize.Goal) else (None, wanted)
         what, event = ("Optimizer", "optimize") if goal is not None else ("CRF search", "search")
         most = goal.budget if goal is not None else crfsearch.MAX_TRIES + crfsearch.CHECKS
-        self._queue_event(f"{event}.started", e, percent=percent, metric=target.metric.value, target=target.value)
+        if not e.gave_way:
+            self._queue_event(f"{event}.started", e, percent=percent, metric=target.metric.value, target=target.value)
+        e.gave_way = False
         started = datetime.now().isoformat(timespec="seconds")
         log(f"### {_variant(e)}: {what} for {target}, {amount(percent)} ({started})")
         try:
@@ -3019,6 +3045,8 @@ class JobQueue:
 
                 run(steps, progress=tried)
                 self._changed(e)  # the try shows on the job
+                if goal is not None and self._lane_waits():
+                    raise _GiveWay
 
             gpu = self.cvvdp_gpu() if target.needs_gpu else NO_GPU
             if goal is not None:
@@ -3035,6 +3063,10 @@ class JobQueue:
                         log(f"CRF search: CRF {result.crf:g} reaches it on other scenes too")
                     elif result.checked is not None:
                         log(f"CRF search: on other scenes not even CRF {result.crf:g} reaches it")
+        except _GiveWay:
+            log(f"{e.spec.name}: Optimizer waits for the other jobs in the index lane, then goes on")
+            e.gave_way = True
+            return
         except Cancelled:
             error = "Cancelled"
         except (ToolError, OSError, ValueError) as ex:

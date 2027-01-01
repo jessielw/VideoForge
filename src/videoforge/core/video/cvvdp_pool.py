@@ -47,6 +47,7 @@ class Result:
     worst: float
     workers: int  # that were fastest
     timed: bool  # False: too few blocks to tell
+    scores: tuple[float, ...] = ()  # the blocks', in order
 
 
 class Stopped(Exception):
@@ -168,7 +169,9 @@ def run(
             state.worker.kill()
     frames = sum(b - a for a, b in parts)
     mean = sum(scores[n] * (b - a) for n, (a, b) in enumerate(parts)) / frames
-    return Result(mean, min(scores.values()), 0 if again else _count(alive, timed, workers), timed or bool(workers))
+    count = 0 if again else _count(alive, timed, workers)
+    ordered = tuple(scores[n] for n in range(len(parts)))
+    return Result(mean, min(ordered), count, timed or bool(workers), ordered)
 
 
 def _count(alive: dict[int, _State], timed: bool, workers: int) -> int:

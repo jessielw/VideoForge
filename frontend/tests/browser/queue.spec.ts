@@ -547,6 +547,7 @@ test('the settings optimizer runs for the search target and puts what it found o
     variants: [
       { label: 'bframes 8', options: { bframes: '8' }, result: tried(18, 2100, 24), gain: 0.034, kept: true },
       { label: 'qcomp 0.65', options: { qcomp: '0.65' }, result: tried(18, 2300, 24), gain: -0.021, kept: false },
+      { label: 'aq-mode 1', options: {}, result: tried(18, 2000, 24), gain: 0.015, kept: false, least: -0.004 },
     ],
     skipped: ['aq-mode'],
     done: true,
@@ -556,6 +557,7 @@ test('the settings optimizer runs for the search target and puts what it found o
     crf: 18.5,
     winner: tried(18.5, 2050, 24),
     saving: 0.031,
+    least: 0.022,
     unseen: true,
     checked: true,
     current: true,
@@ -570,11 +572,12 @@ test('the settings optimizer runs for the search target and puts what it found o
   await page.getByRole('tab', { name: 'Encoder', exact: true }).click()
   const card = page.getByRole('region', { name: 'Settings optimizer' })
   await expect(card).toContainText(
-    "3.1% smaller for SSIMULACRA2 80, measured on scenes the tries didn't see: bframes 8 (was 4), at CRF 18.5.",
+    "3.1% smaller, at least 2.2%, for SSIMULACRA2 80, measured on scenes the tries didn't see: bframes 8 (was 4), at CRF 18.5.",
   )
   await expect(card).toContainText('Left alone, set in the extra arguments: aq-mode.')
   await expect(card.getByRole('row', { name: /bframes 8/ })).toContainText('3.4% smaller')
   await expect(card.getByRole('row', { name: /qcomp 0.65/ })).toContainText('2.1% larger')
+  await expect(card.getByRole('row', { name: /aq-mode 1/ })).toContainText('1.5% smaller, could be chance')
 
   // It looks for what the CRF search card says.
   await page.getByRole('region', { name: 'CRF search' }).getByLabel('Target score').fill('82')
@@ -587,9 +590,17 @@ test('the settings optimizer runs for the search target and puts what it found o
   await search.getByLabel('Scenes in a Quick sample').blur()
   await expect(search.getByLabel('Scenes in a Quick sample')).toHaveValue('60')
   await search.getByLabel('Check the result on other scenes').click()
+  await expect(card.getByText('Custom', { exact: true })).toBeVisible() // the scenes aren't Quick's now
+  await card.getByRole('radio', { name: 'Deep' }).click()
+  await expect(card).toContainText('48 encodes')
+  await expect(search.getByLabel('Scenes in a Quick sample')).toHaveValue('30')
+  await expect(card.getByText('Custom', { exact: true })).toHaveCount(0)
   await card.getByText('Fine-tune').click()
+  await expect(card.getByLabel('Combinations to try')).toHaveValue('6')
   await card.getByLabel('Encodes at most').fill('16')
   await card.getByLabel('Percent a change has to save').fill('0.5')
+  await card.getByLabel('Percent a change has to save').blur()
+  await card.getByLabel('Be sure the result saves').selectOption('95')
   await card.getByLabel('psy-rd', { exact: true }).click()
   await card.getByLabel('qcomp', { exact: true }).click()
   await expect(card).toContainText('psy-rd, psy-rdoq and deblock keep grain and sharpness.')
@@ -605,10 +616,12 @@ test('the settings optimizer runs for the search target and puts what it found o
       metric: 'ssimulacra2',
       target: 82,
       also: {},
-      scenes: 60,
+      scenes: 30,
       verify: false,
       budget: 16,
       min_saving: 0.5,
+      sure: 95,
+      combos: 6,
       settings: ['bframes', 'aq-mode', 'aq-strength', 'cutree', 'rc-lookahead', 'psy-rd'],
     })
   await card.getByRole('button', { name: 'Back to the defaults' }).click()

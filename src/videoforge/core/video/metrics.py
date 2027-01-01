@@ -2,8 +2,8 @@
 encoder, written as JSON; with --cvvdp, CVVDP (Vship, on the GPU) too. Run out of the server process (the server
 never imports VapourSynth):
 
-    python -m videoforge.core.video.metrics [--cvvdp <block> [--on <gpu>]] [--every <n>] <reference.vpy> <encode.mkv>
-                                            <out.json>
+    python -m videoforge.core.video.metrics [--scenes <block>] [--cvvdp <block> [--on <gpu>]] [--every <n>]
+                                            <reference.vpy> <encode.mkv> <out.json>
     python -m videoforge.core.video.metrics --cvvdp-worker <gpu> <reference.vpy> <encode.mkv>  (--cvvdp starts them)
     python -m videoforge.core.video.metrics --bframes <encode.mkv> <out.json>   (the optimizer does, for x264 and x265)
     python -m videoforge.core.video.metrics --gpus                                             (list_gpus() does)
@@ -17,6 +17,9 @@ deeper clip is compared at 10 bits; another (RGB, odd size) gets none. Its luma'
 weighted distortion averaged, then in dB); frames identical to their reference count no distortion, and a sample
 that is all of them has none (None). --every 3 scores SSIMULACRA2 on every 3rd frame, a third of the time for
 nearly the same mean, and leaves XPSNR out, which compares each frame with the one before.
+
+--scenes writes what each of the sample's blocks has of it all (Scene): its bytes and its own scores, by which the
+optimizer tells a saving from chance.
 
 CVVDP (ColorVideoVDP) models a display and its viewer, HDR ones too, and compares the frames over time, in JOD (10
 is identical). It gives one score for a clip, so each of the sample's blocks (<block> frames each) is scored alone:
@@ -68,6 +71,16 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 @dataclass(frozen=True, slots=True)
+class Scene:
+    """One of the sample's blocks."""
+
+    bytes: int  # its frames in the encode
+    ssimulacra2: tuple[float, ...]  # the frames' (every nth one's)
+    xpsnr: tuple[float | None, ...] = ()  # the frames', dB; None: identical
+    cvvdp: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Scores:
     frames: int
     ssimulacra2: float  # the frames' mean; 100 is identical, ~90 visually lossless, ~70 high quality
@@ -76,6 +89,7 @@ class Scores:
     cvvdp: float | None = None  # JOD, the blocks' mean; 10 is identical. None: not asked for, or it failed
     cvvdp_worst: float | None = None  # the worst block's
     cvvdp_error: str = ""  # why it failed
+    scenes: tuple[Scene, ...] = ()  # with --scenes
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,8 +190,16 @@ class _Progress:
                 self.out.flush()
 
 
-def measure(reference: vs.VideoNode, encoded: vs.VideoNode, progress: _Progress, every: int = 1) -> Scores:
-    """SSIMULACRA2 and XPSNR of both clips, frame by frame; of every nth frame only, without XPSNR."""
+def measure(
+    reference: vs.VideoNode,
+    encoded: vs.VideoNode,
+    progress: _Progress,
+    every: int = 1,
+    sizes: list[int] | None = None,
+    block: int = 0,
+) -> Scores:
+    """SSIMULACRA2 and XPSNR of both clips, frame by frame; of every nth frame only, without XPSNR. With the encode's
+    frame sizes, its blocks' (scenes) too."""
     core = _core()
     encoded = _aligned(reference, encoded)
     said = reference.get_frame(0).props.get("_Matrix", 2)
@@ -199,12 +221,36 @@ def measure(reference: vs.VideoNode, encoded: vs.VideoNode, progress: _Progress,
         progress.add(1)
     if not ssim:
         raise RuntimeError("The encode has no frames")
+    whole = len(xp) == len(ssim)
     return Scores(
         frames=frames,
         ssimulacra2=sum(ssim) / len(ssim),
         ssimulacra2_p5=percentile(ssim, _PERCENTILE),
-        xpsnr=xpsnr_average(xp) if len(xp) == len(ssim) else None,
+        xpsnr=xpsnr_average(xp) if whole else None,
+        scenes=scenes(sizes, block, ssim, xp if whole else [], every) if sizes and len(sizes) == frames else (),
     )
+
+
+def scenes(sizes: list[int], block: int, ssim: list[float], xpsnr: list[float], every: int = 1) -> tuple[Scene, ...]:
+    """The sample's blocks (as CVVDP's) from the frames' sizes and scores; the scores are every nth frame's."""
+    out = []
+    for first, end in blocks(len(sizes), block):
+        scored = slice(math.ceil(first / every), math.ceil(end / every))
+        decibels = tuple(None if math.isinf(x) else x for x in xpsnr[scored])
+        out.append(Scene(sum(sizes[first:end]), tuple(ssim[scored]), decibels))
+    return tuple(out)
+
+
+def _frame_sizes(mkv: Path) -> list[int] | None:
+    """The encode's frames' bytes in display order; None when they can't be read, which only leaves the scenes out."""
+    from videoforge.core.matroska import MatroskaFile
+
+    try:
+        with MatroskaFile(mkv) as f:
+            return f.frame_sizes(f.tracks[0].number)
+    except (OSError, ValueError, IndexError) as e:
+        print(f"The scenes' sizes can't be read: {e}", file=sys.stderr)
+        return None
 
 
 def colour(props: dict[str, int], width: int, height: int, rgb: bool = False) -> dict[str, int]:
@@ -516,7 +562,10 @@ class _Cvvdp(threading.Thread):
         self.join()
         if self.result is None:
             return replace(scores, cvvdp_error=self.error or "Vship gave no score")
-        return replace(scores, cvvdp=self.result.mean, cvvdp_worst=self.result.worst)
+        each = scores.scenes
+        if len(each) == len(self.result.scores):
+            each = tuple(replace(s, cvvdp=v) for s, v in zip(each, self.result.scores, strict=True))
+        return replace(scores, cvvdp=self.result.mean, cvvdp_worst=self.result.worst, scenes=each)
 
 
 def read(path: Path) -> Scores | None:
@@ -531,6 +580,10 @@ def read(path: Path) -> Scores | None:
             data.get("cvvdp"),
             data.get("cvvdp_worst"),
             data.get("cvvdp_error", ""),
+            tuple(
+                Scene(s["bytes"], tuple(s["ssimulacra2"]), tuple(s["xpsnr"]), s["cvvdp"])
+                for s in data.get("scenes", ())
+            ),
         )
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -607,6 +660,9 @@ def main() -> None:
         "--cvvdp", type=int, default=0, metavar="BLOCK", help="CVVDP too, in blocks of this many frames"
     )
     parser.add_argument("--on", type=int, default=0, metavar="GPU")
+    parser.add_argument(
+        "--scenes", type=int, default=0, metavar="BLOCK", help="the scores and bytes of each block of this many frames"
+    )
     parser.add_argument("--every", type=int, default=1, help="SSIMULACRA2 on every nth frame, and no XPSNR")
     parser.add_argument("script", type=Path)
     parser.add_argument("mkv", type=Path)
@@ -642,11 +698,12 @@ def main() -> None:
             cvvdp.alone.wait()
         if cvvdp is None or cvvdp.error:  # with CVVDP, its share is counted too
             progress.total = math.ceil(reference.num_frames / every)
-        scores = measure(reference, encoded, progress, every)
+        sizes = _frame_sizes(mkv) if args.scenes > 0 else None
+        scores = measure(reference, encoded, progress, every, sizes, args.scenes)
         if cvvdp is not None:
             scores = cvvdp.added(scores)
         partial = result.with_name(result.name + ".partial")
-        partial.write_text(json.dumps(asdict(scores), indent=2), encoding="utf-8")
+        partial.write_text(json.dumps(asdict(scores)), encoding="utf-8")
         os.replace(partial, result)
     except Exception as e:  # the message is the step's error
         if cvvdp is not None:

@@ -27,6 +27,7 @@ import json
 import math
 from pathlib import Path
 import time
+from typing import Any
 
 from videoforge.core.config import AppConfig
 from videoforge.core.execute.mux import frame_rate
@@ -117,10 +118,16 @@ class Try:
     cvvdp: float | None = None
     cvvdp_worst: float | None = None
     cvvdp_error: str = ""  # why there's no CVVDP, when it was tried
+    scenes: tuple[metrics.Scene, ...] = field(default=(), compare=False)  # kept in the scores' file only (saved())
 
     def score(self, metric: Metric) -> float | None:
         value = getattr(self, metric.value)
         return float(value) if value is not None else None
+
+
+def saved(items: list[tuple[str, Any]]) -> dict[str, Any]:
+    """asdict's dict_factory for a result with tries: without their scenes, hundreds of numbers each."""
+    return {k: v for k, v in items if k != "scenes"}
 
 
 def passes(t: Try, target: Target) -> bool:
@@ -279,7 +286,7 @@ class SearchResult:
         return Target(self.metric, self.target, tuple((Metric(m), v) for m, v in self.also.items()))
 
     def to_json(self) -> dict:
-        return asdict(self)
+        return asdict(self, dict_factory=saved)
 
 
 def write_json(path: Path, data: dict) -> None:
@@ -325,6 +332,7 @@ def read_try(
         cvvdp=scores.cvvdp,
         cvvdp_worst=scores.cvvdp_worst,
         cvvdp_error=scores.cvvdp_error,
+        scenes=scores.scenes,
     )
 
 

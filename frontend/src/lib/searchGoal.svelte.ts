@@ -33,10 +33,19 @@ export type Tune = {
   verify: boolean // check on scenes the tries didn't see
   budget: number // the optimizer's encodes
   saving: number // percent a change has to save to be kept
+  sure: number // percent: how sure the result has to be to save anything; 0: don't ask
+  combos: number // tries at settings that nearly saved enough, together or again
   settings: Record<string, boolean> // the optimizer's ticks changed from OPTIMIZER_SETTINGS' on
 }
-export const LIMITS = { scenes: [6, 60], budget: [8, 60], saving: [0.25, 10] } as const
-export const TUNE: Tune = { scenes: 18, verify: true, budget: 24, saving: 1, settings: {} }
+export const LIMITS = { scenes: [6, 60], budget: [8, 120], saving: [0.25, 10], combos: [0, 20] } as const
+export const SURE = [0, 80, 90, 95]
+export const TUNE: Tune = { scenes: 18, verify: true, budget: 24, saving: 1, sure: 0, combos: 0, settings: {} }
+// The optimizer's two ways to run: what each sets. Other values are "custom".
+export const MODES = {
+  quick: { scenes: 18, budget: 24, saving: 1, sure: 0, combos: 0 },
+  deep: { scenes: 30, budget: 48, saving: 1, sure: 0, combos: 6 },
+} as const
+export type Mode = keyof typeof MODES
 
 /** What the optimizer can try, in its order (optimize.names); psy: off until ticked. */
 export const OPTIMIZER_SETTINGS: Record<string, { name: string; psy?: boolean }[]> = {
@@ -61,6 +70,8 @@ function readTune(v: unknown): Tune {
     verify: typeof t.verify === 'boolean' ? t.verify : TUNE.verify,
     budget: within('budget'),
     saving: within('saving'),
+    sure: typeof t.sure === 'number' && SURE.includes(t.sure) ? t.sure : TUNE.sure,
+    combos: within('combos'),
     settings: t.settings && typeof t.settings === 'object' ? t.settings : {},
   }
 }
@@ -94,6 +105,11 @@ class SearchGoal {
   target = $derived(this.#saved.targets[this.metric] ?? this.info.fallback)
   percent = $derived(this.#saved.percent)
   tune = $derived(this.#saved.tune)
+  mode = $derived<Mode | 'custom'>(
+    (Object.keys(MODES) as Mode[]).find((m) =>
+      (Object.entries(MODES[m]) as [keyof (typeof MODES)[Mode], number][]).every(([k, v]) => this.tune[k] === v),
+    ) ?? 'custom',
+  )
   minimums = $derived(
     MINIMUMS.filter((m) => m.next.includes(this.metric)).map((m) => ({
       ...m,

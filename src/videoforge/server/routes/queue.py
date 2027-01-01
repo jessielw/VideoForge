@@ -275,7 +275,9 @@ def search(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]
 def optimize_settings(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     """The settings optimizer of job `id` (core/pipeline/optimize.py): /search's body but for
     `percent`, 0 by default; then the encodes it may take (`budget`, 24), the percent a change has to save to be kept
-    (`min_saving`, 1) and the `settings` to try (names, as optimize.names; by default all but the psy ones and deblock).
+    (`min_saving`, 1), how sure in percent the result has to be to save anything (`sure`, 0: don't ask), the tries at
+    settings that nearly saved enough, together or again (`combos`, 0), and the `settings` to try (names, as
+    optimize.names; by default all but the psy ones and deblock).
     The queue's state, plus `taken` as for /sample; 422 as for /search, and for an encoder other than x264 and x265."""
     q = queue_of(request)
     try:
@@ -287,6 +289,8 @@ def optimize_settings(request: Request, body: dict[str, Any] = Body(...)) -> dic
             int(body.get("budget", optimize.BUDGET)),
             float(body.get("min_saving", 100 * optimize.MIN_GAIN)) / 100,
             None if names is None else tuple(map(str, names)),
+            sure=float(body.get("sure", 0)) / 100,
+            combos=int(body.get("combos", 0)),
         )
         taken = q.sample(str(body.get("id")), int(body.get("percent", QUICK)), goal)
     except KeyError:

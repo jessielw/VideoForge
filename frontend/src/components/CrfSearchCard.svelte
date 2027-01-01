@@ -163,7 +163,7 @@
     {/if}
     <FineTune
       changed={goal.tune.scenes !== TUNE.scenes || goal.tune.verify !== TUNE.verify}
-      keys={['scenes', 'verify']}
+      defaults={{ scenes: TUNE.scenes, verify: TUNE.verify }}
     >
       <div class="flex flex-wrap items-center gap-2">
         <span>Scenes in a Quick sample</span>

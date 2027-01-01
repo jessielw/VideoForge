@@ -7,8 +7,8 @@
   import { app } from '../lib/state.svelte'
   import { saves } from '../lib/saves'
   import { duration } from '../lib/format'
-  import { goalText, LIMITS, searchGoal as goal, TUNE } from '../lib/searchGoal.svelte'
-  import { QUICK_SAMPLE, type JobDetail, type OptimizeResult } from '../lib/types'
+  import { goalText, LIMITS, MODES, searchGoal as goal, SURE, type Mode } from '../lib/searchGoal.svelte'
+  import { QUICK_SAMPLE, type JobDetail, type OptimizeResult, type OptimizeVariant } from '../lib/types'
   import CheckIcon from '@lucide/svelte/icons/check'
   import SlidersIcon from '@lucide/svelte/icons/sliders-horizontal'
   import SquareIcon from '@lucide/svelte/icons/square'
@@ -16,6 +16,8 @@
   import { Button } from '$lib/components/ui/button'
   import { Checkbox } from '$lib/components/ui/checkbox'
   import { Input } from '$lib/components/ui/input'
+  import { NativeSelect } from '$lib/components/ui/native-select'
+  import * as ToggleGroup from '$lib/components/ui/toggle-group'
   import FineTune from './FineTune.svelte'
   import Tip from './Tip.svelte'
 
@@ -37,9 +39,7 @@
   const asked = $derived(goalText(goal.asked))
   const choices = $derived(goal.settings(job.spec.encoder.encoder))
   const tried = $derived(choices.filter((s) => s.on).map((s) => s.name))
-  const tuned = $derived(
-    goal.tune.budget !== TUNE.budget || goal.tune.saving !== TUNE.saving || choices.some((s) => s.on === s.psy),
-  )
+  const tuned = $derived(goal.mode === 'custom' || choices.some((s) => s.on === s.psy))
   const used = $derived(
     !!r?.options &&
       job.spec.encoder.crf === r.crf &&
@@ -50,7 +50,8 @@
     starting = true
     try {
       await saves.flush()
-      const res = await api.optimize(job.id, goal.asked, goal.tune.budget, goal.tune.saving, tried)
+      const { budget, saving, sure, combos } = goal.tune
+      const res = await api.optimize(job.id, goal.asked, { budget, min_saving: saving, sure, combos, settings: tried })
       if (!res.taken)
         toast.info('No optimizer run', {
           description:
@@ -65,6 +66,16 @@
 
   function percent(v: number): string {
     return `${(Math.abs(v) * 100).toFixed(1)}%`
+  }
+
+  // "at least 2.9%": what the saving is for sure
+  function atLeast(v: number | null | undefined): string {
+    return v == null ? '' : v > 0 ? `, at least ${percent(v)},` : ', but it could be chance,'
+  }
+
+  // Saves enough, but some mixes of the scenes don't
+  function chance(v: OptimizeVariant, r: OptimizeResult): boolean {
+    return v.gain >= r.gain && v.least != null && v.least <= 0
   }
 
   function found(r: OptimizeResult): string {
@@ -109,6 +120,30 @@
     </div>
   {:else}
     <div class="flex flex-wrap items-center gap-2">
+      <ToggleGroup.Root
+        type="single"
+        variant="outline"
+        spacing={1}
+        aria-label="How far to look"
+        aria-describedby="optimize-mode-help"
+        value={goal.mode}
+        onValueChange={(v) => v && goal.setTune(MODES[v as Mode])}
+      >
+        {#each [['quick', 'Quick'], ['deep', 'Deep']] as [value, label] (value)}
+          <ToggleGroup.Item
+            {value}
+            class="px-4 data-[state=on]:border-primary data-[state=on]:bg-primary/15 data-[state=on]:text-foreground"
+            >{label}</ToggleGroup.Item
+          >
+        {/each}
+      </ToggleGroup.Root>
+      {#if goal.mode === 'custom'}<Badge variant="outline">Custom</Badge>{/if}
+      <span id="optimize-mode-help" class="text-xs text-muted-foreground"
+        >Deep uses more scenes, and also tries together what nearly saved enough alone. It takes about three times as
+        long.</span
+      >
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
       <Tip text={editable ? "Starts from the job's settings as they are now" : `Not while ${status}`}>
         <Button variant="outline" onclick={run} disabled={!editable || starting || !job.plan || !tried.length}>
           <SlidersIcon />{r ? 'Optimize again' : 'Optimize'}
@@ -119,7 +154,7 @@
         at most</span
       >
     </div>
-    <FineTune changed={tuned} keys={['budget', 'saving', 'settings']}>
+    <FineTune changed={tuned} defaults={{ ...MODES[goal.mode === 'deep' ? 'deep' : 'quick'], settings: {} }}>
       <div class="flex flex-wrap items-center gap-2">
         <span>Encodes at most</span>
         <Input
@@ -153,6 +188,39 @@
         />
         <span>% or more</span>
       </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <label for="optimize-sure">Be sure the result saves</label>
+        <NativeSelect
+          id="optimize-sure"
+          aria-describedby="optimize-sure-help"
+          value={goal.tune.sure}
+          onchange={(e) => goal.setTune({ sure: +e.currentTarget.value })}
+        >
+          {#each SURE as v (v)}<option value={v}>{v ? `${v}%` : 'Off'}</option>{/each}
+        </NativeSelect>
+        <span id="optimize-sure-help" class="text-xs text-muted-foreground"
+          >Otherwise keep your settings. It misses some real savings.</span
+        >
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <label for="optimize-combos">Combinations to try</label>
+        <Input
+          id="optimize-combos"
+          class="w-20"
+          type="number"
+          aria-describedby="optimize-combos-help"
+          min={LIMITS.combos[0]}
+          max={LIMITS.combos[1]}
+          value={goal.tune.combos}
+          onchange={(e) => {
+            goal.setNumber('combos', e.currentTarget.valueAsNumber)
+            e.currentTarget.value = String(goal.tune.combos)
+          }}
+        />
+        <span id="optimize-combos-help" class="text-xs text-muted-foreground"
+          >{LIMITS.combos.join(' to ')}, of changes that came close.</span
+        >
+      </div>
       <fieldset class="space-y-2">
         <legend>Settings to try</legend>
         <div class="flex flex-wrap gap-x-4 gap-y-2">
@@ -184,7 +252,7 @@
           {@const options = r.options}
           {@const crf = r.crf}
           <span>
-            <strong class="tabular-nums">{percent(r.saving)} smaller</strong> for {goalText(r)}, {r.unseen
+            <strong class="tabular-nums">{percent(r.saving)} smaller</strong>{atLeast(r.least)} for {goalText(r)}, {r.unseen
               ? "measured on scenes the tries didn't see"
               : 'measured on the sample only'}: {found(r)}, at CRF {crf}.
           </span>
@@ -201,7 +269,9 @@
           <span>
             Keep your settings: the best found ({found(r)}) {r.checked === false
               ? `doesn't reach ${goalText(r)} on other scenes`
-              : `is ${percent(r.saving)} ${r.saving >= 0 ? 'smaller' : 'larger'}${r.unseen ? ' on other scenes' : ''}`}.
+              : `is ${percent(r.saving)} ${r.saving >= 0 ? 'smaller' : 'larger'}${r.unseen ? ' on other scenes' : ''}${
+                  r.saving >= r.gain && r.least != null && r.least <= 0 ? ', which could be chance' : ''
+                }`}.
           </span>
         {:else}
           <span>Keep your settings: nothing tried saves {+(100 * r.gain).toFixed(2)}% for {goalText(r)}.</span>
@@ -248,7 +318,9 @@
                       aria-label="Kept"
                     />{/if}</td
                 >
-                <td class="py-0.5 pr-3">{percent(v.gain)} {v.gain >= 0 ? 'smaller' : 'larger'}</td>
+                <td class="py-0.5 pr-3"
+                  >{percent(v.gain)} {v.gain >= 0 ? 'smaller' : 'larger'}{chance(v, r) ? ', could be chance' : ''}</td
+                >
                 <td class="py-0.5 pr-3">{Math.round(v.result.kbps ?? 0).toLocaleString()} kb/s</td>
                 <td class="py-0.5">{duration(v.result.seconds)}</td>
               </tr>

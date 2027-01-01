@@ -46,9 +46,9 @@ SCRIPT = "sample.vpy"
 MKV = "sample.mkv"
 RESULT = "sample.json"
 QUALITY = "sample.quality.json"
-_METRICS = "ssimulacra2 mean, p5; xpsnr y"  # what the quality step measures: a change measures again
+_METRICS = "ssimulacra2 mean, p5; xpsnr y; scenes"  # what the quality step measures: a change measures again
 _CVVDP = "; cvvdp blocks mean, worst"  # ... with a GPU for it
-_THIN = "ssimulacra2 mean, p5 of every 3rd"  # instead of _METRICS, with thin
+_THIN = "ssimulacra2 mean, p5 of every 3rd; scenes"  # instead of _METRICS, with thin
 THIN = 3
 PERCENTS = (1, 2, 5, 10)  # of the video's length
 DEFAULT_PERCENT = 5  # StaxRip's CompCheckPercentage
@@ -272,6 +272,7 @@ def sample_steps(
             sys.executable,
             "-m",
             "videoforge.core.video.metrics",
+            *("--scenes", str(sel.length)),
             *(("--cvvdp", str(sel.length)) if cvvdp else ()),
             *(("--on", str(cvvdp.id)) if cvvdp.id else ()),
             *(("--every", str(THIN)) if thin else ()),
