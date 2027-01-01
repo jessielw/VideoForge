@@ -168,7 +168,16 @@ def test_optimizer_runs_in_the_index_lane(tmp_path):
         (job,) = add(client, tmp_path)
         wait_for(client, job, "ready", "warn")
         body = {"id": job, "percent": 5, "metric": "ssimulacra2", "target": 70, "budget": 24}
-        for bad in ({"budget": 7}, {"budget": "x"}, {"metric": "vmaf"}):
+        for bad in (
+            {"budget": 7},
+            {"budget": "x"},
+            {"metric": "vmaf"},
+            {"min_saving": 0},
+            {"scenes": 5},
+            {"settings": []},
+            {"settings": ["cutree"]},
+            {"settings": "bframes"},
+        ):
             assert client.post("/api/queue/optimize", json=body | bad).status_code == 422
         assert client.post("/api/queue/optimize", json=body | {"id": "nope"}).status_code == 404
         assert client.post("/api/queue/optimize", json=body).json()["taken"]
@@ -200,6 +209,36 @@ def test_optimizer_runs_in_the_index_lane(tmp_path):
         assert len(runner.calls) == calls
 
 
+def test_a_run_can_be_tuned(tmp_path):
+    """Only the settings asked for are tried, a change has to save what was asked, and without the check the saving is
+    the sample's."""
+    make_files(tmp_path)
+    runner = FakeEncoders()
+    with make_client(tmp_path, runner=runner) as client:
+        (job,) = add(client, tmp_path)
+        wait_for(client, job, "ready", "warn")
+        body = {
+            "id": job,
+            "percent": 5,
+            "metric": "ssimulacra2",
+            "target": 70,
+            "verify": False,
+            "settings": ["aq-mode"],
+        }
+
+        def run(**more):
+            assert client.post("/api/queue/optimize", json=body | more).json()["taken"]
+            wait_for(client, job, "sampling", "ready", "warn")
+            return wait_for(client, job, "ready", "warn")["optimized"]
+
+        found = run(min_saving=3)
+        assert {v["label"].split()[0] for v in found["variants"]} == {"aq-mode"} and found["changes"] == {
+            "aq-mode": "3"
+        }
+        assert found["settings"] == ["aq-mode"] and not found["unseen"] and found["checked"] is None
+        assert run(min_saving=8)["options"] is None  # it saves 6%
+
+
 @pytest.mark.parametrize("extra", ["", "--aq-mode 2 --bframes 4"])
 def test_nothing_worth_changing_keeps_the_settings(tmp_path, extra):
     """Nothing saves 1%, or what would is in the extra arguments: no settings to use, and the budget holds."""
@@ -224,7 +263,7 @@ def test_nothing_worth_changing_keeps_the_settings(tmp_path, extra):
     assert len(runner.calls) <= 12
     assert optimize.read_result(spec) == result
     with pytest.raises(ValueError, match="x264 and x265"):
-        optimize.check(replace(spec, encoder=EncoderSettings(Encoder.SVTAV1, RateControl.CRF, crf=30)))
+        optimize.check(replace(spec, encoder=EncoderSettings(Encoder.SVTAV1, RateControl.CRF, crf=30)), goal)
 
 
 @pytest.mark.skipif(REAL is None, reason="needs ffmpeg, x264, mkvmerge and tools/vs-plugins")

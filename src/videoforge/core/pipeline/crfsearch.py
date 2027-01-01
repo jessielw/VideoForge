@@ -84,6 +84,8 @@ class Target:
     metric: Metric
     value: float
     also: tuple[tuple[Metric, float], ...] = ()  # other scores' minimums
+    blocks: int = sample.QUICK_BLOCKS  # a Quick sample's
+    verify: bool = True  # check the CRF found on blocks the tries didn't see
 
     @property
     def minimums(self) -> tuple[tuple[Metric, float], ...]:
@@ -353,8 +355,8 @@ class Trials:
         v = plan.source.video
         source_fps = frame_rate(v.default_duration_ns) if v is not None and v.default_duration_ns else None
         self.fps, self.total = found.fps or source_fps, found.frames
-        sel = sample.selection(found, percent, source_fps)
-        unseen = sample.check_selection(sel, percent)
+        sel = sample.selection(found, percent, source_fps, target.blocks)
+        unseen = sample.check_selection(sel, percent) if target.verify else None
         self.frames = sel.frames(found.frames)
         self.check_frames = unseen.frames(found.frames) if unseen is not None else 0  # 0: there are none
         self.made = 0  # encodes asked for, reused ones too
@@ -376,6 +378,7 @@ class Trials:
             self.gpu,
             thin=self.target.thin,
             check=check,
+            blocks=self.target.blocks,
         )
         self.run(steps, number)
         frames = self.check_frames if check else self.frames

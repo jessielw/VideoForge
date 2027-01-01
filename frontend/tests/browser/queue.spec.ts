@@ -536,7 +536,8 @@ test('the settings optimizer runs for the search target and puts what it found o
     target: 80,
     also: {},
     budget: 24,
-    psy: false,
+    gain: 0.01,
+    settings: ['bframes', 'qcomp'],
     encoder: 'x265',
     frames: 864,
     total_frames: 172_800,
@@ -578,15 +579,40 @@ test('the settings optimizer runs for the search target and puts what it found o
   await page.getByRole('region', { name: 'CRF search' }).getByLabel('Target score').fill('82')
   await page.getByRole('region', { name: 'CRF search' }).getByLabel('Target score').blur()
   await expect(card).toContainText('for SSIMULACRA2 82, Quick sample')
-  await card.getByLabel(/Also try psy-rd/).click()
-  await expect(card).toContainText('These keep grain and sharpness.')
+  // Fine-tune: what's typed is kept within its limits, and goes with the run
+  const search = page.getByRole('region', { name: 'CRF search' })
+  await search.getByText('Fine-tune').click()
+  await search.getByLabel('Scenes in a Quick sample').fill('300')
+  await search.getByLabel('Scenes in a Quick sample').blur()
+  await expect(search.getByLabel('Scenes in a Quick sample')).toHaveValue('60')
+  await search.getByLabel('Check the result on other scenes').click()
+  await card.getByText('Fine-tune').click()
+  await card.getByLabel('Encodes at most').fill('16')
+  await card.getByLabel('Percent a change has to save').fill('0.5')
+  await card.getByLabel('psy-rd', { exact: true }).click()
+  await card.getByLabel('qcomp', { exact: true }).click()
+  await expect(card).toContainText('psy-rd, psy-rdoq and deblock keep grain and sharpness.')
   const axe = await new AxeBuilder({ page }).include('[aria-label="Settings optimizer"]').analyze()
   expect(axe.violations).toEqual([])
   await card.screenshot({ path: testInfo.outputPath('optimize.png') })
   await card.getByRole('button', { name: 'Optimize again' }).click()
   await expect
     .poll(() => fixture.calls.find((c) => c.path === '/api/queue/optimize')?.body)
-    .toMatchObject({ id: 'job-0', percent: 0, metric: 'ssimulacra2', target: 82, also: {}, budget: 24, psy: true })
+    .toMatchObject({
+      id: 'job-0',
+      percent: 0,
+      metric: 'ssimulacra2',
+      target: 82,
+      also: {},
+      scenes: 60,
+      verify: false,
+      budget: 16,
+      min_saving: 0.5,
+      settings: ['bframes', 'aq-mode', 'aq-strength', 'cutree', 'rc-lookahead', 'psy-rd'],
+    })
+  await card.getByRole('button', { name: 'Back to the defaults' }).click()
+  await expect(card.getByLabel('Encodes at most')).toHaveValue('24')
+  await expect(card.getByLabel('qcomp', { exact: true })).toBeChecked()
   await card.getByRole('button', { name: 'Use these settings' }).click()
   await expect
     .poll(() => fixture.calls.find((c) => c.path === '/api/jobs/job-0')?.body)

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - **Settings optimizer** on the Encoder tab, for x264 and x265. It looks for settings that give a smaller video at the CRF search's target: it changes one at a time, compares the sizes at the same score, and checks the result on scenes it didn't use.
+- **Fine-tune** on the CRF search and settings optimizer cards: the scenes in a Quick sample, the check on other scenes, the encodes to spend, the saving a change needs, and which settings to try.
 - **CRF search** has a **Quick** sample, its new default: 18 scenes however long the video is, a quarter of what 2% takes of a two-hour film.
 - A CRF search checks the CRF it found on scenes it didn't use, and goes lower when they need it.
 - A CRF search for CVVDP can also ask for a minimum SSIMULACRA2 and a minimum worst block.

@@ -56,6 +56,7 @@ QUICK = 0  # instead of a percent: a few blocks, as many for any length
 # On a film's 2% sample (61 blocks), 18 of them found CVVDP's CRF within 0.4 and SSIMULACRA2's within 0.7; 12
 # were up to 0.9 and 1.3 off, 6 up to 1.2 and 2.3
 QUICK_BLOCKS = 18
+MIN_BLOCKS, MAX_BLOCKS = 6, 60  # what a search may ask for instead
 BLOCK_SECONDS = 2  # StaxRip's CompCheckTestblockSeconds
 _RAW = (".264", ".hevc")  # mkvmerge needs their frame rate
 
@@ -80,15 +81,17 @@ class Selection:
         )
 
 
-def selection(found: ScriptInfo, percent: int, fallback_fps: Fraction | None = None) -> Selection:
-    """The blocks for percent of the script, or QUICK_BLOCKS of them: BLOCK_SECONDS each, at its frame rate (a
+def selection(
+    found: ScriptInfo, percent: int, fallback_fps: Fraction | None = None, blocks: int = QUICK_BLOCKS
+) -> Selection:
+    """The blocks for percent of the script, or for QUICK that many blocks: BLOCK_SECONDS each, at its frame rate (a
     variable one: fallback_fps, the source's; else 24). Quick's start a little into their cycle, so the first isn't
     the opening logo; a video too short for that many is taken whole."""
     fps = found.fps or fallback_fps or Fraction(24)
     length = max(1, round(fps * BLOCK_SECONDS))
     if percent != QUICK:
         return Selection(max(length, round(length * 100 / percent)), length)
-    cycle = max(length, math.ceil(found.frames / QUICK_BLOCKS))
+    cycle = max(length, math.ceil(found.frames / blocks))
     return Selection(cycle, length, (cycle // 6 if cycle >= 3 * length else 0,))
 
 
@@ -188,18 +191,19 @@ def sample_steps(
     *,
     thin: bool = False,
     check: bool = False,
+    blocks: int = QUICK_BLOCKS,
 ) -> list[Step]:
     """The sample's script, encode and MKV, then with quality its scores against the script (with cvvdp, CVVDP
     too, on that GPU; with thin, SSIMULACRA2 on every THINth frame and no XPSNR); the script info step
     (prepare_steps) has run. where: the test encode's place by default. check: the blocks the sample leaves out
-    instead (check_selection; ValueError when there are none). Scores whose CVVDP failed are deleted, so they're measured again."""
+    instead (check_selection; ValueError when there are none). blocks: how many QUICK takes. Scores whose CVVDP failed are deleted, so they're measured again."""
     found = info.read(spec.job_dir / info.SCRIPT_INFO)
     if found is None:
         raise ValueError("The script's frame count isn't known yet, because its info step hasn't run")
     where = where or place(spec)
     v, home = plan.source.video, where.home
     source_fps = frame_rate(v.default_duration_ns) if v is not None and v.default_duration_ns else None
-    sel = selection(found, percent, source_fps)
+    sel = selection(found, percent, source_fps, blocks)
     if check:
         unseen = check_selection(sel, percent)
         if unseen is None:

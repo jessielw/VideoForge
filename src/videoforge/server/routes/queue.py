@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from videoforge.core.execute.control import Priority
 from videoforge.core.idle import IdleStart
 from videoforge.core.pipeline import crfsearch, optimize
-from videoforge.core.pipeline.sample import DEFAULT_PERCENT, QUICK
+from videoforge.core.pipeline.sample import DEFAULT_PERCENT, MAX_BLOCKS, MIN_BLOCKS, QUICK, QUICK_BLOCKS
 from videoforge.server.queue import JobQueue
 
 router = APIRouter(prefix="/api/queue")
@@ -233,12 +233,21 @@ def sample(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]
 
 
 def _goal(body: dict[str, Any]) -> crfsearch.Target:
-    """`metric`, `target` and `also` as a search's target; ValueError or TypeError when they can't be read."""
+    """`metric`, `target`, `also`, `scenes` and `verify` as a search's target; ValueError or TypeError when they can't be read."""
     metric, also = crfsearch.Metric(str(body.get("metric"))), body.get("also") or {}
     if not isinstance(also, dict):
         raise TypeError("also: minimums by metric")
     minimums = tuple((crfsearch.Metric(str(m)), float(v)) for m, v in also.items())
-    goal = crfsearch.Target(metric, float(body.get("target", "")), tuple(m for m in minimums if m[0] is not metric))
+    scenes = int(body.get("scenes", QUICK_BLOCKS))
+    if not MIN_BLOCKS <= scenes <= MAX_BLOCKS:
+        raise ValueError(f"scenes: {MIN_BLOCKS} to {MAX_BLOCKS}")
+    goal = crfsearch.Target(
+        metric,
+        float(body.get("target", "")),
+        tuple(m for m in minimums if m[0] is not metric),
+        blocks=scenes,
+        verify=bool(body.get("verify", True)),
+    )
     if not all(math.isfinite(value) for _, value in goal.minimums):
         raise ValueError("A target has to be a number")
     return goal
@@ -248,7 +257,8 @@ def _goal(body: dict[str, Any]) -> crfsearch.Target:
 def search(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
     """A CRF search of job `id` (core/pipeline/crfsearch.py): its test encode at `percent` (1, 2, 5 or 10; 0:
     Quick, a few scenes whatever the length) at several CRFs, for the highest whose `metric` (ssimulacra2,
-    ssimulacra2_p5, xpsnr, cvvdp or cvvdp_worst) reaches `target`, and the metrics in `also` ({metric: minimum}) theirs, first in the index lane (Index stop cancels it). The queue's state, plus `taken` as for /sample; 422 for a job
+    ssimulacra2_p5, xpsnr, cvvdp or cvvdp_worst) reaches `target`, and the metrics in `also` ({metric: minimum}) theirs, first in the index lane (Index stop cancels it). `scenes`: how many Quick takes (18); `verify`: check
+    the CRF found on scenes the tries didn't see (true). The queue's state, plus `taken` as for /sample; 422 for a job
     that doesn't encode at a CRF, or a CVVDP one without a GPU for it."""
     q = queue_of(request)
     try:
@@ -263,15 +273,21 @@ def search(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]
 
 @router.post("/optimize")
 def optimize_settings(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:  # noqa: B008
-    """The settings optimizer of job `id` (core/pipeline/optimize.py): /search's `percent`, `metric`, `target` and
-    `also`, the encodes it may take (`budget`: 12 or 24) and whether it tries the settings that keep grain too (`psy`).
+    """The settings optimizer of job `id` (core/pipeline/optimize.py): /search's body but for
+    `percent`, 0 by default; then the encodes it may take (`budget`, 24), the percent a change has to save to be kept
+    (`min_saving`, 1) and the `settings` to try (names, as optimize.names; by default all but the psy ones and deblock).
     The queue's state, plus `taken` as for /sample; 422 as for /search, and for an encoder other than x264 and x265."""
     q = queue_of(request)
     try:
-        budget = int(body.get("budget", optimize.BUDGETS[0]))
-        if budget not in optimize.BUDGETS:
-            raise ValueError(f"budget: one of {', '.join(map(str, optimize.BUDGETS))}")
-        goal = optimize.Goal(_goal(body), budget, bool(body.get("psy")))
+        names = body.get("settings")
+        if names is not None and not isinstance(names, list):
+            raise TypeError("settings: a list of names")
+        goal = optimize.Goal(
+            _goal(body),
+            int(body.get("budget", optimize.BUDGET)),
+            float(body.get("min_saving", 100 * optimize.MIN_GAIN)) / 100,
+            None if names is None else tuple(map(str, names)),
+        )
         taken = q.sample(str(body.get("id")), int(body.get("percent", QUICK)), goal)
     except KeyError:
         raise HTTPException(404, f"No job {body.get('id')}") from None

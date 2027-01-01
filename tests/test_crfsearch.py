@@ -6,6 +6,7 @@ without them.
 from __future__ import annotations
 
 from dataclasses import asdict, replace
+from fractions import Fraction
 import json
 from pathlib import Path
 import re
@@ -17,8 +18,9 @@ import pytest
 from test_sample import REAL, _plan
 from test_server import APP, add, fake_probe, make_client, make_files, wait_for
 
-from videoforge.core.pipeline import crfsearch
+from videoforge.core.pipeline import crfsearch, sample
 from videoforge.core.pipeline.crfsearch import Metric, Target, Try
+from videoforge.core.video.info import ScriptInfo
 from videoforge.core.video.metrics import Gpu
 from videoforge.core.video.settings import Encoder, EncoderSettings, RateControl
 from videoforge.server.app import create_app
@@ -115,6 +117,15 @@ def test_tries_share_a_script_and_keep_their_own_files(tmp_path):
     assert crfsearch.search_key(replace(spec, encoder=replace(spec.encoder, preset="slow")), plan) != key
     with pytest.raises(ValueError, match="rate control set to CRF"):
         crfsearch.check(replace(spec, encoder=replace(spec.encoder, rate_control=RateControl.ABR)))
+
+
+def test_quick_takes_as_many_scenes_as_asked():
+    film = ScriptInfo(172_800, Fraction(24))
+    for blocks in (6, 18, 60):
+        sel = sample.selection(film, sample.QUICK, blocks=blocks)
+        unseen = sample.check_selection(sel, sample.QUICK)
+        assert sel.frames(film.frames) == blocks * 48
+        assert unseen is not None and unseen.frames(film.frames) == blocks * 3 // 2 * 48
 
 
 class FakeSearcher:

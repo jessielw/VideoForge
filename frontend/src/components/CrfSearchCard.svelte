@@ -8,7 +8,7 @@
   import { app } from '../lib/state.svelte'
   import { saves } from '../lib/saves'
   import { duration } from '../lib/format'
-  import { goalText, reaches, searchGoal as goal } from '../lib/searchGoal.svelte'
+  import { goalText, LIMITS, reaches, searchGoal as goal, TUNE } from '../lib/searchGoal.svelte'
   import { QUICK_SAMPLE, SAMPLE_PERCENTS, type JobDetail, type SearchMetric, type SearchTry } from '../lib/types'
   import CheckIcon from '@lucide/svelte/icons/check'
   import CrosshairIcon from '@lucide/svelte/icons/crosshair'
@@ -18,6 +18,7 @@
   import { Checkbox } from '$lib/components/ui/checkbox'
   import { Input } from '$lib/components/ui/input'
   import { NativeSelect } from '$lib/components/ui/native-select'
+  import FineTune from './FineTune.svelte'
   import Tip from './Tip.svelte'
 
   let { job, editable, onapply }: { job: JobDetail; editable: boolean; onapply: (crf: number) => void } = $props()
@@ -46,7 +47,7 @@
     starting = true
     try {
       await saves.flush()
-      const res = await api.search(job.id, goal.percent, goal.metric, goal.target, goal.also)
+      const res = await api.search(job.id, goal.asked)
       if (!res.taken)
         toast.info('No CRF search', {
           description:
@@ -82,8 +83,10 @@
   </div>
   <p class="text-xs text-muted-foreground">
     Finds the highest CRF that still reaches the target score. It encodes the test encode's sample at several CRFs,
-    starting at the job's CRF, and scores each against the encoder's input, for up to {MAX_TRIES} tries. Then it checks the
-    CRF found on other scenes, and goes lower if they need it. CRFs already encoded are reused.
+    starting at the job's CRF, and scores each against the encoder's input, for up to {MAX_TRIES} tries. {goal.tune
+      .verify
+      ? 'Then it checks the CRF found on other scenes, and goes lower if they need it.'
+      : ''} CRFs already encoded are reused.
   </p>
 
   {#if !crfMode}
@@ -129,7 +132,7 @@
         value={goal.percent}
         onchange={(e) => goal.setPercent(+e.currentTarget.value)}
       >
-        <option value={QUICK_SAMPLE}>Quick, 18 scenes</option>
+        <option value={QUICK_SAMPLE}>Quick, {goal.tune.scenes} scenes</option>
         {#each SAMPLE_PERCENTS as v (v)}<option value={v}>{v}%</option>{/each}
       </NativeSelect>
       <Tip text={editable ? 'Search with the job as it is now' : `Not while ${status}`}>
@@ -158,6 +161,32 @@
         {/each}
       </div>
     {/if}
+    <FineTune
+      changed={goal.tune.scenes !== TUNE.scenes || goal.tune.verify !== TUNE.verify}
+      keys={['scenes', 'verify']}
+    >
+      <div class="flex flex-wrap items-center gap-2">
+        <span>Scenes in a Quick sample</span>
+        <Input
+          class="w-20"
+          type="number"
+          aria-label="Scenes in a Quick sample"
+          min={LIMITS.scenes[0]}
+          max={LIMITS.scenes[1]}
+          value={goal.tune.scenes}
+          onchange={(e) => {
+            goal.setNumber('scenes', e.currentTarget.valueAsNumber)
+            e.currentTarget.value = String(goal.tune.scenes)
+          }}
+        />
+        <span class="text-xs text-muted-foreground">{LIMITS.scenes.join(' to ')}. Fewer is faster and less sure.</span>
+      </div>
+      <label class="flex items-center gap-2">
+        <Checkbox checked={goal.tune.verify} onCheckedChange={(verify) => goal.setTune({ verify })} />Check the result
+        on other scenes
+      </label>
+      <p class="text-xs text-muted-foreground">The settings optimizer uses these too.</p>
+    </FineTune>
     <p class="text-xs text-muted-foreground">
       SSIMULACRA2: 90 visually lossless, 80 very high, 70 high quality. XPSNR: higher is closer to the input.
       {#if goal.gpu}CVVDP (on {goal.gpu}): 10 identical. Its targets are starting points: set the one that looks right

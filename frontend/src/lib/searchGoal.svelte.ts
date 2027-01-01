@@ -23,11 +23,50 @@ type Saved = {
   percent: number
   targets: Partial<Record<SearchMetric, number>>
   also: Partial<Record<SearchMetric, Minimum>>
+  tune: Tune
 }
 const KEY = 'videoforge.crfSearch' // Saved
 
+// The Fine-tune values of both cards. The server checks the same limits (sample.py, optimize.py).
+export type Tune = {
+  scenes: number // a Quick sample's
+  verify: boolean // check on scenes the tries didn't see
+  budget: number // the optimizer's encodes
+  saving: number // percent a change has to save to be kept
+  settings: Record<string, boolean> // the optimizer's ticks changed from OPTIMIZER_SETTINGS' on
+}
+export const LIMITS = { scenes: [6, 60], budget: [8, 60], saving: [0.25, 10] } as const
+export const TUNE: Tune = { scenes: 18, verify: true, budget: 24, saving: 1, settings: {} }
+
+/** What the optimizer can try, in its order (optimize.names); psy: off until ticked. */
+export const OPTIMIZER_SETTINGS: Record<string, { name: string; psy?: boolean }[]> = {
+  x264: [
+    ...['bframes', 'aq-mode', 'aq-strength', 'qcomp', 'mbtree', 'rc-lookahead'].map((name) => ({ name })),
+    ...['psy-rd', 'deblock'].map((name) => ({ name, psy: true })),
+  ],
+  x265: [
+    ...['bframes', 'aq-mode', 'aq-strength', 'qcomp', 'cutree', 'rc-lookahead'].map((name) => ({ name })),
+    ...['psy-rd', 'psy-rdoq', 'deblock'].map((name) => ({ name, psy: true })),
+  ],
+}
+
+function readTune(v: unknown): Tune {
+  const t = (v && typeof v === 'object' ? v : {}) as Partial<Tune>
+  const within = (key: keyof typeof LIMITS) => {
+    const n = t[key]
+    return typeof n === 'number' && n >= LIMITS[key][0] && n <= LIMITS[key][1] ? n : TUNE[key]
+  }
+  return {
+    scenes: within('scenes'),
+    verify: typeof t.verify === 'boolean' ? t.verify : TUNE.verify,
+    budget: within('budget'),
+    saving: within('saving'),
+    settings: t.settings && typeof t.settings === 'object' ? t.settings : {},
+  }
+}
+
 function readSaved(): Saved {
-  const fallback: Saved = { metric: 'ssimulacra2', percent: QUICK_SAMPLE, targets: {}, also: {} }
+  const fallback: Saved = { metric: 'ssimulacra2', percent: QUICK_SAMPLE, targets: {}, also: {}, tune: TUNE }
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? 'null')
     if (!v || typeof v !== 'object') return fallback
@@ -36,6 +75,7 @@ function readSaved(): Saved {
       percent: [QUICK_SAMPLE, ...SAMPLE_PERCENTS].includes(v.percent) ? v.percent : fallback.percent,
       targets: v.targets && typeof v.targets === 'object' ? v.targets : {},
       also: v.also && typeof v.also === 'object' ? v.also : {},
+      tune: readTune(v.tune),
     }
   } catch {
     return fallback // storage blocked, or not ours
@@ -53,6 +93,7 @@ class SearchGoal {
   info = $derived(METRICS.find((m) => m.value === this.metric) ?? METRICS[0])
   target = $derived(this.#saved.targets[this.metric] ?? this.info.fallback)
   percent = $derived(this.#saved.percent)
+  tune = $derived(this.#saved.tune)
   minimums = $derived(
     MINIMUMS.filter((m) => m.next.includes(this.metric)).map((m) => ({
       ...m,
@@ -70,6 +111,35 @@ class SearchGoal {
       (found) => (this.gpu = found.gpu ?? ''),
       () => {}, // CVVDP isn't offered
     )
+  }
+
+  /** What both runs are asked for (POST /api/queue/search). */
+  asked = $derived({
+    percent: this.percent,
+    metric: this.metric,
+    target: this.target,
+    also: this.also,
+    scenes: this.tune.scenes,
+    verify: this.tune.verify,
+  })
+
+  settings(encoder: string): { name: string; psy: boolean; on: boolean }[] {
+    return (OPTIMIZER_SETTINGS[encoder] ?? []).map(({ name, psy = false }) => ({
+      name,
+      psy,
+      on: this.tune.settings[name] ?? !psy,
+    }))
+  }
+
+  setTune(change: Partial<Tune>): void {
+    this.#keep({ tune: { ...this.tune, ...change } })
+  }
+
+  /** A number typed: whole but for the saving, and within its limits. */
+  setNumber(key: keyof typeof LIMITS, v: number): void {
+    if (!Number.isFinite(v)) return
+    const [least, most] = LIMITS[key]
+    this.setTune({ [key]: Math.min(most, Math.max(least, key === 'saving' ? v : Math.round(v))) })
   }
 
   setMetric(metric: SearchMetric): void {

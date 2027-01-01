@@ -696,6 +696,16 @@ export interface SearchTry {
   cvvdp_worst?: number | null
 }
 
+// What a CRF search or the settings optimizer is asked for (lib/searchGoal)
+export interface SearchAsked {
+  percent: number
+  metric: SearchMetric
+  target: number
+  also: Partial<Record<SearchMetric, number>>
+  scenes: number // a Quick sample's
+  verify: boolean // check on scenes the tries didn't see
+}
+
 // The settings optimizer: one setting changed at a time, compared at the same score (POST /api/queue/optimize)
 export interface OptimizeResult {
   percent: number
@@ -703,7 +713,8 @@ export interface OptimizeResult {
   target: number
   also: Partial<Record<SearchMetric, number>>
   budget: number
-  psy: boolean
+  gain: number // what a change had to save: 0.01 is 1%
+  settings: string[] // the ones it could try
   encoder: string
   frames: number // the sample's
   total_frames: number

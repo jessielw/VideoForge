@@ -46,9 +46,11 @@ from videoforge.core.video.settings import Encoder, EncoderSettings
 OPTIMIZE_DIR = "optimize"  # in the test encode's folder
 RESULT = "optimize.json"
 ENCODERS = (Encoder.X264, Encoder.X265)
-BUDGETS = (12, 24)  # encodes at most, the baseline's and the winner's included
+BUDGET = 24  # encodes, the baseline's and the winner's included
+MIN_BUDGET, MAX_BUDGET = 8, 60
 RESERVE = 4  # of them for the winner's CRF search and its check
 MIN_GAIN = 0.01  # of the bitrate at the target
+LEAST_GAIN, MOST_GAIN = 0.0025, 0.1  # what a run may ask for instead
 TIE = 0.0025  # ... and as good as the same
 MAX_SHIFT = 1.5  # CRF: a try whose score is further off than this is encoded again at a closer one
 MAX_BFRAMES = 16
@@ -60,8 +62,15 @@ class Goal:
     """What the lane optimizes for (JobQueue.sample)."""
 
     target: Target
-    budget: int = BUDGETS[0]
-    psy: bool = False  # the settings that keep grain and sharpness too, which scores count as errors
+    budget: int = BUDGET
+    gain: float = MIN_GAIN  # what a change has to save to be kept
+    settings: tuple[str, ...] | None = None  # the ones to try, in names()' order; None: all but PSY's
+
+    def __post_init__(self) -> None:
+        if not MIN_BUDGET <= self.budget <= MAX_BUDGET:
+            raise ValueError(f"budget: {MIN_BUDGET} to {MAX_BUDGET} encodes")
+        if not LEAST_GAIN <= self.gain <= MOST_GAIN:
+            raise ValueError(f"min_saving: {LEAST_GAIN:.2%} to {MOST_GAIN:.0%}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +102,7 @@ SETTINGS: dict[Encoder, tuple[Setting, ...]] = {  # what usually saves most firs
         _LOOKAHEAD,
     ),
 }
+# They keep grain and sharpness, which scores count as errors: only tried when asked for.
 PSY: dict[Encoder, tuple[Setting, ...]] = {
     Encoder.X264: (
         Setting("psy-rd", ("0.6:0", "0.8:0", "1:0", "1.2:0"), aliases=("no-psy",)),
@@ -104,6 +114,13 @@ PSY: dict[Encoder, tuple[Setting, ...]] = {
         _DEBLOCK,
     ),
 }
+
+
+def names(encoder: Encoder, psy: bool = True) -> tuple[str, ...]:
+    """The settings a run can try, in order."""
+    return ("bframes", *(s.name for s in SETTINGS[encoder] + (PSY[encoder] if psy else ())))
+
+
 _SWITCHES = ("mbtree", "cutree")  # on and off are two flags: --cutree, --no-cutree
 
 
@@ -265,12 +282,13 @@ class Result:
     target: float
     also: dict[str, float]
     budget: int
-    psy: bool
     encoder: str  # Encoder.label
     frames: int  # the sample's
     total_frames: int
     key: str  # crfsearch.search_key() when it began
     started: str  # ISO time
+    gain: float = MIN_GAIN  # Goal.gain
+    settings: list[str] = field(default_factory=list)  # the ones it may try
     baseline: Try | None = None  # the job's settings at the CRF they need
     variants: list[Variant] = field(default_factory=list)  # in the order tried
     skipped: list[str] = field(default_factory=list)  # settings the extra arguments set
@@ -299,11 +317,17 @@ def area(spec: JobSpec) -> crfsearch.Area:
     return crfsearch.Area(optimize_dir(spec) / name, f"optimize.{name}")
 
 
-def check(spec: JobSpec) -> None:
-    """ValueError when the job's settings can't be optimized."""
+def check(spec: JobSpec, goal: Goal) -> None:
+    """ValueError when the job's settings can't be optimized, or not the ones asked for."""
     crfsearch.check(spec)
     if spec.encoder.encoder not in ENCODERS:
         raise ValueError("Only x264 and x265 settings can be optimized")
+    if goal.settings is not None:
+        known = names(spec.encoder.encoder)
+        if not goal.settings or (unknown := [n for n in goal.settings if n not in known]):
+            raise ValueError(
+                f"settings: one or more of {', '.join(known)}" + (f", not {unknown[0]}" if goal.settings else "")
+            )
 
 
 class _Spent(Exception):
@@ -339,10 +363,11 @@ class _Optimizer:
         self.before = stream_settings(self._stream_head(self.best))
         self.values = dict(self.before)
         try:
-            self._bframes()
-            settings = SETTINGS[self.spec.encoder.encoder] + (PSY[self.spec.encoder.encoder] if self.goal.psy else ())
-            for setting in settings:
-                self._improve(setting)
+            if "bframes" in result.settings:
+                self._bframes()
+            for setting in SETTINGS[self.spec.encoder.encoder] + PSY[self.spec.encoder.encoder]:
+                if setting.name in result.settings:
+                    self._improve(setting)
         except _Spent:
             self.log(f"Optimizer: {self.goal.budget} tries used, so the settings left aren't tried")
         self._finish(search)
@@ -369,8 +394,9 @@ class _Optimizer:
         low, high = crfsearch.crf_range(spec.encoder.encoder)
         return self.trials.attempt(spec, min(high, max(low, crf)), area=area(spec))
 
-    def _try(self, label: str, *changes: tuple[Setting, str], least: float = MIN_GAIN) -> bool:
-        """Encode the best so far with the changes; whether they gained enough (least) to be kept."""
+    def _try(self, label: str, *changes: tuple[Setting, str], least: float | None = None) -> bool:
+        """Encode the best so far with the changes; whether they gained enough to be kept
+        (least; the goal's by default)."""
         if self.best is None or self.curves is None:
             raise RuntimeError("optimizer: no baseline")
         options = self.spec.encoder.options
@@ -383,7 +409,7 @@ class _Optimizer:
             t = self._encode(spec, crf)
             crf = self.curves.crf(t, self.step)
         gain = self.curves.gain(t, self.best)
-        kept = gain >= least
+        kept = gain >= (self.goal.gain if least is None else least)
         self.result.variants.append(Variant(label, options, t, gain, kept))
         said = f"{gain:.1%} smaller" if gain >= 0 else f"{-gain:.1%} larger"
         self.log(f"Optimizer: {label} is {said} for the target, {'kept' if kept else 'not kept'}")
@@ -430,13 +456,13 @@ class _Optimizer:
         while limit is not None and limit < wide and limit not in tried:
             tried.add(limit)
             # Against the try that allowed many, when that was kept: the lower limit only has to be as good.
-            least = -TIE if self.values.get("bframes") == str(wide) else MIN_GAIN
+            least = -TIE if self.values.get("bframes") == str(wide) else None
             shares = self._shares((BFRAMES, str(limit)), *adapt, least=least)
             if len(shares) <= limit or shares[limit] < BFRAME_SHARE:
                 return
             limit += 1
 
-    def _shares(self, *changes: tuple[Setting, str], least: float = MIN_GAIN) -> list[float]:
+    def _shares(self, *changes: tuple[Setting, str], least: float | None = None) -> list[float]:
         self._try(f"bframes {changes[0][1]}", *changes, least=least)
         variant = self.result.variants[-1]
         spec = replace(self.baseline, encoder=replace(self.baseline.encoder, options=variant.options))
@@ -466,7 +492,7 @@ class _Optimizer:
                 names = [n for n in self.values if self.values[n] != self.before.get(n)]
                 result.changes = {n: self.values[n] for n in names}
                 result.was = {n: self.before.get(n, "") for n in names}
-                if result.saving >= MIN_GAIN and final.checked is not False:
+                if result.saving >= self.goal.gain and final.checked is not False:
                     result.options, result.crf = self.spec.encoder.options, final.crf
         result.done = True
         self._write()
@@ -506,7 +532,9 @@ def optimize(
 ) -> Result:
     """Like crfsearch.search: run(steps, try number) runs a try, and the script info step (sample.prepare_steps) has
     run. optimize.json is written after every try, and once done."""
-    check(spec)
+    check(spec, goal)
+    encoder = spec.encoder.encoder
+    wanted = goal.settings if goal.settings is not None else names(encoder, psy=False)
     trials = Trials(spec, plan, app, container, percent, goal.target, records, run, log, cvvdp)
     result = Result(
         percent=percent,
@@ -514,7 +542,8 @@ def optimize(
         target=goal.target.value,
         also={m.value: v for m, v in goal.target.also},
         budget=goal.budget,
-        psy=goal.psy,
+        gain=goal.gain,
+        settings=[n for n in names(encoder) if n in wanted],
         encoder=spec.encoder.encoder.label,
         frames=trials.frames,
         total_frames=trials.total,

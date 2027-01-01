@@ -2621,7 +2621,7 @@ class JobQueue:
         with self._lock:
             e = self.get(job_id)
             if isinstance(search, optimize.Goal):
-                optimize.check(e.spec)
+                optimize.check(e.spec, search)
             elif search is not None:
                 crfsearch.check(e.spec)
             if e.plan is None or e.probe_error or e.busy or e.indexing or e.cropping or e.sampling:

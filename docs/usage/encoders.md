@@ -95,7 +95,9 @@ Each try is a test encode at one CRF with its [quality score](#quality-score) (w
 
 A search for CVVDP can ask for other scores too: **SSIMULACRA2 at least** (on, at 70) and **worst block at least** (off). A try then has to reach all of them. The worst block is usually well below the mean (0.3 in our test film), so a minimum close to the target makes the hardest scene decide the CRF of the whole video.
 
-Few scenes may miss the hardest ones, so the search then encodes the CRF it found once more, on other scenes: 27 of them for Quick, as many as the sample has for a percent. If it falls short there, a lower CRF is checked, up to three checks in all. The card says whether the CRF held. A video too short to have other scenes isn't checked.
+Few scenes may miss the hardest ones, so the search then encodes the CRF it found once more, on other scenes: half as many again as a Quick sample has (27), or as many as the sample has for a percent. If it falls short there, a lower CRF is checked, up to three checks in all. The card says whether the CRF held. A video too short to have other scenes isn't checked.
+
+**Fine-tune** sets how many scenes Quick takes (6 to 60, 18 by default) and turns that check off. Fewer scenes are faster, but the CRF found is less sure. The settings optimizer uses both too, and the browser remembers them.
 
 Each try shows as it ends: its CRF, bitrate, the whole video's size at that bitrate, and its scores. **Use CRF N** sets the job's CRF to the answer; the result stays current after that, and shows "settings changed since" once the script or another encoder setting changes. The search runs in the index lane like the test encode (**Stop** cancels it, keeping the tries so far). The tries are kept in `sample/search/crf-<n>/`, so searching again, for another target too, reuses each CRF already encoded at the same settings.
 
@@ -105,7 +107,7 @@ A short sample scores differently from the whole video, and the scores compare w
 
 ## Settings optimizer
 
-**Settings optimizer**, under the CRF search, looks for x264 or x265 settings that give a smaller video at the same score. It uses the CRF search card's target and sample. Pick how many encodes it may take (12 or 24, the search's own included) and **Optimize**.
+**Settings optimizer**, under the CRF search, looks for x264 or x265 settings that give a smaller video at the same score. It uses the CRF search card's target and sample. Select **Optimize** to start it.
 
 1. It runs the [CRF search](#crf-search) with the job's settings.
 2. It changes one setting and encodes the sample once. From the search's tries it knows how much bitrate a score is worth, so it compares what this and the best settings so far need to reach the target. A change that saves bits only by looking worse gains nothing. One that saves 1% or more is kept, and the next one builds on it.
@@ -115,9 +117,15 @@ If the saving is under 1% there, or the target isn't reached, it says to keep yo
 
 Expect a few percent: in our two test films, at 1080p and CVVDP 9.6, it saved 4.2% (animation, x264) and 2.5% (film grain, x265) on scenes it hadn't used. The settings it picks can encode slower; the card shows each try's time.
 
-It tries `bframes`, `aq-mode`, `aq-strength`, `qcomp`, `mbtree` (x264) or `cutree` (x265), and `rc-lookahead`, in that order, so 12 encodes may not get to the last ones. For B-frames it first allows many, then counts how many the encoder used in a row: the limit is the first length, after the most common one, that under 5% of the frames use. It sets `b-adapt 2` with them. `rc-lookahead` goes to 40 at most, because the sample's scenes are only 48 frames long and can't show what a longer one does. The preset never changes, and a setting in the extra arguments is left alone.
+It tries `bframes`, `aq-mode`, `aq-strength`, `qcomp`, `mbtree` (x264) or `cutree` (x265), and `rc-lookahead`, in that order, so a run with few encodes may not get to the last ones. For B-frames it first allows many, then counts how many the encoder used in a row: the limit is the first length, after the most common one, that under 5% of the frames use. It sets `b-adapt 2` with them. `rc-lookahead` goes to 40 at most, because the sample's scenes are only 48 frames long and can't show what a longer one does. The preset never changes, and a setting in the extra arguments is left alone.
 
-**Also try psy-rd and deblock** (with `psy-rdoq` for x265) is off. Those settings keep grain and sharpness, which scores often count as error, so the optimizer tends to turn them down. Compare the picture by eye before you use the result.
+**Fine-tune** changes what a run does, and the browser remembers it:
+
+- **Encodes at most**: 8 to 60, 24 by default, the CRF searches' included.
+- **Keep a change that saves**: 0.25 to 10%, 1% by default. The whole result has to save that much too. Below 1%, a difference between two encodes may be chance.
+- **Settings to try**: one tick each.
+
+`psy-rd`, `deblock` and x265's `psy-rdoq` start unticked. They keep grain and sharpness, which scores often count as error, so the optimizer tends to turn them down. Compare the picture by eye before you use the result.
 
 It runs in the index lane like the search. **Stop** keeps the tries, which are in `sample/optimize/`, and the next run reuses them.
 

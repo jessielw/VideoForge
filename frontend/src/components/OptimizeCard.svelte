@@ -7,7 +7,7 @@
   import { app } from '../lib/state.svelte'
   import { saves } from '../lib/saves'
   import { duration } from '../lib/format'
-  import { goalText, searchGoal as goal } from '../lib/searchGoal.svelte'
+  import { goalText, LIMITS, searchGoal as goal, TUNE } from '../lib/searchGoal.svelte'
   import { QUICK_SAMPLE, type JobDetail, type OptimizeResult } from '../lib/types'
   import CheckIcon from '@lucide/svelte/icons/check'
   import SlidersIcon from '@lucide/svelte/icons/sliders-horizontal'
@@ -15,7 +15,8 @@
   import { Badge } from '$lib/components/ui/badge'
   import { Button } from '$lib/components/ui/button'
   import { Checkbox } from '$lib/components/ui/checkbox'
-  import { NativeSelect } from '$lib/components/ui/native-select'
+  import { Input } from '$lib/components/ui/input'
+  import FineTune from './FineTune.svelte'
   import Tip from './Tip.svelte'
 
   let {
@@ -24,13 +25,6 @@
     onapply,
   }: { job: JobDetail; editable: boolean; onapply: (options: Record<string, string>, crf: number) => void } = $props()
 
-  const BUDGETS = [
-    { value: 12, label: 'Quick, 12 encodes' },
-    { value: 24, label: 'Normal, 24 encodes' },
-  ] // optimize.BUDGETS
-
-  let budget = $state(BUDGETS[1].value)
-  let psy = $state(false)
   let starting = $state(false)
   const live = $derived(app.jobs.find((j) => j.id === job.id)) // live status and progress
   const status = $derived(live?.status ?? job.status)
@@ -40,7 +34,12 @@
   const error = $derived(live?.optimize_error ?? job.optimize_error)
   const r = $derived(job.optimized)
   const crfMode = $derived(job.spec.encoder.rate_control === 'crf')
-  const asked = $derived(goalText({ metric: goal.metric, target: goal.target, also: goal.also }))
+  const asked = $derived(goalText(goal.asked))
+  const choices = $derived(goal.settings(job.spec.encoder.encoder))
+  const tried = $derived(choices.filter((s) => s.on).map((s) => s.name))
+  const tuned = $derived(
+    goal.tune.budget !== TUNE.budget || goal.tune.saving !== TUNE.saving || choices.some((s) => s.on === s.psy),
+  )
   const used = $derived(
     !!r?.options &&
       job.spec.encoder.crf === r.crf &&
@@ -51,7 +50,7 @@
     starting = true
     try {
       await saves.flush()
-      const res = await api.optimize(job.id, goal.percent, goal.metric, goal.target, goal.also, budget, psy)
+      const res = await api.optimize(job.id, goal.asked, goal.tune.budget, goal.tune.saving, tried)
       if (!res.taken)
         toast.info('No optimizer run', {
           description:
@@ -84,8 +83,8 @@
   </div>
   <p class="text-xs text-muted-foreground">
     Looks for encoder settings that make a smaller video at the CRF search's target. It runs that search, then changes
-    one setting at a time, and keeps a change only when it saves 1% or more at that target. The preset and the extra
-    arguments stay as they are.
+    one setting at a time, and keeps a change only when it saves {goal.tune.saving}% or more at that target. The preset
+    and the extra arguments stay as they are.
   </p>
 
   {#if !crfMode}
@@ -110,25 +109,69 @@
     </div>
   {:else}
     <div class="flex flex-wrap items-center gap-2">
-      <NativeSelect aria-label="How many encodes" bind:value={budget}>
-        {#each BUDGETS as b (b.value)}<option value={b.value}>{b.label}</option>{/each}
-      </NativeSelect>
       <Tip text={editable ? "Starts from the job's settings as they are now" : `Not while ${status}`}>
-        <Button variant="outline" onclick={run} disabled={!editable || starting || !job.plan}>
+        <Button variant="outline" onclick={run} disabled={!editable || starting || !job.plan || !tried.length}>
           <SlidersIcon />{r ? 'Optimize again' : 'Optimize'}
         </Button>
       </Tip>
       <span class="text-xs text-muted-foreground"
-        >for {asked}, {goal.percent === QUICK_SAMPLE ? 'Quick sample' : `${goal.percent}% sample`}</span
+        >for {asked}, {goal.percent === QUICK_SAMPLE ? 'Quick sample' : `${goal.percent}% sample`}, {goal.tune.budget} encodes
+        at most</span
       >
     </div>
-    <label class="flex items-center gap-2 text-sm">
-      <Checkbox bind:checked={psy} />Also try psy-rd{job.spec.encoder.encoder === 'x265' ? ', psy-rdoq' : ''} and deblock
-    </label>
-    {#if psy}
+    <FineTune changed={tuned} keys={['budget', 'saving', 'settings']}>
+      <div class="flex flex-wrap items-center gap-2">
+        <span>Encodes at most</span>
+        <Input
+          class="w-20"
+          type="number"
+          aria-label="Encodes at most"
+          min={LIMITS.budget[0]}
+          max={LIMITS.budget[1]}
+          value={goal.tune.budget}
+          onchange={(e) => {
+            goal.setNumber('budget', e.currentTarget.valueAsNumber)
+            e.currentTarget.value = String(goal.tune.budget)
+          }}
+        />
+        <span class="text-xs text-muted-foreground">{LIMITS.budget.join(' to ')}, the CRF searches' included.</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span>Keep a change that saves</span>
+        <Input
+          class="w-20"
+          type="number"
+          aria-label="Percent a change has to save"
+          min={LIMITS.saving[0]}
+          max={LIMITS.saving[1]}
+          step={0.25}
+          value={goal.tune.saving}
+          onchange={(e) => {
+            goal.setNumber('saving', e.currentTarget.valueAsNumber)
+            e.currentTarget.value = String(goal.tune.saving)
+          }}
+        />
+        <span>% or more</span>
+      </div>
+      <fieldset class="space-y-2">
+        <legend>Settings to try</legend>
+        <div class="flex flex-wrap gap-x-4 gap-y-2">
+          {#each choices as s (s.name)}
+            <label class="readout flex items-center gap-2">
+              <Checkbox
+                checked={s.on}
+                onCheckedChange={(on) => goal.setTune({ settings: { ...goal.tune.settings, [s.name]: on } })}
+              />{s.name}
+            </label>
+          {/each}
+        </div>
+      </fieldset>
+      {#if !tried.length}<p class="text-xs text-destructive">Tick at least one setting.</p>{/if}
+    </FineTune>
+    {#if choices.some((s) => s.psy && s.on)}
       <p class="text-xs text-warning">
-        These keep grain and sharpness. Scores often count that as error, so the optimizer tends to turn them down.
-        Compare the picture before you use its settings.
+        psy-rd{job.spec.encoder.encoder === 'x265' ? ', psy-rdoq' : ''} and deblock keep grain and sharpness. Scores often
+        count that as error, so the optimizer tends to turn them down. Compare the picture before you use its settings.
       </p>
     {/if}
   {/if}
@@ -161,7 +204,7 @@
               : `is ${percent(r.saving)} ${r.saving >= 0 ? 'smaller' : 'larger'}${r.unseen ? ' on other scenes' : ''}`}.
           </span>
         {:else}
-          <span>Keep your settings: nothing tried saves 1% for {goalText(r)}.</span>
+          <span>Keep your settings: nothing tried saves {+(100 * r.gain).toFixed(2)}% for {goalText(r)}.</span>
         {/if}
       </div>
     {:else if !running && !waiting}

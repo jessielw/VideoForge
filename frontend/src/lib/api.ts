@@ -64,7 +64,7 @@ import type {
   ToolCheck,
   ScriptCheck,
   ScriptParts,
-  SearchMetric,
+  SearchAsked,
   Template,
   TemplateBundle,
   VideoSettings,
@@ -481,23 +481,11 @@ export const api = {
   // A test encode of percent of the job's video, first in the index lane (stopIndex cancels it)
   sample: (id: string, percent: number) => post<QueueState & { taken: boolean }>('/api/queue/sample', { id, percent }),
   // A CRF search on that test encode: the highest CRF whose metric reaches target
-  search: (
-    id: string,
-    percent: number,
-    metric: SearchMetric,
-    target: number,
-    also: Partial<Record<SearchMetric, number>> = {},
-  ) => post<QueueState & { taken: boolean }>('/api/queue/search', { id, percent, metric, target, also }),
-  // The settings optimizer for that target: budget encodes at most; psy: the settings that keep grain too
-  optimize: (
-    id: string,
-    percent: number,
-    metric: SearchMetric,
-    target: number,
-    also: Partial<Record<SearchMetric, number>>,
-    budget: number,
-    psy: boolean,
-  ) => post<QueueState & { taken: boolean }>('/api/queue/optimize', { id, percent, metric, target, also, budget, psy }),
+  search: (id: string, asked: SearchAsked) =>
+    post<QueueState & { taken: boolean }>('/api/queue/search', { id, ...asked }),
+  // The settings optimizer for that target: budget encodes, the percent a change has to save, the settings to try
+  optimize: (id: string, asked: SearchAsked, budget: number, min_saving: number, settings: string[]) =>
+    post<QueueState & { taken: boolean }>('/api/queue/optimize', { id, ...asked, budget, min_saving, settings }),
 
   clipInfo: (id: string, stage: PreviewStage) => get<ClipInfo>(`/api/jobs/${id}/video/info?stage=${stage}`),
   frameUrl: (id: string, n: number, stage: PreviewStage, version: number, fmt: 'jpeg' | 'png' = 'jpeg') =>
