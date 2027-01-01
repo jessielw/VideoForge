@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page, type WebSocketRoute } from '@pla
 import AxeBuilder from '@axe-core/playwright'
 import type { JobDetail, JobSummary, Status, Template, Tracks, VideoColor, VideoHdr } from '../../src/lib/types.ts'
 import { authStatus } from './authStatus.ts'
+import { openSections } from './openSections.ts'
 
 const PLAN: JobDetail['plan'] = {
   encode_path: null,
@@ -1179,7 +1180,7 @@ test('job tabs: no text under 12 px, no uppercase labels, no italics', async ({ 
   for (const tab of ['Encoder', 'Audio', 'Subtitles', 'Output']) {
     await page.getByRole('tab', { name: tab, exact: true }).click()
     // the closed Advanced sections' text is checked too
-    for (const summary of await page.locator('details:not([open]) > summary').all()) await summary.click()
+    await openSections(page)
     problems.push(...(await typeProblems(page)).map((p) => `${tab}: ${p}`))
   }
   expect([...new Set(problems)]).toEqual([])
