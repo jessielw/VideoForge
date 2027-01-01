@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - A settings optimizer run lets other jobs in the index lane go first, after the encode under way, and then goes on where it was.
+- **Encodes at most** in the settings optimizer goes up to 120. It was 60.
+- Test encodes with a quality score, CRF searches and optimizer runs from before this version are scored again when you rerun them. Their encodes are reused.
 
 ### Fixed
 
