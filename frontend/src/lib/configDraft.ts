@@ -13,6 +13,7 @@ export function configDraft(config: ConfigState, changes: ConfigChanges): Config
     'index_during_video',
     'sample_quality',
     'cvvdp_gpu',
+    'cvvdp_screen',
     'x265_avx512',
     'concurrency',
     'auto_index',

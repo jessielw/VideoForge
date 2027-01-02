@@ -8,6 +8,7 @@
   import { app } from '../lib/state.svelte'
   import { saves } from '../lib/saves'
   import { duration } from '../lib/format'
+  import { overSource } from '../lib/optimizerTries'
   import { SAMPLE_PERCENTS, type JobDetail } from '../lib/types'
   import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical'
   import SplitIcon from '@lucide/svelte/icons/split'
@@ -138,6 +139,9 @@
         <Tip text="The video stream at the sample's bitrate, without container overhead">
           {s.estimate_mb != null ? `≈ ${gb(s.estimate_mb)}` : '—'}
         </Tip>
+        {#if overSource(s.estimate_mb, job.tracks?.video?.size_bytes)}
+          <span class="block text-xs text-warning">{overSource(s.estimate_mb, job.tracks?.video?.size_bytes)}</span>
+        {/if}
       </dd>
       <dt class="text-muted-foreground">Encode time</dt>
       <dd class="readout">
@@ -162,7 +166,9 @@
             <Tip text="XPSNR of the luma: higher is closer to the encoder's input">XPSNR {s.xpsnr.toFixed(1)} dB</Tip>
           {/if}
           {#if s.cvvdp != null}
-            <Tip text="CVVDP as seen on a typical screen (an HDR one for HDR video), the mean of the sample's blocks">
+            <Tip
+              text={`CVVDP as seen on a ${s.screen === 'tv' ? '65-inch TV' : 'monitor'} (an HDR one for HDR video), the mean of the sample's blocks`}
+            >
               CVVDP {s.cvvdp.toFixed(2)}
             </Tip>
             {#if s.cvvdp_worst != null}

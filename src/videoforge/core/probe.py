@@ -278,6 +278,7 @@ def probe(path: Path, mkvmerge: str, ffprobe: str = "", *, video_track_id: int |
                 late_edit=late.get(number, ()),
                 format=str(getattr(mi, "format", None) or ""),
                 number=number,
+                size_bytes=_int(getattr(mi, "stream_size", None)),
             )
         elif kind == "audio":
             if mi is None and len(audio) < len(mi_audio) and mi_audio[len(audio)].track_id is None:

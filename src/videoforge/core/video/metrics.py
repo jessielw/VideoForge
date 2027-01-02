@@ -4,7 +4,7 @@ never imports VapourSynth):
 
     python -m videoforge.core.video.metrics [--scenes <block>] [--cvvdp <block> [--on <gpu>]] [--every <n>]
                                             <reference.vpy> <encode.mkv> <out.json>
-    python -m videoforge.core.video.metrics --cvvdp-worker <gpu> <reference.vpy> <encode.mkv>  (--cvvdp starts them)
+    python -m videoforge.core.video.metrics --cvvdp-worker <gpu> <screen> <reference.vpy> <encode.mkv>  (--cvvdp starts them)
     python -m videoforge.core.video.metrics --bframes <encode.mkv> <out.json>   (the optimizer does, for x264 and x265)
     python -m videoforge.core.video.metrics --gpus                                             (list_gpus() does)
     python -m videoforge.core.video.metrics --speed <gpu>                                      (find_gpu() does)
@@ -35,9 +35,10 @@ driver, and without it every vspipe run would warn.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 import contextlib
 from dataclasses import asdict, dataclass, replace
+from enum import StrEnum
 from fractions import Fraction
 from functools import lru_cache
 import hashlib
@@ -49,6 +50,7 @@ from queue import SimpleQueue
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from typing import TYPE_CHECKING, Any, TextIO
@@ -68,6 +70,13 @@ _SPEED_FRAMES = 12  # that time a GPU, at 1920x1080
 _FASTER = 1.25  # a later GPU is taken over an earlier one from here on: a near tie goes the same way every time
 _SOFTWARE = ("llvmpipe", "lavapipe", "swiftshader", "basic render")  # in the name of one that's the CPU
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+class Screen(StrEnum):
+    """What CVVDP looks at the picture on."""
+
+    MONITOR = "monitor"  # Vship's own: a 24-inch Full HD or 30-inch 4K one, from twice its height (display())
+    TV = "tv"  # a 65-inch one in a dim room (tv())
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,6 +283,38 @@ def display(transfer: int, width: int, height: int) -> str:
     return "standard_4k" if width > 1920 or height > 1080 else "standard_fhd"
 
 
+def tv(transfer: int, width: int, height: int) -> dict[str, Any]:
+    """The TV, as Vship reads a display: EncodeOptimizer's (licenses/EncodeOptimizer.txt), so a target means about the
+    same in both. It scales the picture to 4K first, which takes 3 to 5 times as long for the same score within 0.03.
+    Here the screen has the picture's own pixels, as many as fill it without the black bars."""
+    wide = max(width, math.ceil(height * 16 / 9))
+    hdr = {_PQ: "BT.2020-PQ", _HLG: "BT.2020-HLG"}.get(transfer)
+    return {
+        "name": "65-inch TV from 1.98 m, in a dim room",
+        "resolution": [wide, round(wide * 9 / 16)],
+        "colorspace": hdr or "sRGB",
+        "diagonal_size_inches": 65,
+        "viewing_distance_meters": 1.98,
+        "max_luminance": 1000 if hdr else 100,
+        "contrast": 1_000_000,
+        "E_ambient": 5,
+        "k_refl": 0.005,
+        "exposure": 1,
+    }
+
+
+@contextlib.contextmanager
+def _model(screen: Screen, transfer: int, width: int, height: int) -> Generator[dict[str, str]]:
+    """Vship's arguments for the screen; it reads one of our own from a file."""
+    if screen is Screen.MONITOR:
+        yield {"model_name": display(transfer, width, height)}
+        return
+    with tempfile.TemporaryDirectory(prefix="videoforge-") as folder:
+        path = Path(folder) / "screen.json"
+        path.write_text(json.dumps({"tv": tv(transfer, width, height)}), encoding="utf-8")
+        yield {"model_name": "tv", "model_config_json": str(path)}
+
+
 def _load_vship() -> Any:
     """core.vship: loaded with the other plugins (Docker, one of the user's), else from the plugin folder."""
     from videoforge.core.video.vs import PLUGIN_ENV
@@ -305,7 +346,7 @@ def blocks(frames: int, block: int) -> list[tuple[int, int]]:
 
 
 def _block_scorer(
-    reference: vs.VideoNode, encoded: vs.VideoNode, gpu: int = 0
+    reference: vs.VideoNode, encoded: vs.VideoNode, gpu: int = 0, screen: Screen = Screen.MONITOR
 ) -> Callable[[int, int, Callable[[int], None]], tuple[float, float]]:
     """What scores frames first to end as one clip: its CVVDP, and the frames a second it ran at, without the first
     frame, which sets it up. Each frame's _CVVDP is its block's score so far, so the last is the block's. The frames
@@ -325,11 +366,11 @@ def _block_scorer(
             clip = core.resize.Point(clip, format=vs.RGB48)
         return core.std.AssumeFPS(core.std.SetFrameProps(clip, **props), fpsnum=fps.numerator, fpsden=fps.denominator)
 
-    model = display(props["_Transfer"], reference.width, reference.height)
     source, encode = ready(reference), ready(encoded)
 
     def score(first: int, end: int, tick: Callable[[int], None]) -> tuple[float, float]:
-        node = vship.CVVDP(source[first:end], encode[first:end], model_name=model, gpu_id=gpu)  # a score of its own
+        with _model(screen, props["_Transfer"], reference.width, reference.height) as model:
+            node = vship.CVVDP(source[first:end], encode[first:end], gpu_id=gpu, **model)  # a score of its own
         value, began = math.nan, 0.0
         for n in range(end - first):
             with node.get_frame(n) as frame:
@@ -449,8 +490,8 @@ def find_gpu(plugin_dir: str, wanted: str = "") -> Gpu:
 class _Child:
     """A process that scores the blocks it's given (--cvvdp-worker), its messages put in inbox."""
 
-    def __init__(self, number: int, inbox: cvvdp_pool.Inbox, gpu: int, script: Path, mkv: Path) -> None:
-        args = ("--cvvdp-worker", str(gpu), str(script), str(mkv))
+    def __init__(self, number: int, inbox: cvvdp_pool.Inbox, gpu: int, screen: Screen, script: Path, mkv: Path) -> None:
+        args = ("--cvvdp-worker", str(gpu), screen.value, str(script), str(mkv))
         self.process = subprocess.Popen(
             [sys.executable, "-m", "videoforge.core.video.metrics", *args],
             stdin=subprocess.PIPE,
@@ -493,8 +534,11 @@ class _Cvvdp(threading.Thread):
     scores: the GPU is the slow part (one process keeps it busy), or CVVDP is done. How many processes were fastest
     is kept next to the script, for the next encode of it."""
 
-    def __init__(self, script: Path, mkv: Path, block: int, gpu: int, progress: _Progress, every: int) -> None:
+    def __init__(
+        self, script: Path, mkv: Path, block: int, gpu: int, screen: Screen, progress: _Progress, every: int
+    ) -> None:
         super().__init__(daemon=True)
+        self.screen = screen
         self.script, self.mkv, self.block, self.gpu, self.progress, self.every = (
             script,
             mkv,
@@ -511,7 +555,7 @@ class _Cvvdp(threading.Thread):
         self.note = script.with_name(script.stem + ".cvvdp.json")
 
     def _spawn(self, number: int) -> _Child:
-        child = _Child(number, self.inbox, self.gpu, self.script, self.mkv)
+        child = _Child(number, self.inbox, self.gpu, self.screen, self.script, self.mkv)
         self.children.append(child)
         return child
 
@@ -612,9 +656,9 @@ def _work(argv: list[str]) -> None:
         from videoforge.core.video.script import encoded_script
         from videoforge.core.video.vs import load_clip
 
-        gpu, script, mkv = int(argv[1]), Path(argv[2]), Path(argv[3])
+        gpu, screen, script, mkv = int(argv[1]), Screen(argv[2]), Path(argv[3]), Path(argv[4])
         reference = load_clip(script.read_text(encoding="utf-8"))
-        score = _block_scorer(reference, load_clip(encoded_script(mkv, mkv.parent)), gpu)
+        score = _block_scorer(reference, load_clip(encoded_script(mkv, mkv.parent)), gpu, screen)
         say(frames=reference.num_frames)
         for line in iter(sys.stdin.readline, ""):
             if line.strip() == "end":
@@ -661,6 +705,7 @@ def main() -> None:
         "--cvvdp", type=int, default=0, metavar="BLOCK", help="CVVDP too, in blocks of this many frames"
     )
     parser.add_argument("--on", type=int, default=0, metavar="GPU")
+    parser.add_argument("--screen", type=Screen, default=Screen.MONITOR, help="what CVVDP looks at it on")
     parser.add_argument(
         "--scenes", type=int, default=0, metavar="BLOCK", help="the scores and bytes of each block of this many frames"
     )
@@ -669,7 +714,7 @@ def main() -> None:
     parser.add_argument("mkv", type=Path)
     parser.add_argument("result", type=Path)
     argv = sys.argv[1:]
-    if argv[:1] == ["--cvvdp-worker"] and len(argv) == 4:
+    if argv[:1] == ["--cvvdp-worker"] and len(argv) == 5:
         _work(argv)
         return
     if argv[:1] == ["--bframes"] and len(argv) == 3:
@@ -694,7 +739,7 @@ def main() -> None:
         encoded = load_clip(encoded_script(mkv, mkv.parent))  # makes its index, which CVVDP's processes then read
         every = max(1, args.every)
         if args.cvvdp > 0:
-            cvvdp = _Cvvdp(script, mkv, args.cvvdp, args.on, progress, every)
+            cvvdp = _Cvvdp(script, mkv, args.cvvdp, args.on, args.screen, progress, every)
             cvvdp.start()
             cvvdp.alone.wait()
         if cvvdp is None or cvvdp.error:  # with CVVDP, its share is counted too

@@ -48,6 +48,7 @@ RESULT = "sample.json"
 QUALITY = "sample.quality.json"
 _METRICS = "ssimulacra2 mean, p5; xpsnr y; scenes, grain"  # what the quality step measures: a change measures again
 _CVVDP = "; cvvdp blocks mean, worst"  # ... with a GPU for it
+_TV = "; tv"  # ... on the TV, not the monitor
 _THIN = "ssimulacra2 mean, p5 of every 3rd; scenes, grain"  # instead of _METRICS, with thin
 THIN = 3
 PERCENTS = (1, 2, 5, 10)  # of the video's length
@@ -192,9 +193,10 @@ def sample_steps(
     thin: bool = False,
     check: bool = False,
     blocks: int = QUICK_BLOCKS,
+    screen: metrics.Screen = metrics.Screen.MONITOR,
 ) -> list[Step]:
     """The sample's script, encode and MKV, then with quality its scores against the script (with cvvdp, CVVDP
-    too, on that GPU; with thin, SSIMULACRA2 on every THINth frame and no XPSNR); the script info step
+    too, on that GPU and for that screen; with thin, SSIMULACRA2 on every THINth frame and no XPSNR); the script info step
     (prepare_steps) has run. where: the test encode's place by default. check: the blocks the sample leaves out
     instead (check_selection; ValueError when there are none). blocks: how many QUICK takes. Scores whose CVVDP failed are deleted, so they're measured again."""
     found = info.read(spec.job_dir / info.SCRIPT_INFO)
@@ -275,6 +277,7 @@ def sample_steps(
             *("--scenes", str(sel.length)),
             *(("--cvvdp", str(sel.length)) if cvvdp else ()),
             *(("--on", str(cvvdp.id)) if cvvdp.id else ()),
+            *(("--screen", screen.value) if cvvdp and screen is not metrics.Screen.MONITOR else ()),
             *(("--every", str(THIN)) if thin else ()),
         )
         steps.append(
@@ -285,7 +288,8 @@ def sample_steps(
                 outputs=(scores,),
                 inputs=(script, mkv),
                 reads=script_reads(spec, v, plan.burn),
-                key=(_THIN if thin else _METRICS) + (_CVVDP if cvvdp else ""),
+                key=(_THIN if thin else _METRICS)
+                + (_CVVDP + (_TV if screen is metrics.Screen.TV else "") if cvvdp else ""),
                 weight=20,
             )
         )
@@ -312,6 +316,7 @@ class SampleResult:
     cvvdp: float | None = None  # JOD, the blocks' mean
     cvvdp_worst: float | None = None  # the worst block's
     cvvdp_error: str = ""  # why there's no CVVDP, when it was tried
+    screen: str = metrics.Screen.MONITOR.value  # what CVVDP looked at it on
 
     @property
     def kbps(self) -> float | None:
@@ -342,6 +347,7 @@ def finish(
     quality: bool = False,
     *,
     app: AppConfig | None = None,
+    screen: metrics.Screen = metrics.Screen.MONITOR,
 ) -> SampleResult:
     """The sample's result from its steps' files and records (with quality, the quality step's scores), written
     to sample.json."""
@@ -374,6 +380,7 @@ def finish(
         cvvdp=scores.cvvdp if scores else None,
         cvvdp_worst=scores.cvvdp_worst if scores else None,
         cvvdp_error=scores.cvvdp_error if scores else "",
+        screen=screen.value,
     )
     (sample_dir(spec) / RESULT).write_text(json.dumps(asdict(result), indent=2), encoding="utf-8")
     return result

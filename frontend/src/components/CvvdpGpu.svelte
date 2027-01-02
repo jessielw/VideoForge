@@ -1,10 +1,21 @@
 <script lang="ts">
-  // Settings: the GPU that measures CVVDP. A choice only with something to choose.
+  // Settings: the screen CVVDP judges the picture on, and the GPU that measures it: a choice only with something to
+  // choose.
   import { NativeSelect } from '$lib/components/ui/native-select'
   import { api } from '../lib/api'
-  import type { CvvdpGpus } from '../lib/types'
+  import type { CvvdpGpus, CvvdpScreen } from '../lib/types'
 
-  let { value, onchange }: { value: string; onchange: (gpu: string) => Promise<unknown> } = $props()
+  let {
+    value,
+    screen,
+    onchange,
+    onscreen,
+  }: {
+    value: string
+    screen: CvvdpScreen
+    onchange: (gpu: string) => Promise<unknown>
+    onscreen: (screen: CvvdpScreen) => void
+  } = $props()
 
   let found = $state<CvvdpGpus | null>(null)
   let failed = $state('')
@@ -44,6 +55,23 @@
           {#if missing}<option {value}>{value} (not found)</option>{/if}
         </NativeSelect>
       </label>
+    {/if}
+    {#if found.gpu}
+      <label class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span class="text-muted-foreground">Judge CVVDP on</span>
+        <NativeSelect
+          value={screen}
+          aria-describedby="cvvdp-screen-help"
+          onchange={(e) => onscreen(e.currentTarget.value as CvvdpScreen)}
+        >
+          <option value="monitor">a monitor, close up</option>
+          <option value="tv">a 65-inch TV, from 2 m in a dim room</option>
+        </NativeSelect>
+      </label>
+      <p id="cvvdp-screen-help" class="text-xs text-muted-foreground">
+        The same encode scores higher on the TV, so the same target gives a smaller video. Also used by the CRF search
+        and the settings optimizer.
+      </p>
     {/if}
     <p class="text-xs text-muted-foreground">
       {#if found.gpu}CVVDP runs on {found.gpu}.{:else}CVVDP isn't measured: {found.error}.{/if}

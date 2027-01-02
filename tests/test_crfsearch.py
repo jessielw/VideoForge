@@ -134,6 +134,7 @@ class FakeSearcher:
 
     def __init__(self):
         self.calls: list[str] = []
+        self.scored: list[list[str]] = []  # the quality steps' commands
         self.cvvdp_fails = False
         self.unseen = 0.0  # what the blocks a check takes score less
 
@@ -144,6 +145,7 @@ class FakeSearcher:
             self.calls.append(f"{'check' if 'check-' in out else 'encode'} {crf:g}")
             Path(out).write_bytes(b"\0" * (100_000 - int(crf * 1000)))
         elif "videoforge.core.video.metrics" in argv:
+            self.scored.append(argv)
             kind, number = re.search(r"(crf|check)-([\d.]+)", argv[-1]).groups()
             crf = float(number)
             s = _score(crf) - (self.unseen if kind == "check" else 0)
@@ -229,7 +231,12 @@ def test_crf_search_for_cvvdp_needs_a_gpu(tmp_path):
         wait_for(client, job, "ready", "warn")
         body = {"id": job, "percent": 5, "metric": "cvvdp", "target": 9.2}
         q.services.find_gpu = lambda _folder, _wanted: Gpu(error="Vship found no GPU")
-        assert client.get("/api/config/cvvdp").json() == {"gpu": "", "error": "Vship found no GPU", "gpus": []}
+        assert client.get("/api/config/cvvdp").json() == {
+            "gpu": "",
+            "error": "Vship found no GPU",
+            "gpus": [],
+            "screen": "monitor",
+        }
         r = client.post("/api/queue/search", json=body)
         assert r.status_code == 422 and "Vship found no GPU" in r.json()["detail"]
 
@@ -239,7 +246,7 @@ def test_crf_search_for_cvvdp_needs_a_gpu(tmp_path):
             return wait_for(client, job, "ready", "warn")
 
         q.services.find_gpu = lambda _folder, _wanted: Gpu("A GPU")
-        assert client.get("/api/config/cvvdp").json() == {"gpu": "A GPU", "error": "", "gpus": []}
+        assert client.get("/api/config/cvvdp").json() == {"gpu": "A GPU", "error": "", "gpus": [], "screen": "monitor"}
         runner.cvvdp_fails = True
         assert "CVVDP can't be measured: OutOfVRAM" in search()["search_error"]
         runner.cvvdp_fails = False
@@ -247,11 +254,31 @@ def test_crf_search_for_cvvdp_needs_a_gpu(tmp_path):
         assert not done["search_error"] and done["search"]["crf"] == 16  # 10 - 16 / 20 = 9.2
         assert done["search"]["tries"][0]["cvvdp"] == pytest.approx(9.1)
         assert runner.calls.count("encode 18") == 1
+        assert done["search"]["screen"] == "monitor" and not any("--screen" in c for c in runner.scored)
+        # The TV scores the same encodes again, and the result says what it was
+        assert client.put("/api/config", json={"cvvdp_screen": "cinema"}).status_code == 422
+        assert client.put("/api/config", json={"cvvdp_screen": "tv"}).json()["cvvdp_screen"] == "tv"
+        encodes, scored = [c for c in runner.calls if c.startswith("encode")], len(runner.scored)
+        assert search()["search"]["screen"] == "tv"
+        assert [c for c in runner.calls if c.startswith("encode")] == encodes
+        assert all(c[c.index("--screen") + 1] == "tv" for c in runner.scored[scored:]) and len(runner.scored) > scored
+        client.put("/api/config", json={"cvvdp_screen": "monitor"})
         body["metric"] = "cvvdp_worst"  # the same target for the worst block needs a lower CRF
         done = search()
         assert not done["search_error"] and done["search"]["crf"] == 12  # 9.8 - 12 / 20 = 9.2
         q.services.find_gpu = lambda _folder, _wanted: Gpu(error="Vship found no GPU")
         assert client.post("/api/queue/search", json=body).status_code == 422
+
+
+def test_a_result_larger_than_the_source_says_so(tmp_path):
+    _, plan = _plan(tmp_path)
+    assert plan.source.video is not None
+    t = replace(_try(18), estimate_mb=20_000)
+    assert crfsearch.over_source(t, plan) == ""  # the source's size isn't known
+    plan.source.video.size_bytes = 21_000_000_000
+    assert crfsearch.over_source(t, plan) == ""
+    plan.source.video.size_bytes = 13_700_000_000
+    assert "20.0 GB" in crfsearch.over_source(t, plan) and "13.7 GB" in crfsearch.over_source(t, plan)
 
 
 def test_the_gpu_picked_in_settings_measures_cvvdp(tmp_path):

@@ -79,6 +79,7 @@ async function fixture(page: Page, extra: Partial<ConfigState> = {}) {
     index_during_video: true,
     sample_quality: false,
     cvvdp_gpu: '',
+    cvvdp_screen: 'monitor',
     auto_index: true,
     auto_crop: true,
     naming: {},
@@ -163,6 +164,11 @@ test('Jobs picks the GPU for CVVDP only when there is a choice', async ({ page }
   })
   await page.goto('/#/settings')
   await expect(page.getByText('CVVDP runs on RTX.')).toBeVisible()
+  const screen = page.getByLabel('Judge CVVDP on')
+  await expect(screen).toHaveValue('monitor')
+  const saved = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/config'))
+  await screen.selectOption('tv')
+  expect((await saved).postDataJSON()).toMatchObject({ cvvdp_screen: 'tv' })
   const choice = page.getByLabel('Measure CVVDP on')
   await expect(choice).toHaveCount(0)
   gpus = [...gpus, { name: 'llvmpipe', software: true }]

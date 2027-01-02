@@ -8,6 +8,7 @@
   import { app } from '../lib/state.svelte'
   import { saves } from '../lib/saves'
   import { duration } from '../lib/format'
+  import { overSource } from '../lib/optimizerTries'
   import { goalText, LIMITS, reaches, searchGoal as goal, TUNE } from '../lib/searchGoal.svelte'
   import { QUICK_SAMPLE, SAMPLE_PERCENTS, type JobDetail, type SearchMetric, type SearchTry } from '../lib/types'
   import CheckIcon from '@lucide/svelte/icons/check'
@@ -42,6 +43,7 @@
   const checks = $derived(r?.checks ?? [])
   const best = $derived(Math.max(...tries.filter(passes).map((t) => t.crf))) // before the check
   const target = $derived(r ? goalText(r) : '')
+  const over = $derived(overSource(r?.tries.find((t) => t.crf === best)?.estimate_mb, job.tracks?.video?.size_bytes))
 
   async function run() {
     starting = true
@@ -189,8 +191,8 @@
     </FineTune>
     <p class="text-xs text-muted-foreground">
       SSIMULACRA2: 90 visually lossless, 80 very high, 70 high quality. XPSNR: higher is closer to the input.
-      {#if goal.gpu}CVVDP (on {goal.gpu}): 10 identical. Its targets are starting points: set the one that looks right
-        to you.{/if}
+      {#if goal.gpu}CVVDP (on {goal.gpu}): 10 identical, as seen on a {goal.screen === 'tv' ? '65-inch TV' : 'monitor'} (Settings,
+        Test encode). Its targets are starting points: set the one that looks right to you.{/if}
     </p>
   {/if}
   {#if error && !searching}<p class="text-xs text-destructive">The last CRF search failed: {error}</p>{/if}
@@ -226,6 +228,7 @@
           <span>No CRF tried reaches {target}, not even CRF {tries[0]?.crf}.</span>
         {/if}
       </div>
+      {#if over}<p class="text-sm text-warning">{over} A lower target makes it smaller.</p>{/if}
     {:else if !searching && !waiting}
       <p class="text-xs text-muted-foreground">Stopped after {r.tries.length} tries, for {target}.</p>
     {/if}

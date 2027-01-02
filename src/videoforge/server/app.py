@@ -116,7 +116,7 @@ def create_app(
     job_queue.index_waits_for_disk = saved.index_waits_for_disk
     job_queue.index_during_video = saved.index_during_video
     job_queue.sample_quality = saved.sample_quality
-    job_queue.cvvdp_choice = saved.cvvdp_gpu
+    job_queue.cvvdp_choice, job_queue.cvvdp_screen = saved.cvvdp_gpu, saved.cvvdp_screen
     job_queue.auto_index = saved.auto_index
     job_queue.auto_crop = saved.auto_crop
     job_queue.name_policies = dict(saved.naming)

@@ -1,7 +1,7 @@
 // What the Encoder tab's CRF search and settings optimizer look for: the score, its target, other scores' minimums and
 // how much of the video to encode. Typed in the CRF search card, used by both, and kept in the browser.
 import { api } from './api'
-import { QUICK_SAMPLE, SAMPLE_PERCENTS, type SearchMetric, type SearchTry } from './types'
+import { QUICK_SAMPLE, SAMPLE_PERCENTS, type CvvdpScreen, type SearchMetric, type SearchTry } from './types'
 
 // fallback: the target until one is typed; gpu: offered with a GPU for it
 export const METRICS: { value: SearchMetric; label: string; unit: string; fallback: number; gpu?: boolean }[] = [
@@ -113,6 +113,7 @@ function readSaved(): Saved {
 class SearchGoal {
   #saved = $state<Saved>(readSaved())
   gpu = $state('') // what CVVDP runs on; '' without one
+  screen = $state<CvvdpScreen>('monitor') // what it looks at the picture on (Settings)
 
   offered = $derived(METRICS.filter((m) => !m.gpu || this.gpu))
   metric = $derived<SearchMetric>(
@@ -141,7 +142,10 @@ class SearchGoal {
 
   findGpu(): void {
     api.cvvdp().then(
-      (found) => (this.gpu = found.gpu ?? ''),
+      (found) => {
+        this.gpu = found.gpu ?? ''
+        this.screen = found.screen ?? 'monitor'
+      },
       () => {}, // CVVDP isn't offered
     )
   }
@@ -204,20 +208,27 @@ class SearchGoal {
 
 export const searchGoal = new SearchGoal()
 
-type Asked = { metric: SearchMetric; target: number; also?: Partial<Record<SearchMetric, number>> }
+type Asked = {
+  metric: SearchMetric
+  target: number
+  also?: Partial<Record<SearchMetric, number>>
+  screen?: CvvdpScreen
+}
 
 function minimums(r: Asked): [SearchMetric, number][] {
   return [[r.metric, r.target], ...(Object.entries(r.also ?? {}) as [SearchMetric, number][])]
 }
 
-/** "CVVDP 9.6, SSIMULACRA2 70" */
+/** "CVVDP 9.6, SSIMULACRA2 70", and " (on a TV)" when CVVDP looked at one */
 export function goalText(r: Asked): string {
-  return minimums(r)
+  const tv = r.screen === 'tv' && minimums(r).some(([metric]) => metric.startsWith('cvvdp'))
+  const said = minimums(r)
     .map(([metric, value]) => {
       const m = METRICS.find((m) => m.value === metric) ?? METRICS[0]
       return `${m.label} ${value}${m.unit}`
     })
     .join(', ')
+  return tv ? `${said} (on a TV)` : said
 }
 
 export function reaches(t: SearchTry, r: Asked): boolean {

@@ -246,6 +246,15 @@ def test_quality_step_measures_cvvdp_with_a_gpu(tmp_path):
     assert not scores.exists()
 
 
+def test_the_tv_has_the_pictures_pixels_without_the_black_bars():
+    for size, screen in (((1920, 1080), [1920, 1080]), ((1920, 820), [1920, 1080]), ((1440, 1080), [1920, 1080]),
+                         ((3840, 1608), [3840, 2160])):  # fmt: skip
+        assert metrics.tv(1, *size)["resolution"] == screen
+    sdr, hdr = metrics.tv(1, 1920, 1080), metrics.tv(16, 3840, 2160)
+    assert (sdr["colorspace"], sdr["max_luminance"]) == ("sRGB", 100)
+    assert (hdr["colorspace"], hdr["max_luminance"]) == ("BT.2020-PQ", 1000)
+
+
 def test_cvvdp_reads_the_colour_and_picks_the_display():
     hdr10 = {"_Matrix": 9, "_Transfer": 16, "_Primaries": 9}
     assert metrics.colour(hdr10, 3840, 1608) == hdr10
@@ -701,16 +710,19 @@ def clip(add, fmt=vs.YUV420P10):  # stripes, every other one brighter by add
             for n in (0, add))
     c = core.std.StackHorizontal([a, b] * 20).std.SetFrameProps(_Matrix=9, _Transfer=16, _Primaries=9)
     return c if fmt == vs.YUV420P10 else c.resize.Bicubic(format=fmt)
-def both(a, b, block=24):
-    score = metrics._block_scorer(a, b)
+def both(a, b, block=24, screen=metrics.Screen.MONITOR):
+    score = metrics._block_scorer(a, b, 0, screen)
     found = [score(first, end, lambda frames: None)[0] for first, end in metrics.blocks(a.num_frames, block)]
     return sum(found) / len(found), min(found)
 def score(a, b): return both(a, b)[0]
+def tv(a, b): return both(a, b, screen=metrics.Screen.TV)[0]
+def tagged(c, transfer): return c.std.SetFrameProps(_Matrix=1 if transfer == 1 else 9, _Transfer=transfer, _Primaries=1 if transfer == 1 else 9)
 vfr = lambda c: core.std.Splice([c[:12], c[12:].std.AssumeFPS(fpsnum=30)], mismatch=True)
 print(json.dumps({
     "same": score(clip(0), clip(0)), "light": score(clip(0), clip(20)), "heavy": score(clip(0), clip(90)),
     "again": score(clip(0), clip(90)), "vfr": score(vfr(clip(0)), vfr(clip(90))),
     "rgbs": score(clip(0, vs.RGBS), clip(90, vs.RGBS)),
+    "tv": [[tv(tagged(clip(0), t), tagged(clip(add), t)) for add in (0, 20, 90)] for t in (1, 16, 18)],
     "blocks": both(clip(0) * 3, clip(20) + clip(90) + clip(20)),
 }))
 """
@@ -723,4 +735,6 @@ print(json.dumps({
     mean, worst = s["blocks"]  # one bad block of three: scored alone, its cuts not seen
     assert worst == pytest.approx(s["heavy"], abs=1e-3)
     assert mean == pytest.approx((2 * s["light"] + s["heavy"]) / 3, abs=1e-3)
+    for same, light, heavy in s["tv"]:  # SDR, PQ and HLG
+        assert same == pytest.approx(10, abs=0.01) and same > light > heavy
     assert s["vfr"] < s["light"] and s["rgbs"] == pytest.approx(s["heavy"], abs=0.3)

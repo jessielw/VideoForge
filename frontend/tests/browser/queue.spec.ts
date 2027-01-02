@@ -26,6 +26,7 @@ async function queueFixture(
   facts: (i: number) => JobSummary['source_facts'] = () => null,
   plan: JobDetail['plan'] = null,
   optimized: JobDetail['optimized'] = null,
+  sourceBytes: number | null = null, // the source video's size
 ) {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -66,7 +67,7 @@ async function queueFixture(
     steps: {},
     made,
     plan,
-    tracks: null,
+    tracks: sourceBytes ? withSize(sourceBytes) : null,
     output_name: null,
     output_title: null,
     color_args: null,
@@ -651,6 +652,109 @@ test('the settings optimizer runs for the search target and puts what it found o
   await expect
     .poll(() => fixture.calls.find((c) => c.path === '/api/jobs/job-0')?.body)
     .toMatchObject({ encoder: { options: { bframes: '8' }, crf: 18.5 } })
+})
+
+test('the Optimizer tab lists every encode, and puts one on the job', async ({ page }, testInfo) => {
+  const result = (crf: number, kbps: number, cvvdp: number) => ({
+    crf,
+    bytes: 1,
+    seconds: 21,
+    kbps,
+    estimate_mb: kbps / 2,
+    ssimulacra2: 80.2,
+    ssimulacra2_p5: 72,
+    xpsnr: null,
+    cvvdp,
+    cvvdp_worst: cvvdp - 0.05,
+  })
+  const one = { passed: true, check: false, decision: '', label: '', options: {} } as const
+  const measurements: NonNullable<JobDetail['optimized']>['measurements'] = [
+    { ...one, phase: 'baseline', result: result(18, 15_000, 9.72), passed: false },
+    { ...one, phase: 'baseline', result: result(13, 36_000, 9.91) },
+    { ...one, phase: 'baseline', result: result(13, 37_000, 9.91), check: true },
+    {
+      ...one,
+      phase: 'variant',
+      label: 'aq-mode 2',
+      options: { 'aq-mode': '2' },
+      result: result(13.5, 34_000, 9.91),
+      decision: 'kept',
+      gain: 0.053,
+    },
+    {
+      ...one,
+      phase: 'variant',
+      label: 'qcomp 0.55',
+      options: { 'aq-mode': '2', qcomp: '0.55' },
+      result: result(13.5, 30_000, 9.88),
+      passed: false,
+      decision: 'not-kept',
+      gain: -0.101,
+    },
+  ]
+  const optimized: JobDetail['optimized'] = {
+    percent: 0,
+    metric: 'cvvdp',
+    target: 9.9,
+    also: {},
+    budget: 24,
+    gain: 0.01,
+    settings: ['aq-mode', 'qcomp'],
+    encoder: 'x264',
+    frames: 864,
+    total_frames: 119_753,
+    started: '2027-01-02T12:00:00',
+    baseline: measurements[1].result,
+    variants: [],
+    measurements,
+    screen: 'tv',
+    skipped: [],
+    done: true,
+    changes: {},
+    was: {},
+    options: null,
+    crf: null,
+    winner: null,
+    saving: null,
+    unseen: false,
+    checked: null,
+    current: true,
+  }
+  const fixture = await queueFixture(page, 1, ['ready'], null, null, null, undefined, PLAN, optimized, 13_700_000_000)
+  await page.route('**/api/jobs/job-0', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback()
+    fixture.calls.push({ path: '/api/jobs/job-0', body: route.request().postDataJSON() })
+    await route.fulfill({ status: 409, json: { detail: 'not in this test' } })
+  })
+  await page.goto('/#/queue/job-0')
+  await page.getByRole('tab', { name: 'Encoder', exact: true }).click()
+  const card = page.getByRole('region', { name: 'Settings optimizer' })
+  await expect(card).toContainText("18.0 GB for the whole video, larger than the source's 13.7 GB")
+  await card.getByRole('button', { name: 'Show every try (5)' }).click()
+  await expect(page.getByRole('tab', { name: 'Optimizer' })).toHaveAttribute('aria-selected', 'true')
+
+  const panel = page.getByRole('tabpanel')
+  await expect(panel).toContainText('CVVDP 9.9 (on a TV)')
+  const table = panel.getByRole('region', { name: 'Every encode tried' })
+  const rows = table.locator('tbody tr')
+  await expect(rows).toHaveCount(5)
+  await expect(rows.nth(0)).toContainText('Missed')
+  await expect(rows.nth(0).getByRole('button')).toHaveCount(0) // it doesn't reach the target
+  await expect(rows.nth(1)).toContainText('holds on other scenes')
+  await expect(rows.nth(1)).toContainText('131% of the source')
+  await expect(rows.nth(3)).toContainText('Kept: 5.3% smaller')
+  await expect(rows.nth(3)).toContainText('not checked on other scenes')
+  await expect(rows.nth(4)).toContainText('Not kept: 10.1% larger')
+  await panel.getByLabel('Show').selectOption('size')
+  await expect(rows.nth(0)).toContainText('aq-mode 2')
+  const axe = await new AxeBuilder({ page }).include('[role="tabpanel"]').analyze()
+  expect(axe.violations).toEqual([])
+  await page.screenshot({ path: testInfo.outputPath('tries.png') })
+  await panel.getByRole('button', { name: 'Use these settings: aq-mode 2, CRF 13.5' }).click()
+  await expect
+    .poll(() => fixture.calls.find((c) => c.path === '/api/jobs/job-0')?.body)
+    .toMatchObject({ encoder: { options: { 'aq-mode': '2' }, crf: 13.5 } })
+  expect(fixture.errors).toEqual([])
 })
 
 test('a CRF search lists its tries, marks the CRF found and puts it on the job', async ({ page }, testInfo) => {
@@ -1995,6 +2099,13 @@ const DV_HDR10PLUS: VideoHdr = {
   dv_stream: 0,
   hdr10plus: true,
 }
+// A source whose video takes that many bytes
+function withSize(bytes: number): Tracks {
+  const found = tracks()
+  if (found.video) found.video.size_bytes = bytes
+  return found
+}
+
 const tracks = (hdr?: VideoHdr): Tracks => ({
   video: { width: 3840, height: 2160, start_ms: 0, default_duration_ns: null, sar_num: 1, sar_den: 1, color: PQ, hdr },
   audio: [],

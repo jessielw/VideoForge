@@ -17,6 +17,7 @@ from videoforge.core.naming import NamePolicy
 from videoforge.core.notify import Destination, load_destinations
 from videoforge.core.plan_io import from_json, to_json
 from videoforge.core.subtitle_order import SUBS_FIRST, SortPrefs, load_first
+from videoforge.core.video.metrics import Screen
 
 MAX_PARALLEL_AUDIO = 8  # the Settings page's limit on audio encodes at once
 X265_AVX512 = "x265_avx512"  # Store's installation-wide setting
@@ -116,6 +117,7 @@ class SavedSettings:
     subs_kinds: bool = False  # ... and goes forced, full, SDH, commentary within a language
     appearance: Appearance | None = None  # None = never chosen in this profile
     cvvdp_gpu: str = ""  # the GPU quality scores measure CVVDP on, by name; "" = the fastest
+    cvvdp_screen: Screen = Screen.MONITOR  # what CVVDP looks at the picture on
 
     @classmethod
     def load(cls, store) -> SavedSettings:
@@ -143,6 +145,7 @@ class SavedSettings:
             subs_kinds=bool(store.get_setting("subs_kinds", False)),
             appearance=from_json(Appearance | None, store.get_setting("appearance")),
             cvvdp_gpu=str(store.get_setting("cvvdp_gpu") or ""),
+            cvvdp_screen=Screen(store.get_setting("cvvdp_screen") or Screen.MONITOR),
         )
 
     @property

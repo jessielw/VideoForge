@@ -218,6 +218,7 @@ class VideoInfo:
     # set's plan sees the codec the job will write. "" = not read (a job probed before it was).
     format: str = ""
     number: int | None = None  # the container's track number, independent of mkvmerge's id
+    size_bytes: int | None = None  # the stream's size, when the file says
 
     @property
     def interlaced(self) -> bool:

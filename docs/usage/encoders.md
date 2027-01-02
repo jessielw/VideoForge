@@ -79,7 +79,16 @@ With **Score its quality** on, a test encode ends by comparing every sample fram
 
 - **SSIMULACRA2**, the frames' mean, and the score 5% of the frames fall below (the worst parts). 100 is identical, 90 visually lossless, 80 very high quality, 70 high quality, 50 medium. Both clips are compared in RGB (a matrix the script doesn't state is taken as BT.709 for HD, BT.601 below), as sRGB, so an HDR encode's score is only a rough guide.
 - **XPSNR** of the luma, in dB (higher is closer), averaged as ffmpeg's `xpsnr` filter does. It needs YUV with an even width and height (a 12- or 16-bit script is compared at 10 bits); an RGB script gets none.
-- **CVVDP** (ColorVideoVDP), with a Vulkan GPU: the mean of the sample's 2 s blocks and the **worst block**, where 10 is identical. Each block is scored alone, so one bad scene shows even when the mean is high (a last block under 1 s is left out). It models a viewer in front of a screen and follows the frames over time, so it also sees flicker. HDR10 and HLG video is judged as on an HDR screen, which makes it the score to go by for HDR; SDR as on a 4K screen, or a Full HD one up to 1920x1080. BT.2020 video whose script doesn't say if it's PQ, HLG or SDR gets none.
+- **CVVDP** (ColorVideoVDP), with a Vulkan GPU: the mean of the sample's 2 s blocks and the **worst block**, where 10 is identical. Each block is scored alone, so one bad scene shows even when the mean is high (a last block under 1 s is left out). It models a viewer in front of a screen and follows the frames over time, so it also sees flicker. HDR10 and HLG video is judged as on an HDR screen, which makes it the score to go by for HDR. BT.2020 video whose script doesn't say if it's PQ, HLG or SDR gets none.
+
+**Settings → Test encode → Judge CVVDP on** says which screen it looks at. The CRF search and the settings optimizer use it too:
+
+- **A monitor, close up** (the default): 24 inches at Full HD, or 30 inches at 4K for larger video, from twice the screen's height.
+- **A 65-inch TV**, from 2 m in a dim room.
+
+The same encode scores higher on the TV, because you sit further away: in our tests 0.05 to 0.2, and more the lower the score. So 9.9 on the TV is about 9.8 on the monitor, and the same target gives a smaller video. Results say **(on a TV)** when they used it, and switching scores the encodes again without encoding.
+
+The TV is the one EncodeOptimizer uses, so a target means about the same in both programs. Full-frame video scored within 0.03 of it. With black bars, EncodeOptimizer scores up to 0.05 higher, because it counts the bars as perfect picture. VideoForge leaves them out.
 
 CVVDP needs a GPU with a Vulkan driver, and memory on it: about 3 GB for a 3840x1608 video at 24 fps, more for a larger picture or a higher frame rate. Intel, AMD and NVIDIA GPUs should all work, integrated ones too, but only NVIDIA has been tested. VideoForge scores the blocks in one to three processes, as many as make your GPU faster, which it finds out the first time it scores a sample; each needs that memory. On a GPU that is the slow part, SSIMULACRA2 is measured meanwhile. With more than one GPU, VideoForge times each and uses the fastest; **Settings → Test encode → Measure CVVDP on** picks another. Without a GPU it isn't measured or offered. When it fails, the test encode shows why and keeps the other scores, and the next run tries again. VideoForge looks for the GPU once, so restart it after installing a driver.
 
@@ -100,6 +109,8 @@ Few scenes may miss the hardest ones, so the search then encodes the CRF it foun
 **Fine-tune** sets how many scenes Quick takes (6 to 60, 18 by default) and turns that check off. Fewer scenes are faster, but the CRF found is less sure. The settings optimizer uses both too, and the browser remembers them.
 
 Each try shows as it ends: its CRF, bitrate, the whole video's size at that bitrate, and its scores. **Use CRF N** sets the job's CRF to the answer; the result stays current after that, and shows "settings changed since" once the script or another encoder setting changes. The search runs in the index lane like the test encode (**Stop** cancels it, keeping the tries so far). The tries are kept in `sample/search/crf-<n>/`, so searching again, for another target too, reuses each CRF already encoded at the same settings.
+
+When that size is larger than the source's own video, the card warns you. It can happen with a high target, since the encoder then spends bits on copying the source's grain and artifacts. A lower target makes the video smaller. The settings optimizer and the test encode warn about it too, when the source says how large its video is.
 
 The size is the sample's bitrate over the whole video. In our test film a Quick sample's was up to 20% off a 2% sample's, so take it as a rough guide.
 
@@ -138,6 +149,8 @@ It tries `bframes`, `aq-mode`, `aq-strength`, `qcomp`, `mbtree` (x264) or `cutre
 - **Settings to try**: one tick each.
 
 `psy-rd`, `deblock` and x265's `psy-rdoq` start unticked in Quick. They keep grain and sharpness, which scores often count as error, so without [Keep grain](#keep-grain) the optimizer tends to turn them down. Then compare the picture by eye before you use the result.
+
+The job's **Optimizer** tab lists every encode of the run as it ends, the CRF searches' and checks' too: its scores, bitrate, size next to the source's, encode time, and why a change was kept or not. It can show the smallest ones that reach the target first. **Use** puts an encode's settings and CRF on the job. Only the ones marked **holds on other scenes** were checked there, so test the others before you trust them. **Show every try** on the card opens the tab. The tab is based on umbrarum's.
 
 It runs in the index lane like the search, but lets other jobs there go first: after the try under way it waits for them, then goes on where it was. **Stop** keeps the tries, which are in `sample/optimize/`, and the next run reuses them.
 

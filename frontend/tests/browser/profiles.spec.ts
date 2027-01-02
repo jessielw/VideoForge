@@ -69,6 +69,7 @@ test('Settings: profiles are created, renamed, switched to and deleted', async (
     index_during_video: true,
     sample_quality: false,
     cvvdp_gpu: '',
+    cvvdp_screen: 'monitor',
     auto_index: true,
     auto_crop: true,
     naming: {},

@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The settings optimizer shows what a result saves at least, and marks a saving that could be chance because only a few of the sample's scenes give it. **Be sure the result saves**, under **Fine-tune**, drops a result like that.
 - The settings optimizer has a **Deep** mode. It uses more scenes and encodes, and keeps grain. **Combinations to try**, under **Fine-tune**, also tries together the changes that nearly saved enough on their own; it's off in both modes. **Quick** stays the default.
 - **Keep grain** in the settings optimizer, on in Deep: it measures how grainy the picture still looks, and doesn't keep a change that loses more of it than you allow. With it, `psy-rd`, `psy-rdoq` and `deblock` are tried too. The measure is ported from EncodeOptimizer by umbrarum.
+- **Optimizer** tab on a job: every encode the settings optimizer made, with its scores, its size next to the source's, and why a change was kept or not. **Use** puts any that reaches the target on the job. Based on umbrarum's results tab.
+- **Settings → Test encode → Judge CVVDP on**: a monitor, as before, or a 65-inch TV from 2 m, the screen EncodeOptimizer uses. The same target gives a smaller video on the TV.
+- The test encode, CRF search and settings optimizer warn when the result would be larger than the source's own video.
 
 ### Changed
 

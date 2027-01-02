@@ -611,7 +611,12 @@
                   </span>
                 </span>
               </label>
-              <CvvdpGpu value={config.cvvdp_gpu} onchange={(cvvdp_gpu) => change({ cvvdp_gpu })} />
+              <CvvdpGpu
+                value={config.cvvdp_gpu}
+                screen={config.cvvdp_screen}
+                onchange={(cvvdp_gpu) => change({ cvvdp_gpu })}
+                onscreen={(cvvdp_screen) => change({ cvvdp_screen })}
+              />
             </section>
 
             <section class="col-span-full min-w-0 space-y-3" aria-labelledby="output-names">

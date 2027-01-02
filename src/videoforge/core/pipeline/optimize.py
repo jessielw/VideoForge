@@ -362,6 +362,23 @@ class Variant:
 
 
 @dataclass(slots=True)
+class Measurement:
+    """One encode measured, whatever it was for: the job's settings at a CRF, a change, a change again at another CRF,
+    the result's own search, a check on other scenes. For the job's Optimizer tab; the idea is umbrarum's."""
+
+    phase: str  # "baseline", "variant" or "finalist"
+    label: str  # a variant's
+    options: dict[str, str]
+    result: Try
+    passed: bool  # it reaches the target
+    check: bool = False  # on scenes the tries didn't see
+    decision: str = ""  # a variant's: "kept", "not-kept", "grain-loss", or "retune" (tried again at another CRF)
+    gain: float | None = None  # these as Variant's
+    least: float | None = None
+    grain: float | None = None
+
+
+@dataclass(slots=True)
 class Result:
     percent: int
     metric: Metric
@@ -381,6 +398,8 @@ class Result:
     settings: list[str] = field(default_factory=list)  # the ones it may try
     baseline: Try | None = None  # the job's settings at the CRF they need
     variants: list[Variant] = field(default_factory=list)  # in the order tried
+    measurements: list[Measurement] = field(default_factory=list)  # every encode, in order
+    screen: str = metrics.Screen.MONITOR.value  # Target.screen
     skipped: list[str] = field(default_factory=list)  # settings the extra arguments set
     done: bool = False
     changes: dict[str, str] = field(default_factory=dict)  # the winner's settings that differ from the job's: new value
@@ -437,7 +456,14 @@ class _Near:
 
 
 class _Optimizer:
-    def __init__(self, trials: Trials, goal: Goal, result: Result, log: Callable[[str], None]) -> None:
+    def __init__(
+        self,
+        trials: Trials,
+        goal: Goal,
+        result: Result,
+        log: Callable[[str], None],
+        on_update: Callable[[], None] | None = None,
+    ) -> None:
         self.trials, self.goal, self.result, self.log = trials, goal, result, log
         self.target = goal.target
         self.step = crfsearch.step_of(trials.spec.encoder.encoder)
@@ -450,6 +476,16 @@ class _Optimizer:
         self.first: Try | None = None  # the job's settings, whose grain counts
         self.curves: Curves | None = None
         self.near: dict[str, _Near] = {}  # by the setting's name
+        self.on_update = on_update
+        self.phase, self.label = "baseline", ""  # of the encodes now
+        self.trials.on_try = self._measured
+
+    def _measured(self, spec: JobSpec, t: Try, check: bool) -> None:
+        passed = crfsearch.passes(t, self.target)
+        self.result.measurements.append(
+            Measurement(self.phase, self.label, dict(spec.encoder.options), t, passed, check)
+        )
+        self._write()
 
     def run(self) -> None:
         result, target = self.result, self.target
@@ -492,6 +528,8 @@ class _Optimizer:
 
     def _write(self) -> None:
         crfsearch.write_json(optimize_dir(self.baseline) / RESULT, self.result.to_json())
+        if self.on_update is not None:
+            self.on_update()
 
     def _locked(self, *settings: Setting) -> bool:
         names = [s.name for s in settings if locked(s, self.baseline.encoder)]
@@ -516,9 +554,11 @@ class _Optimizer:
         for setting, value in changes:
             options = changed(options, setting, value)
         spec = replace(self.spec, encoder=replace(self.spec.encoder, options=options))
+        self.phase, self.label = "variant", label
         t = self._encode(spec, self.crf)
         crf = self.curves.crf(t, self.step)
         if abs(crf - t.crf) > MAX_SHIFT:  # the line between the scores isn't straight for that long
+            self.result.measurements[-1].decision = "retune"
             t = self._encode(spec, crf)
             crf = self.curves.crf(t, self.step)
         gain = self.curves.gain(t, self.best)
@@ -528,6 +568,9 @@ class _Optimizer:
         self.result.variants.append(
             Variant(label, options, t, gain, kept, self._least(t, self.best), grain, enough and not kept)
         )
+        v, m = self.result.variants[-1], self.result.measurements[-1]
+        m.decision = "kept" if v.kept else "grain-loss" if v.grainless else "not-kept"
+        m.gain, m.least, m.grain = v.gain, v.least, v.grain
         said = f"{gain:.1%} smaller" if gain >= 0 else f"{-gain:.1%} larger"
         self.log(
             f"Optimizer: {label} is {said} for the target, {'kept' if kept else 'not kept'}"
@@ -646,6 +689,7 @@ class _Optimizer:
         result, target = self.result, self.target
         if self.spec is not self.baseline and self.curves is not None:
             start = replace(self.spec, encoder=replace(self.spec.encoder, crf=self.crf))
+            self.phase, self.label = "finalist", ""
             final = crfsearch.run_search(self.trials, start, area(self.spec))
             winner = next((t for t in final.tries if t.crf == crfsearch.answer(final.tries, target)), None)
             if winner is not None and final.crf is not None and result.baseline is not None:
@@ -669,6 +713,9 @@ class _Optimizer:
         else:
             what = ", ".join(f"{name} {value}" for name, value in result.changes.items())
             self.log(f"Optimizer: {what} at CRF {result.crf:g} is {result.saving or 0:.1%} smaller for {target}")
+        over = crfsearch.over_source(result.winner if result.options is not None else result.baseline, self.trials.plan)
+        if over:
+            self.log(f"Optimizer: that's {over}. A lower target makes it smaller")
 
 
 def directions(setting: Setting, now: str | None) -> Iterator[list[str]]:
@@ -697,9 +744,10 @@ def optimize(
     run: Callable[[list[Step], int], None],
     log: Callable[[str], None],
     cvvdp: metrics.Gpu = metrics.NO_GPU,
+    on_update: Callable[[], None] | None = None,
 ) -> Result:
     """Like crfsearch.search: run(steps, try number) runs a try, and the script info step (sample.prepare_steps) has
-    run. optimize.json is written after every try, and once done."""
+    run. optimize.json is written after every try, and once done; on_update is told each time."""
     check(spec, goal)
     encoder = spec.encoder.encoder
     wanted = goal.settings if goal.settings is not None else names(encoder, psy=False)
@@ -720,9 +768,10 @@ def optimize(
         total_frames=trials.total,
         key=crfsearch.search_key(spec, plan, app),
         started=datetime.now().isoformat(timespec="seconds"),
+        screen=goal.target.screen.value,
     )
     crfsearch.write_json(optimize_dir(spec) / RESULT, result.to_json())
-    _Optimizer(trials, goal, result, log).run()
+    _Optimizer(trials, goal, result, log, on_update).run()
     return result
 
 
@@ -732,7 +781,9 @@ def current(result: Result, spec: JobSpec, plan: Plan, app: AppConfig | None = N
 
 
 def applied(result: Result, spec: JobSpec) -> bool:
-    return result.options is not None and spec.encoder.options == result.options and spec.encoder.crf == result.crf
+    """The job has the settings found, or those of one of the run's other encodes."""
+    now = (spec.encoder.options, spec.encoder.crf)
+    return now == (result.options, result.crf) or any(now == (m.options, m.result.crf) for m in result.measurements)
 
 
 def read_result(spec: JobSpec) -> Result | None:
@@ -755,6 +806,10 @@ def read_result(spec: JobSpec) -> Result | None:
                 v.get("grainless", False),
             )
             for v in data.get("variants", [])
+        ]
+        rest["measurements"] = [
+            Measurement(result=crfsearch.read_tries([m["result"]])[0], **{k: v for k, v in m.items() if k != "result"})
+            for m in data.get("measurements", [])
         ]
         rest["metric"] = Metric(data["metric"])
         return Result(**rest)

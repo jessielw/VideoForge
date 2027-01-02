@@ -598,6 +598,7 @@ export interface Tracks {
     scan_type?: string // MediaInfo's: Progressive, Interlaced, MBAFF, PAFF; absent or '' = not read
     scan_order?: string // TFF, BFF, 2:3 Pulldown, ...
     format?: string // MediaInfo's: AVC, HEVC, AV1, ...; absent or '' = not read
+    size_bytes?: number | null // its stream's; absent or null = not known
     color: VideoColor
     hdr?: VideoHdr // absent on a job probed before it was read
   } | null
@@ -665,6 +666,7 @@ export interface SampleResult {
   cvvdp?: number | null // JOD, the mean of the sample's blocks: 10 identical; null without a GPU for it
   cvvdp_worst?: number | null // the worst block's
   cvvdp_error?: string // why there's none, when it was tried
+  screen?: CvvdpScreen // what CVVDP looked at it on
   current: boolean // made with the job's script and encoder settings as they are now
   file: string // its MKV
 }
@@ -674,10 +676,13 @@ export const QUICK_SAMPLE = 0 // a search's: a few scenes, as many for any lengt
 
 // What a CRF search's tries are scored by (core/video/metrics.py)
 // The GPU quality scores measure CVVDP on, or '' and why not, and the ones to pick from
+export type CvvdpScreen = 'monitor' | 'tv' // what CVVDP looks at the picture on (metrics.Screen)
+
 export interface CvvdpGpus {
   gpu: string
   error: string
   gpus: { name: string; software: boolean }[] // software: it's the CPU
+  screen?: CvvdpScreen
 }
 
 export type SearchMetric = 'ssimulacra2' | 'ssimulacra2_p5' | 'xpsnr' | 'cvvdp' | 'cvvdp_worst'
@@ -728,6 +733,20 @@ export interface OptimizeVariant {
   grainless?: boolean // it saved enough, but lost too much of it
 }
 
+// One encode of the run, whatever it was for (core/pipeline/optimize.py Measurement)
+export interface OptimizeMeasurement {
+  phase: 'baseline' | 'variant' | 'finalist'
+  label: string // a variant's: "aq-mode 3"
+  options: Record<string, string>
+  result: SearchTry
+  passed: boolean // it reaches the target
+  check: boolean // on scenes the tries didn't see
+  decision: '' | 'kept' | 'not-kept' | 'grain-loss' | 'retune' // a variant's; retune: tried again at another CRF
+  gain?: number | null // these as OptimizeVariant's
+  least?: number | null
+  grain?: number | null
+}
+
 export interface OptimizeResult {
   percent: number
   metric: SearchMetric
@@ -743,6 +762,8 @@ export interface OptimizeResult {
   started: string // ISO time
   baseline: SearchTry | null // the job's settings at the CRF they need
   variants: OptimizeVariant[]
+  measurements?: OptimizeMeasurement[] // every encode, in order; none from a run before they were kept
+  screen?: CvvdpScreen
   skipped: string[] // settings the extra arguments set
   done: boolean
   changes: Record<string, string> // the winner's settings that differ: new value
@@ -779,6 +800,7 @@ export interface SearchResult {
   checks?: SearchTry[] // the CRF found, and lower ones when it fell short, on scenes the tries didn't see
   checked?: boolean | null // crf reached everything there too; null: not checked (too short a video)
   check_frames?: number // a check's
+  screen?: CvvdpScreen
   current: boolean // the job's script and encoder settings, but its CRF, are as they were
 }
 
@@ -1202,6 +1224,7 @@ export interface ConfigState {
   index_during_video: boolean // ... but not while the encode only encodes video
   sample_quality: boolean // a test encode measures its quality (SSIMULACRA2, XPSNR, CVVDP) after it
   cvvdp_gpu: string // the GPU that measures CVVDP, by name; '' for the fastest
+  cvvdp_screen: CvvdpScreen
   auto_index: boolean // a new job goes in the index lane once probed
   auto_crop: boolean // ... and its crop is detected (after the index)
   subs_first: string[] // language tags the subtitle sort puts first, in order

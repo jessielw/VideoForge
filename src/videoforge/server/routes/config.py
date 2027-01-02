@@ -42,6 +42,7 @@ from videoforge.core.tools import (
     x265_avx512,
 )
 from videoforge.core.video import options as video_options, vs as vsx
+from videoforge.core.video.metrics import Screen
 from videoforge.core.video.settings import Encoder
 from videoforge.plugins.loader import describe as describe_plugins
 from videoforge.rule_sets import default_rule_set_id
@@ -98,6 +99,7 @@ def _state(request: Request) -> dict[str, Any]:
         "index_during_video": saved.index_during_video,
         "sample_quality": saved.sample_quality,
         "cvvdp_gpu": saved.cvvdp_gpu,
+        "cvvdp_screen": saved.cvvdp_screen,
         "auto_index": saved.auto_index,
         "auto_crop": saved.auto_crop,
         "naming": {pid: to_json(p) for pid, p in saved.naming.items()},
@@ -147,7 +149,7 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
     for every drive), rule_set (an id, or null for videoforge.toml's), index_waits_for_disk (bool),
     index_during_video (bool: with index_waits_for_disk, a job still goes while the encode only encodes video),
     sample_quality (bool: a test encode measures its SSIMULACRA2, XPSNR and CVVDP),
-    cvvdp_gpu (the name of the GPU that measures CVVDP, or "" / null for the fastest), x265_avx512 (bool: shared by profiles),
+    cvvdp_gpu (the name of the GPU that measures CVVDP, or "" / null for the fastest), cvvdp_screen (what it looks at the picture on: "monitor" or "tv"), x265_avx512 (bool: shared by profiles),
     auto_index (bool: new jobs are indexed once probed), auto_crop (bool: and their crop detected),
     naming ({rule set id: {file_name, title}}, each "template", "on" or "off": the name template's switches a job
     takes with a template or its rule set's defaults; the whole map),
@@ -200,6 +202,9 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
         gpu = body["cvvdp_gpu"] or ""
         if not isinstance(gpu, str) or len(gpu) > 300:
             raise HTTPException(422, "cvvdp_gpu: a GPU's name, or null for the fastest")
+    screen = body.get("cvvdp_screen", saved.cvvdp_screen)
+    if screen not in tuple(Screen):
+        raise HTTPException(422, f"cvvdp_screen: one of {', '.join(Screen)}")
     index = bool(body["auto_index"]) if "auto_index" in body else saved.auto_index
     crop = bool(body["auto_crop"]) if "auto_crop" in body else saved.auto_crop
     naming = saved.naming
@@ -271,6 +276,7 @@ def put_config(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
         plugin_settings=saved.plugin_settings,
         sample_quality=quality,
         cvvdp_gpu=gpu,
+        cvvdp_screen=Screen(screen),
         auto_index=index,
         auto_crop=crop,
         index_during_video=during_video,
@@ -340,7 +346,7 @@ def apply_settings(request: Request, new: SavedSettings) -> None:
     s.saved = new
     s.queue.set_index_waits_for_disk(new.index_waits_for_disk, new.index_during_video)
     s.queue.set_sample_quality(new.sample_quality)
-    s.queue.cvvdp_choice = new.cvvdp_gpu
+    s.queue.cvvdp_choice, s.queue.cvvdp_screen = new.cvvdp_gpu, new.cvvdp_screen
     s.queue.auto_index = new.auto_index
     s.queue.auto_crop = new.auto_crop
     s.queue.name_policies = dict(new.naming)
@@ -503,11 +509,11 @@ def encoder_options(request: Request, encoder: Encoder) -> dict[str, Any]:
 @router.get("/cvvdp")
 def cvvdp(request: Request) -> dict[str, Any]:
     """The GPU quality scores measure CVVDP on (`gpu`), or "" and why not (`error`), and the ones to pick from
-    (`gpus`: name, and software for one that's the CPU)."""
+    (`gpus`: name, and software for one that's the CPU); `screen`: what it looks at the picture on."""
     queue = request.app.state.queue
     found = queue.cvvdp_gpu()
     gpus = [{"name": g.name, "software": g.software} for g in queue.cvvdp_gpus()]
-    return {"gpu": found.name, "error": found.error, "gpus": gpus}
+    return {"gpu": found.name, "error": found.error, "gpus": gpus, "screen": queue.cvvdp_screen}
 
 
 @router.get("/tools")

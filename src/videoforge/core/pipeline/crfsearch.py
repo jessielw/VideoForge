@@ -87,6 +87,7 @@ class Target:
     also: tuple[tuple[Metric, float], ...] = ()  # other scores' minimums
     blocks: int = sample.QUICK_BLOCKS  # a Quick sample's
     verify: bool = True  # check the CRF found on blocks the tries didn't see
+    screen: metrics.Screen = metrics.Screen.MONITOR  # what CVVDP looks at it on
 
     @property
     def minimums(self) -> tuple[tuple[Metric, float], ...]:
@@ -102,7 +103,8 @@ class Target:
         return self.metric.needs_gpu and all(metric is not Metric.XPSNR for metric, _ in self.also)
 
     def __str__(self) -> str:
-        return ", ".join(f"{m.label} {v:g}" + (" dB" if m is Metric.XPSNR else "") for m, v in self.minimums)
+        said = ", ".join(f"{m.label} {v:g}" + (" dB" if m is Metric.XPSNR else "") for m, v in self.minimums)
+        return f"{said} (on a TV)" if self.needs_gpu and self.screen is metrics.Screen.TV else said
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +139,17 @@ def passes(t: Try, target: Target) -> bool:
 def short(t: Try, target: Target) -> list[tuple[Metric, float]]:
     """The minimums it doesn't reach."""
     return [(m, v) for m, v in target.minimums if (score := t.score(m)) is None or score < v]
+
+
+def over_source(t: Try | None, plan: Plan) -> str:
+    """What to say of a result that makes a larger video than the source's own; "" for a smaller one, or when either
+    size isn't known."""
+    v = plan.source.video
+    if t is None or t.estimate_mb is None or v is None or not v.size_bytes or t.estimate_mb * 1e6 <= v.size_bytes:
+        return ""
+    return (
+        f"about {t.estimate_mb / 1000:.1f} GB for the whole video, larger than the source's {v.size_bytes / 1e9:.1f} GB"
+    )
 
 
 def step_of(encoder: Encoder) -> float:
@@ -280,10 +293,12 @@ class SearchResult:
     checks: list[Try] = field(default_factory=list)  # on blocks the tries didn't see, in order
     checked: bool | None = None  # crf reaches the target there too; None: not checked (too short a video)
     check_frames: int = 0  # a check's
+    screen: str = metrics.Screen.MONITOR.value  # Target.screen
 
     @property
     def goal(self) -> Target:
-        return Target(self.metric, self.target, tuple((Metric(m), v) for m, v in self.also.items()))
+        also = tuple((Metric(m), v) for m, v in self.also.items())
+        return Target(self.metric, self.target, also, screen=metrics.Screen(self.screen))
 
     def to_json(self) -> dict:
         return asdict(self, dict_factory=saved)
@@ -368,6 +383,7 @@ class Trials:
         self.frames = sel.frames(found.frames)
         self.check_frames = unseen.frames(found.frames) if unseen is not None else 0  # 0: there are none
         self.made = 0  # encodes asked for, reused ones too
+        self.on_try: Callable[[JobSpec, Try, bool], None] | None = None  # told of each, checks (True) too
 
     def attempt(self, spec: JobSpec, crf: float, *, check: bool = False, area: Area | None = None) -> Try:
         """spec's settings at a CRF, on the sample or with check on the blocks it leaves out. ValueError when a
@@ -387,6 +403,7 @@ class Trials:
             thin=self.target.thin,
             check=check,
             blocks=self.target.blocks,
+            screen=self.target.screen,
         )
         self.run(steps, number)
         frames = self.check_frames if check else self.frames
@@ -403,6 +420,8 @@ class Trials:
         verdict = "reaches" if passes(t, self.target) else "is below"
         place = " on other scenes" if check else ""
         self.log(f"CRF {crf:g}{place}, {rate}, {scores} {verdict} {self.target}")
+        if self.on_try is not None:
+            self.on_try(spec, t, check)
         return t
 
 
@@ -418,6 +437,7 @@ def run_search(trials: Trials, spec: JobSpec, area: Area | None = None) -> Searc
         frames=trials.frames,
         total_frames=trials.total,
         key=search_key(spec, trials.plan, trials.app),
+        screen=target.screen.value,
         started=datetime.now().isoformat(timespec="seconds"),
         also={m.value: v for m, v in target.also},
         step=step_of(encoder),

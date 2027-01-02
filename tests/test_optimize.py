@@ -266,6 +266,15 @@ def test_optimizer_runs_in_the_index_lane(tmp_path):
         assert found["saving"] == pytest.approx(1 - 0.94 * 0.98, abs=0.01)
         assert found["crf"] == 15 and found["options"]["aq-mode"] == "3"
         assert done["search"]["crf"] == 15  # the baseline is the CRF search
+        # Every encode is there, with what it was for and what became of it
+        tries = found["measurements"]
+        assert [m["phase"] for m in tries] == sorted(
+            (m["phase"] for m in tries), key=["baseline", "variant", "finalist"].index
+        )
+        assert all(m["passed"] == (m["result"]["ssimulacra2"] >= 70) for m in tries)
+        assert [m["label"] for m in tries if m["decision"] == "kept"] == kept
+        assert len([m for m in tries if m["decision"] not in ("", "retune")]) == len(found["variants"])
+        assert [m["check"] for m in tries if m["phase"] == "finalist"][-1]
 
         calls = len(runner.calls)
         encoder = done["spec"]["encoder"] | {"options": found["options"], "crf": found["crf"]}
@@ -273,6 +282,12 @@ def test_optimizer_runs_in_the_index_lane(tmp_path):
         again = wait_for(client, job, "ready", "warn")
         assert again["spec"]["encoder"]["options"] == found["options"] and again["spec"]["encoder"]["crf"] == 15
         assert again["optimized"]["current"]
+        other = next(m for m in tries if m["label"] == "aq-strength 0.9")  # one of the others can go on the job too
+        encoder = encoder | {"options": other["options"], "crf": other["result"]["crf"]}
+        client.patch(f"/api/jobs/{job}", json={"encoder": encoder})
+        assert wait_for(client, job, "ready", "warn")["optimized"]["current"]
+        client.patch(f"/api/jobs/{job}", json={"encoder": encoder | {"options": {"bframes": "1"}}})
+        assert not wait_for(client, job, "ready", "warn")["optimized"]["current"]
         encoder = done["spec"]["encoder"]
         client.patch(f"/api/jobs/{job}", json={"encoder": encoder})
         wait_for(client, job, "ready", "warn")

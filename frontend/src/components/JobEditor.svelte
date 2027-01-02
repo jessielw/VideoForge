@@ -20,6 +20,7 @@
   import SampleCard from './SampleCard.svelte'
   import CrfSearchCard from './CrfSearchCard.svelte'
   import OptimizeCard from './OptimizeCard.svelte'
+  import OptimizerTab from './OptimizerTab.svelte'
   import CommandList from './CommandList.svelte'
   import { videoView } from '../lib/videoView.svelte'
   import CheckIcon from '@lucide/svelte/icons/check'
@@ -48,7 +49,7 @@
 
   let { jobId }: { jobId: string } = $props()
 
-  type Tab = 'video' | 'encoder' | 'audio' | 'subs' | 'output' | 'commands' | 'log' | 'issues'
+  type Tab = 'video' | 'encoder' | 'audio' | 'subs' | 'output' | 'commands' | 'log' | 'optimizer' | 'issues'
   let tab = $state<Tab>('video')
   let job = $state<JobDetail | null>(null)
   let error = $state('')
@@ -168,6 +169,11 @@
     warn: problems.filter((i) => i.severity === 'warn').length,
   })
   // There while the job has errors or warnings, and while it's open: the last one going leaves it saying so.
+  // Once the settings optimizer has an encode to show
+  const optimizerTab = $derived(!!live?.optimizing || !!job?.optimized?.measurements?.length || tab === 'optimizer')
+  function applySettings(options: Record<string, string>, crf: number) {
+    if (job) save({ encoder: { ...job.spec.encoder, options, crf } })
+  }
   const issuesTab = $derived(problems.length > 0 || tab === 'issues')
   // The server's messages end without a period (its issue code used to follow them)
   const sentence = (message: string) => (/[.!?]$/.test(message) ? message : `${message}.`)
@@ -302,6 +308,11 @@
               ></span>{/if}</Tabs.Trigger
           >
         {/each}
+        {#if optimizerTab}
+          <Tabs.Trigger value="optimizer" id="job-tab-optimizer" aria-controls="job-tab-panel" class="px-3"
+            >Optimizer</Tabs.Trigger
+          >
+        {/if}
         {#if issuesTab}
           <!-- tinted in its worst issue's color, so it stands out (! beats the line tabs' own background and border);
                the words keep the text color: yellow on the yellow tint is too faint -->
@@ -391,11 +402,7 @@
                 onapply={(crf) => job && save({ encoder: { ...job.spec.encoder, crf } })}
               />
               {#if ['x264', 'x265'].includes(job.spec.encoder.encoder)}
-                <OptimizeCard
-                  {job}
-                  {editable}
-                  onapply={(options, crf) => job && save({ encoder: { ...job.spec.encoder, options, crf } })}
-                />
+                <OptimizeCard {job} {editable} onapply={applySettings} ontries={() => (tab = 'optimizer')} />
               {/if}
             {/if}
             <p class="text-sm text-muted-foreground">
@@ -406,6 +413,8 @@
             </p>
           </div>
         </div>
+      {:else if tab === 'optimizer'}
+        <OptimizerTab {job} {editable} onapply={applySettings} onencoder={() => (tab = 'encoder')} />
       {:else if tab === 'commands'}
         <div class="max-w-5xl">
           <CommandList {jobId} {commands} {editable} editsReset={job.edits_reset ?? []} onchanged={refreshCommands} />

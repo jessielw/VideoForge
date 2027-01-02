@@ -106,7 +106,7 @@ from videoforge.core.subtitle_order import SortPrefs
 from videoforge.core.template import CropMode, Template, apply_audio, apply_subs, template_choice
 from videoforge.core.tools import versions as tool_versions
 from videoforge.core.video import burn as burn_in
-from videoforge.core.video.metrics import NO_GPU, Gpu
+from videoforge.core.video.metrics import NO_GPU, Gpu, Screen
 from videoforge.core.video.script import ffms2_index
 from videoforge.core.video.settings import Crop, EncoderSettings, FilterCategory, FilterStep, VideoSettings
 from videoforge.core.workdir import WorkLocation, clean_job_dir, clean_work_dir, plain_work_path
@@ -432,6 +432,7 @@ class JobQueue:
         self._index_wake = threading.Event()
         self.index_waits_for_disk = True  # the lane holds a job back while an encode reads its disk
         self.index_during_video = True  # ... but not while the encode only encodes video (a slow, light read)
+        self.cvvdp_screen = Screen.MONITOR  # what CVVDP looks at the picture on
         self.cvvdp_choice = ""  # the GPU quality scores measure CVVDP on, by name; "": the fastest
         self.sample_quality = False  # a test encode measures its quality (SSIMULACRA2, XPSNR, CVVDP) after it
         self.auto_index = True  # a new job goes in the index lane once probed
@@ -2623,6 +2624,9 @@ class JobQueue:
         target = search.target if isinstance(search, optimize.Goal) else search
         if target is not None and target.needs_gpu and not (gpu := self.cvvdp_gpu()):
             raise ValueError(f"CVVDP needs a GPU: {gpu.error}")
+        if target is not None:  # the whole run's, whatever Settings says later
+            target = replace(target, screen=self.cvvdp_screen)
+            search = replace(search, target=target) if isinstance(search, optimize.Goal) else target
         with self._lock:
             e = self.get(job_id)
             if isinstance(search, optimize.Goal):
@@ -2976,8 +2980,9 @@ class JobQueue:
             )
             run(prepare_steps(spec, plan, app))
             cvvdp = self.cvvdp_gpu() if quality else NO_GPU
-            run(sample_steps(spec, plan, app, container, percent, quality, cvvdp=cvvdp))
-            result = finish(spec, plan, container, percent, e.state.steps, quality, app=app)
+            screen = self.cvvdp_screen
+            run(sample_steps(spec, plan, app, container, percent, quality, cvvdp=cvvdp, screen=screen))
+            result = finish(spec, plan, container, percent, e.state.steps, quality, app=app, screen=screen)
             rate = f"{result.kbps:.0f} kb/s" if result.kbps is not None else "no bitrate (no frame rate)"
             size = f", about {result.estimate_mb / 1000:.2f} GB for the whole video" if result.estimate_mb else ""
             score = f", SSIMULACRA2 {result.ssimulacra2:.2f}" if result.ssimulacra2 is not None else ""
@@ -3050,7 +3055,19 @@ class JobQueue:
 
             gpu = self.cvvdp_gpu() if target.needs_gpu else NO_GPU
             if goal is not None:
-                optimize.optimize(spec, plan, app, container, percent, goal, e.state.steps, run_try, log, gpu)
+                optimize.optimize(
+                    spec,
+                    plan,
+                    app,
+                    container,
+                    percent,
+                    goal,
+                    e.state.steps,
+                    run_try,
+                    log,
+                    gpu,
+                    lambda: self._changed(e),
+                )
             else:
                 result = crfsearch.search(spec, plan, app, container, percent, target, e.state.steps, run_try, log, gpu)
                 found = crfsearch.answer(result.tries, target)
@@ -3063,6 +3080,9 @@ class JobQueue:
                         log(f"CRF search: CRF {result.crf:g} reaches it on other scenes too")
                     elif result.checked is not None:
                         log(f"CRF search: on other scenes not even CRF {result.crf:g} reaches it")
+                    best = next((t for t in result.tries if t.crf == found), None)
+                    if over := crfsearch.over_source(best, plan):
+                        log(f"CRF search: that's {over}. A lower target makes it smaller")
         except _GiveWay:
             log(f"{e.spec.name}: Optimizer waits for the other jobs in the index lane, then goes on")
             e.gave_way = True

@@ -8,6 +8,7 @@
   import { saves } from '../lib/saves'
   import { duration } from '../lib/format'
   import { goalText, LIMITS, MODES, searchGoal as goal, SURE, type Mode } from '../lib/searchGoal.svelte'
+  import { overSource } from '../lib/optimizerTries'
   import { QUICK_SAMPLE, type JobDetail, type OptimizeResult, type OptimizeVariant } from '../lib/types'
   import CheckIcon from '@lucide/svelte/icons/check'
   import SlidersIcon from '@lucide/svelte/icons/sliders-horizontal'
@@ -25,7 +26,13 @@
     job,
     editable,
     onapply,
-  }: { job: JobDetail; editable: boolean; onapply: (options: Record<string, string>, crf: number) => void } = $props()
+    ontries,
+  }: {
+    job: JobDetail
+    editable: boolean
+    onapply: (options: Record<string, string>, crf: number) => void
+    ontries: () => void
+  } = $props()
 
   let starting = $state(false)
   const live = $derived(app.jobs.find((j) => j.id === job.id)) // live status and progress
@@ -35,8 +42,11 @@
   const waiting = $derived(!!live?.sample_waiting && mine)
   const error = $derived(live?.optimize_error ?? job.optimize_error)
   const r = $derived(job.optimized)
+  const over = $derived(
+    r?.done ? overSource((r.options ? r.winner : r.baseline)?.estimate_mb, job.tracks?.video?.size_bytes) : '',
+  )
   const crfMode = $derived(job.spec.encoder.rate_control === 'crf')
-  const asked = $derived(goalText(goal.asked))
+  const asked = $derived(goalText({ ...goal.asked, screen: goal.screen }))
   const choices = $derived(goal.settings(job.spec.encoder.encoder))
   const tried = $derived(choices.filter((s) => s.on).map((s) => s.name))
   const tuned = $derived(goal.mode === 'custom' || Object.keys(goal.tune.settings).length > 0)
@@ -324,6 +334,7 @@
         Stopped after {r.variants.length} changes, for {goalText(r)}. The next run reuses them.
       </p>
     {/if}
+    {#if over}<p class="text-sm text-warning">{over} A lower target makes it smaller.</p>{/if}
     {#if r.grainy === false}
       <p class="text-xs text-muted-foreground">
         Grain can't be measured here: too little of the scenes is flat and still, or has any. So it wasn't checked, and
@@ -381,6 +392,9 @@
           </tbody>
         </table>
       </div>
+      {#if r.measurements?.length}
+        <Button variant="outline" size="sm" onclick={ontries}>Show every try ({r.measurements.length})</Button>
+      {/if}
       <p class="readout text-xs text-muted-foreground">
         {r.frames.toLocaleString()} of {r.total_frames.toLocaleString()} frames ({r.percent
           ? `${r.percent}%`

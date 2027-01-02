@@ -18,6 +18,7 @@ import type {
   PluginPreview,
   Crop,
   CvvdpGpus,
+  CvvdpScreen,
   DirListing,
   EncoderName,
   EncoderSettings,
@@ -284,6 +285,7 @@ export const api = {
     index_during_video?: boolean
     sample_quality?: boolean
     cvvdp_gpu?: string
+    cvvdp_screen?: CvvdpScreen
     auto_index?: boolean
     auto_crop?: boolean
     naming?: Record<string, NamePolicy>
